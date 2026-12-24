@@ -74,16 +74,17 @@ const fixCustomerIndexes = async () => {
 };
 
 const connectDB = async () => {
+  mongoose.set("bufferCommands", false);
   try {
-    const conn = await mongoose.connect(process.env.MONGO_URI || process.env.MONGODB_URI);
+    const uri = process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/voicekhata";
+    const conn = await mongoose.connect(uri);
     console.log(`MongoDB connected: ${conn.connection.host}`);
 
     // Run one-time index migrations after connect
     await fixUserIndexes();
     await fixCustomerIndexes();
   } catch (error) {
-    console.error(`MongoDB connection error: ${error.message}`);
-    process.exit(1);
+    console.warn(`MongoDB not connected — some features may not work: ${error.message}`);
   }
 };
 

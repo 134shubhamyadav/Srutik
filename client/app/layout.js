@@ -1,5 +1,6 @@
 import "./globals.css";
 import BottomNavigation from "@/components/layout/BottomNavigation";
+import AppShell from "@/components/layout/AppShell";
 import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata = {
@@ -17,15 +18,13 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `if(localStorage.getItem('theme')==='dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `if(localStorage.getItem('theme')==='dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')};if(localStorage.getItem('voicekhata_sunlight')==='true'){document.documentElement.classList.add('sunlight')}` }} />
       </head>
       <body>
         <AuthProvider>
-          <main className="relative min-h-screen">
-            {children}
-          </main>
+          <AppShell>{children}</AppShell>
           <BottomNavigation />
         </AuthProvider>
       </body>

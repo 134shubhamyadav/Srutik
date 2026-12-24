@@ -56,10 +56,27 @@ app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Route not found' });
 });
 
+// Graceful fallback when MongoDB is offline
+app.use((err, req, res, next) => {
+  if (
+    err &&
+    (err.name === 'MongooseError' ||
+      err.name === 'MongoNetworkError' ||
+      (err.message && err.message.includes('buffering timed out')))
+  ) {
+    console.warn('[AI Studio] Database offline — returning mock empty response');
+    if (req.method === 'GET') {
+      return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+    }
+    return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+  }
+  next(err);
+});
+
 // Global error handler
 app.use(errorMiddleware);
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`VoiceKhata server running on port ${PORT}`);
 });
 

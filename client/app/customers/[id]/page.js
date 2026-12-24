@@ -2,7 +2,8 @@
 import { useParams, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Mic, Bell, Phone, MessageCircle, TrendingUp, TrendingDown, Clock, CheckCircle, AlertCircle, IndianRupee } from "lucide-react";
+import { ArrowLeft, Mic, Bell, Phone, MessageCircle, TrendingUp, TrendingDown, Clock, CheckCircle, AlertCircle, IndianRupee, QrCode, Copy, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { Avatar, RiskBadge, Card, Button } from "@/components/ui";
 import { customers as mockCustomers } from "@/lib/data";
 import { apiClient } from "@/lib/apiClient";
@@ -77,6 +78,8 @@ export default function CustomerDetail() {
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [reminderTone, setReminderTone] = useState("friendly");
   const [reminderMsg, setReminderMsg] = useState("");
+  const [isQrOpen, setIsQrOpen] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const generatePresetMessage = (customerName, amount, tone) => {
     const shopName = user?.shopName || "Our Store";
@@ -527,12 +530,21 @@ export default function CustomerDetail() {
           </button>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="mb-5">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="mb-5 grid grid-cols-2 gap-2">
           <button 
             onClick={() => window.open(`tel:${customer.phone}`, '_self')} 
-            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 text-slate-650 dark:text-slate-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)] cursor-pointer outline-none focus:outline-none hover:bg-slate-50 dark:hover:bg-slate-850 transition-colors"
+            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
             <Phone size={12} /> Call Customer
+          </button>
+          <button 
+            onClick={() => {
+              setCopiedUpi(false);
+              setIsQrOpen(true);
+            }} 
+            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-[#4285F4]/30 text-[#4285F4] font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#4285F4]/5 transition-colors"
+          >
+            <QrCode size={13} /> Show UPI QR
           </button>
         </motion.div>
 
@@ -803,6 +815,76 @@ export default function CustomerDetail() {
             </motion.div>
           </>
         )}
+      </AnimatePresence>
+
+      {/* Dynamic UPI Payment QR Code Modal */}
+      <AnimatePresence>
+        {isQrOpen && (() => {
+          const upiId = user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("voicekhata_upi_id") : "") || "merchant@upi";
+          const shopName = user?.shopName || "VoiceKhata Store";
+          const amount = customer.pending > 0 ? customer.pending : "";
+          const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${amount ? `&am=${amount}` : ""}&cu=INR&tn=${encodeURIComponent(`Settlement for ${customer.name}`)}`;
+
+          const copyLink = async () => {
+            try {
+              await navigator.clipboard.writeText(upiUrl);
+              setCopiedUpi(true);
+              setTimeout(() => setCopiedUpi(false), 2000);
+            } catch {
+              // ignore clipboard errors
+            }
+          };
+
+          return (
+            <motion.div
+              key="upi-qr-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsQrOpen(false)}
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+            >
+              <motion.div
+                key="upi-qr-card"
+                initial={{ opacity: 0, scale: 0.94, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: 8 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-xs bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl text-center"
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">Scan to Pay</h3>
+                  <button
+                    onClick={() => setIsQrOpen(false)}
+                    aria-label="Close QR modal"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="inline-block p-4 bg-white rounded-2xl border border-slate-200 mb-4">
+                  <QRCodeSVG value={upiUrl} size={180} level="M" />
+                </div>
+
+                <p className="text-2xl font-bold font-display tabular-nums text-slate-900 dark:text-white">
+                  {amount ? `₹${Number(amount).toLocaleString("en-IN")}` : "Any Amount"}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+                  {shopName} · {upiId}
+                </p>
+
+                <button
+                  onClick={copyLink}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#4285F4] hover:bg-[#3367D6] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  {copiedUpi ? <CheckCircle size={14} /> : <Copy size={14} />}
+                  {copiedUpi ? "UPI Link Copied" : "Copy UPI Link"}
+                </button>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

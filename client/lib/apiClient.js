@@ -10,7 +10,7 @@ const getApiUrl = () => {
     const url = process.env.NEXT_PUBLIC_API_URL;
     return url.endsWith("/api") ? url : `${url}/api`;
   }
-  return "http://localhost:5000/api";
+  return "/api";
 };
 
 const BASE_URL = getApiUrl();

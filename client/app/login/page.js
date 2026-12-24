@@ -6,6 +6,10 @@ import { auth } from "@/lib/firebase";
 export default function LoginPage() {
   const handleGoogleLogin = async () => {
     try {
+      if (!auth) {
+        console.warn("Firebase Auth is not configured. Use the Demo Login on the home screen.");
+        return;
+      }
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({
         prompt: "select_account"

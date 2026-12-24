@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=DM+Sans:wght@300;400;500;600;700&display=swap');
 
 @import "tailwindcss";
 
@@ -7,25 +7,32 @@
 @theme {
   --font-sans: "DM Sans", system-ui, sans-serif;
   --font-display: "Sora", system-ui, sans-serif;
-  --color-primary: #4285F4; /* Google Blue */
-  --color-accent: #34A853; /* Google Green / Success */
+  --color-primary: #4285F4;
+  --color-accent: #34A853;
   --border-width-3: 3px;
 }
 
 :root {
   --primary: #4285F4;
   --accent: #34A853;
-  --bg: #F8FAFC; /* ultra-clean gray backdrop */
+  --bg: #F8FAFC;
   --surface: #FFFFFF;
   --glass: rgba(255, 255, 255, 0.85);
-  --glass-border: rgba(241, 245, 249, 0.8);
+  --glass-border: rgba(226, 232, 240, 0.85);
 }
 
 .dark {
-  --bg: #0B0F19; /* premium deep obsidian */
+  --bg: #0B0F19;
   --surface: #151D30;
   --glass: rgba(21, 29, 48, 0.85);
-  --glass-border: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.08);
+}
+
+/* High-contrast sunlight mode for bright outdoor shop counters */
+.sunlight {
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  filter: contrast(1.12);
 }
 
 * { box-sizing: border-box; }
@@ -34,8 +41,7 @@ html, body {
   font-family: "DM Sans", sans-serif;
   background: var(--bg);
   color: #0F172A;
-  max-width: 430px;
-  margin: 0 auto;
+  width: 100%;
   min-height: 100vh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -47,6 +53,11 @@ html, body {
 
 h1, h2, h3, h4, h5 {
   font-family: "Sora", sans-serif;
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .glass {
@@ -77,11 +88,20 @@ h1, h2, h3, h4, h5 {
 .blob {
   border-radius: 50%;
   filter: blur(100px);
-  opacity: 0.08; /* extremely subtle organic blur */
+  opacity: 0.08;
   position: absolute;
   pointer-events: none;
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-::-webkit-scrollbar { width: 0; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

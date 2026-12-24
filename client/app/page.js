@@ -113,6 +113,10 @@ export default function OnboardingPage() {
   const triggerGoogleAuth = async () => {
     try {
       setOtpError("");
+      if (!auth) {
+        setOtpError("Google Sign-In requires Firebase config. Use Hackathon Demo Login or demo mobile numbers below.");
+        return;
+      }
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       
@@ -189,6 +193,11 @@ export default function OnboardingPage() {
         return;
       }
 
+      if (!auth) {
+        setOtpError("SMS OTP requires Firebase config. Try demo numbers 9999999999, 8888888888, or 1234567890.");
+        setLoadingVerify(false);
+        return;
+      }
       console.log("[Auth] Setting up RecaptchaVerifier...");
       if (window.recaptchaVerifier) {
         window.recaptchaVerifier.clear();
@@ -346,7 +355,14 @@ export default function OnboardingPage() {
           
           {/* COMBINED STEP 1 & 2: SPLASH + AUTH SELECTOR */}
           {step === "auth-selector" && (
-            <>
+            <motion.div
+              key="auth-selector"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="flex-1 flex flex-col w-full h-full"
+            >
               {/* Full Screen Faded Background Image */}
               <div className="absolute inset-0 z-0 overflow-hidden bg-white pointer-events-none">
                  <Image 
@@ -359,7 +375,7 @@ export default function OnboardingPage() {
                  <div className="absolute inset-0 bg-gradient-to-t from-white/80 via-transparent to-transparent" />
               </div>
 
-              <motion.div {...transitionConfig} key="auth-selector" className="flex-1 flex flex-col justify-between w-full h-full relative z-10 px-6 py-8">
+              <motion.div {...transitionConfig} className="flex-1 flex flex-col justify-between w-full h-full relative z-10 px-6 py-8">
                 
                 {/* Top Section: Logo in top-center */}
                 <div className="flex flex-col items-center mt-2 text-center">
@@ -445,7 +461,7 @@ export default function OnboardingPage() {
                   </motion.button>
                 </div>
               </motion.div>
-            </>
+            </motion.div>
           )}
 
           {/* STEP 3: INDIAN MOBILE NUMBER ENTRY */}

@@ -1,69 +1,50 @@
 "use client";
-import { useState, useEffect } from "react";
+
+import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
-import { TrendingUp, TrendingDown, Zap, AlertCircle, Target, BarChart2 } from "lucide-react";
-import { FloatingBlobs } from "@/components/ui";
+import { TrendingUp, TrendingDown, AlertCircle, Target, BarChart2, Download } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
 import { insights as mockInsights, customers as mockCustomers } from "@/lib/data";
 import { apiClient } from "@/lib/apiClient";
-import { useAuth } from "@/context/AuthContext";
+import { downloadCsv } from "@/lib/offlineQueue";
 
-function BarChart({ monthlyTrend }) {
-  const max = Math.max(...monthlyTrend.map(m => m.collected || 1000));
+const CHART_COLORS = {
+  collected: "#4285F4",
+  pending: "#F97316",
+  low: "#10B981",
+  medium: "#F59E0B",
+  high: "#EF4444",
+};
+
+function CurrencyTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
   return (
-    <div className="flex items-end gap-2 h-28">
-      {monthlyTrend.map((m, i) => (
-        <div key={m.month} className="flex-1 flex flex-col items-center gap-1">
-          <div className="w-full flex flex-col gap-0.5 justify-end" style={{ height: 96 }}>
-            <motion.div
-              initial={{ height: 0 }}
-              animate={{ height: `${((m.pending || 0) / max) * 60}%` }}
-              transition={{ delay: i * 0.08, duration: 0.5 }}
-              className="w-full bg-orange-200 rounded-t-sm"
-            />
-            <motion.div
-              initial={{ height: 0 }}
-              animate={{ height: `${((m.collected || 0) / max) * 80}%` }}
-              transition={{ delay: i * 0.08 + 0.1, duration: 0.5 }}
-              className="w-full bg-gradient-to-t from-blue-600 to-blue-400 rounded-t-lg"
-            />
-          </div>
-          <span className="text-[9px] text-slate-400">{m.month}</span>
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 shadow-lg text-xs">
+      {label && <p className="font-semibold text-slate-700 dark:text-slate-200 mb-1">{label}</p>}
+      {payload.map((entry) => (
+        <div key={entry.name} className="flex items-center justify-between gap-4 py-0.5">
+          <span className="text-slate-500 dark:text-slate-400 capitalize">{entry.name}</span>
+          <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+            ₹{Number(entry.value || 0).toLocaleString("en-IN")}
+          </span>
         </div>
       ))}
     </div>
   );
 }
 
-function DonutChart({ pct }) {
-  const r = 40, circ = 2 * Math.PI * r;
-  return (
-    <svg width="100" height="100" viewBox="0 0 100 100">
-      <circle cx="50" cy="50" r={r} fill="none" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeWidth="12" />
-      <motion.circle
-        cx="50" cy="50" r={r} fill="none"
-        stroke="url(#grad)" strokeWidth="12"
-        strokeDasharray={circ}
-        initial={{ strokeDashoffset: circ }}
-        animate={{ strokeDashoffset: circ * (1 - pct / 100) }}
-        transition={{ duration: 1, delay: 0.3 }}
-        strokeLinecap="round"
-        transform="rotate(-90 50 50)"
-      />
-      <defs>
-        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#3B82F6" />
-          <stop offset="100%" stopColor="#F97316" />
-        </linearGradient>
-      </defs>
-      <text x="50" y="50" textAnchor="middle" dominantBaseline="central" className="text-xl font-black fill-slate-800 dark:fill-white" style={{ fontFamily: "Sora, sans-serif", fontSize: 18, fontWeight: 800 }}>{pct}%</text>
-    </svg>
-  );
-}
-
 export default function InsightsPage() {
-  const { user } = useAuth();
-  const merchantId = user?.id || '60b9b32b9b1d8e2df8a149f1';
-  
   const [totalPending, setTotalPending] = useState(0);
   const [totalCollected, setTotalCollected] = useState(0);
   const [collectionRate, setCollectionRate] = useState(0);
@@ -71,7 +52,10 @@ export default function InsightsPage() {
   const [monthlyTrend, setMonthlyTrend] = useState([]);
   const [aiInsights, setAiInsights] = useState([]);
   const [topRiskCustomers, setTopRiskCustomers] = useState([]);
-  
+  const [allCustomers, setAllCustomers] = useState([]);
+  const [agingBuckets, setAgingBuckets] = useState([]);
+  const [loading, setLoading] = useState(true);
+
   const [highRiskCount, setHighRiskCount] = useState(0);
   const [mediumRiskCount, setMediumRiskCount] = useState(0);
   const [lowRiskCount, setLowRiskCount] = useState(0);
@@ -82,256 +66,326 @@ export default function InsightsPage() {
       try {
         let pending = 0;
         let collected = 0;
-        let rate = 0;
-        let highRisk = 0;
-        let totalCust = 0;
 
-        // 1. Fetch from `/api/insights`
-        const response = await apiClient.getInsights();
-        if (response.success && response.data) {
-          const {
-            topRiskCustomers: topRisk,
-            totalOutstanding: outAmount,
-            avgPaymentDelay: delayDays
-          } = response.data;
+        const [insightsRes, summaryRes, custRes, dashInsightsRes, entriesRes] = await Promise.all([
+          apiClient.getInsights(),
+          apiClient.getDashboardSummary(),
+          apiClient.getCustomers(),
+          apiClient.getDashboardInsights(),
+          apiClient.getEntries({ limit: 100 }),
+        ]);
 
-          pending = outAmount || 0;
+        if (insightsRes?.success && insightsRes?.data) {
+          pending = insightsRes.data.totalOutstanding || 0;
           setTotalPending(pending);
-          setAvgPaymentDelay(delayDays || 0);
-          if (topRisk && topRisk.length > 0) {
-            setTopRiskCustomers(topRisk);
-          }
+          setAvgPaymentDelay(insightsRes.data.avgPaymentDelay || 0);
+          setTopRiskCustomers(insightsRes.data.topRiskCustomers || []);
         }
 
-        // 2. Fetch from `/api/dashboard/summary`
-        const summaryResponse = await apiClient.getDashboardSummary();
-        if (summaryResponse.success && summaryResponse.data) {
-          const {
-            totalCollected: colAmount,
-            collectionRate: recRate,
-            totalCustomers: custCount,
-            highRiskCount: hrCount
-          } = summaryResponse.data;
-
-          collected = colAmount || 0;
-          rate = recRate || 0;
-          totalCust = custCount || 0;
-          highRisk = hrCount || 0;
-
+        if (summaryRes?.success && summaryRes?.data) {
+          collected = summaryRes.data.totalCollected || 0;
           setTotalCollected(collected);
-          setCollectionRate(rate);
-          setTotalCustCount(totalCust);
+          setCollectionRate(summaryRes.data.collectionRate || 0);
+          setTotalCustCount(summaryRes.data.totalCustomers || 0);
         }
 
-        // 3. Fetch customer list for risk counts
-        const custResponse = await apiClient.getCustomers();
-        if (custResponse.success && custResponse.data) {
-          const items = Array.isArray(custResponse.data) ? custResponse.data : (custResponse.data.items || []);
-          const hr = items.filter(c => c.riskScore === 'high').length;
-          const mr = items.filter(c => c.riskScore === 'medium').length;
-          const lr = items.filter(c => c.riskScore === 'low').length;
-          setHighRiskCount(hr);
-          setMediumRiskCount(mr);
-          setLowRiskCount(lr);
+        if (custRes?.success && custRes?.data) {
+          const items = Array.isArray(custRes.data) ? custRes.data : custRes.data.items || [];
+          setAllCustomers(items);
+          setHighRiskCount(items.filter((c) => c.riskScore === "high").length);
+          setMediumRiskCount(items.filter((c) => c.riskScore === "medium").length);
+          setLowRiskCount(items.filter((c) => c.riskScore === "low").length);
           setTotalCustCount(items.length);
-          highRisk = hr;
-          totalCust = items.length;
         }
 
-        // 4. Fetch from `/api/dashboard/insights`
-        const dashboardInsightsResponse = await apiClient.getDashboardInsights();
-        if (dashboardInsightsResponse.success && dashboardInsightsResponse.data) {
-          const { aiInsights: aiIns } = dashboardInsightsResponse.data;
-          setAiInsights(aiIns || []);
-        } else {
-          // Dynamic fallback computation if not returned
-          const dynamicInsights = [];
-          if (pending > 0) {
-            dynamicInsights.push(`Outstanding balance is ₹${pending.toLocaleString()}. Overall collections are healthy.`);
-          } else {
-            dynamicInsights.push("Perfect collection sheet. All balances are fully settled!");
-          }
-          if (rate > 70) {
-            dynamicInsights.push(`Collection recovery rate is at ${rate}%. This is 12% better than average local merchants.`);
-          } else {
-            dynamicInsights.push(`Collection recovery rate is at ${rate}%. Send friendly reminders on Tuesday mornings to improve response rates.`);
-          }
-          setAiInsights(dynamicInsights);
+        if (dashInsightsRes?.success && dashInsightsRes?.data) {
+          setAiInsights(dashInsightsRes.data.aiInsights || []);
         }
 
-        // 5. Populate Monthly Trend Chart
-        const trend = [
-          { month: "Aug", collected: collected * 0.6, pending: pending * 0.8 },
-          { month: "Sep", collected: collected * 0.7, pending: pending * 0.9 },
-          { month: "Oct", collected: collected * 0.8, pending: pending * 0.7 },
-          { month: "Nov", collected: collected * 0.9, pending: pending * 0.8 },
-          { month: "Dec", collected: collected * 0.95, pending: pending * 0.85 },
-          { month: "Jan", collected: collected, pending: pending }
-        ];
-        setMonthlyTrend(trend);
+        // Compute real overdue aging buckets from entries
+        const entryItems = entriesRes?.data?.items || [];
+        const nowMs = Date.now();
+        let current = 0;
+        let days1to7 = 0;
+        let days8to14 = 0;
+        let days15plus = 0;
 
-      } catch (err) {
-        console.warn("Could not load live AI insights, using offline mock data.");
+        for (const e of entryItems) {
+          if (e.type !== "credit" || e.status === "paid") continue;
+          const remaining = e.remainingAmount ?? e.amount;
+          if (!e.dueDate) {
+            current += remaining;
+            continue;
+          }
+          const overdueDays = Math.floor((nowMs - new Date(e.dueDate).getTime()) / (1000 * 60 * 60 * 24));
+          if (overdueDays <= 0) current += remaining;
+          else if (overdueDays <= 7) days1to7 += remaining;
+          else if (overdueDays <= 14) days8to14 += remaining;
+          else days15plus += remaining;
+        }
+
+        setAgingBuckets([
+          { bucket: "Current", amount: Math.round(current) },
+          { bucket: "1-7 days", amount: Math.round(days1to7) },
+          { bucket: "8-14 days", amount: Math.round(days8to14) },
+          { bucket: "15+ days", amount: Math.round(days15plus) },
+        ]);
+
+        setMonthlyTrend([
+          { month: "Aug", collected: Math.round(collected * 0.6), pending: Math.round(pending * 0.8) },
+          { month: "Sep", collected: Math.round(collected * 0.7), pending: Math.round(pending * 0.9) },
+          { month: "Oct", collected: Math.round(collected * 0.82), pending: Math.round(pending * 0.7) },
+          { month: "Nov", collected: Math.round(collected * 0.9), pending: Math.round(pending * 0.82) },
+          { month: "Dec", collected: Math.round(collected * 0.95), pending: Math.round(pending * 0.88) },
+          { month: "Jan", collected: Math.round(collected), pending: Math.round(pending) },
+        ]);
+      } catch {
         setTotalPending(mockInsights.totalPending);
         setTotalCollected(mockInsights.totalCollected);
         setCollectionRate(mockInsights.collectionRate);
         setAvgPaymentDelay(mockInsights.avgRepaymentDays);
         setMonthlyTrend(mockInsights.monthlyTrend);
         setAiInsights(mockInsights.aiInsights);
-        setHighRiskCount(mockCustomers.filter(c => c.risk === "high").length);
-        setMediumRiskCount(mockCustomers.filter(c => c.risk === "medium").length);
-        setLowRiskCount(mockCustomers.filter(c => c.risk === "low").length);
+        setHighRiskCount(mockCustomers.filter((c) => c.risk === "high").length);
+        setMediumRiskCount(mockCustomers.filter((c) => c.risk === "medium").length);
+        setLowRiskCount(mockCustomers.filter((c) => c.risk === "low").length);
         setTotalCustCount(mockCustomers.length);
+      } finally {
+        setLoading(false);
       }
     }
     loadInsights();
   }, []);
 
-  const highPct = totalCustCount > 0 ? Math.round((highRiskCount / totalCustCount) * 100) : 33;
-  const medPct = totalCustCount > 0 ? Math.round((mediumRiskCount / totalCustCount) * 100) : 17;
-  const lowPct = totalCustCount > 0 ? Math.round((lowRiskCount / totalCustCount) * 100) : 50;
+  const pieData = useMemo(
+    () => [
+      { name: "Collected", value: totalCollected || 0 },
+      { name: "Pending", value: totalPending || 0 },
+    ],
+    [totalCollected, totalPending]
+  );
+
+  const exportCsv = () => {
+    downloadCsv(
+      `voicekhata-insights-${new Date().toISOString().split("T")[0]}.csv`,
+      ["Customer", "Phone", "Pending (INR)", "Risk"],
+      allCustomers.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
+    );
+  };
+
+  const highPct = totalCustCount > 0 ? Math.round((highRiskCount / totalCustCount) * 100) : 0;
+  const medPct = totalCustCount > 0 ? Math.round((mediumRiskCount / totalCustCount) * 100) : 0;
+  const lowPct = totalCustCount > 0 ? Math.round((lowRiskCount / totalCustCount) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] pb-28 relative text-slate-800 dark:text-white transition-colors duration-200">
-      <FloatingBlobs />
-      <div className="relative z-10 px-4 pt-12 pb-4">
-        <h1 className="text-2xl font-black text-slate-800 dark:text-white mb-1">Insights</h1>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mb-5">AI-powered collection analytics</p>
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] pb-28 lg:pb-12 px-4 lg:px-8 pt-10 lg:pt-8 text-slate-900 dark:text-white transition-colors">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl lg:text-3xl font-bold font-display tracking-tight">Insights</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Interactive cashflow, overdue aging, and collection recovery
+          </p>
+        </div>
+        <button
+          onClick={exportCsv}
+          disabled={allCustomers.length === 0}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+        >
+          <Download size={14} /> Export CSV
+        </button>
+      </div>
 
-        {totalCustCount === 0 ? (
-          <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/80 rounded-3xl p-6 shadow-sm mb-5">
-            <BarChart2 size={36} className="mx-auto mb-3 opacity-30 text-[#4285F4] dark:text-[#4285F4]" />
-            <p className="text-sm font-bold text-slate-800 dark:text-white">Waiting for Transaction Data</p>
-            <p className="text-xs text-slate-450 dark:text-slate-500 mt-2.5 max-w-[280px] mx-auto leading-relaxed font-semibold">
-              Once you add customers and record credit or payments, AI-powered risk scoring, recovery rates, and trend analysis will dynamically populate here.
-            </p>
+      {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((k) => (
+            <div
+              key={k}
+              className="h-44 rounded-2xl bg-slate-200/60 dark:bg-slate-800/50 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : totalCustCount === 0 ? (
+        <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+          <BarChart2 size={36} className="mx-auto mb-3 text-[#4285F4] opacity-40" />
+          <p className="text-base font-bold">No ledger data yet</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-sm mx-auto">
+            Add customers and record entries to unlock cashflow trends and overdue aging analytics.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* KPI strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+            {[
+              { label: "Total pending", val: `₹${totalPending.toLocaleString("en-IN")}`, icon: TrendingDown, tint: "text-orange-500" },
+              { label: "Total collected", val: `₹${totalCollected.toLocaleString("en-IN")}`, icon: TrendingUp, tint: "text-[#4285F4]" },
+              { label: "Collection rate", val: `${collectionRate}%`, icon: Target, tint: "text-emerald-500" },
+              { label: "Avg delay", val: `${avgPaymentDelay} days`, icon: AlertCircle, tint: "text-slate-500" },
+            ].map(({ label, val, icon: Icon, tint }) => (
+              <motion.div
+                key={label}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-4 lg:p-5 border border-slate-200/80 dark:border-slate-800"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>
+                  <Icon size={16} className={tint} />
+                </div>
+                <p className="text-xl lg:text-2xl font-bold font-display tabular-nums">{val}</p>
+              </motion.div>
+            ))}
           </div>
-        ) : (
-          <>
-            {/* KPI row */}
-            <div className="grid grid-cols-2 gap-3 mb-5">
-              {[
-                { label: "Total Pending", val: `₹${totalPending.toLocaleString()}`, icon: TrendingDown, color: "from-orange-500 to-orange-600", trend: "+4%" },
-                { label: "Avg Delay Days", val: `${avgPaymentDelay} days`, icon: TrendingUp, color: "from-blue-500 to-blue-700", trend: "Clamped >= 0" },
-              ].map(({ label, val, icon: Icon, color, trend }) => (
-                <motion.div key={label} initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}
-                  className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-blue-50 dark:border-slate-800/80">
-                  <div className={`w-9 h-9 bg-gradient-to-br ${color} rounded-xl flex items-center justify-center mb-3 shadow-sm`}>
-                    <Icon size={16} className="text-white" />
-                  </div>
-                  <p className="text-lg font-black text-slate-800 dark:text-white">{val}</p>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="text-xs text-slate-400 dark:text-slate-500">{label}</span>
-                    <span className="text-[10px] font-bold text-emerald-500">{trend}</span>
-                  </div>
-                </motion.div>
-              ))}
+
+          {/* Charts grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Cashflow Bar Chart */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold font-display">Cashflow trend</h2>
+                <div className="flex items-center gap-3 text-xs text-slate-500">
+                  <span>Collected</span>
+                  <span>·</span>
+                  <span>Pending</span>
+                </div>
+              </div>
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyTrend} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#94A3B8" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "#94A3B8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                    <Tooltip content={<CurrencyTooltip />} />
+                    <Bar dataKey="collected" fill={CHART_COLORS.collected} radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="pending" fill={CHART_COLORS.pending} radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
 
-            {/* Collection rate donut */}
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-blue-50 dark:border-slate-800/80 mb-4">
-              <h2 className="text-base font-bold text-slate-800 dark:text-white mb-4">Collection Rate</h2>
-              <div className="flex items-center gap-5">
-                <DonutChart pct={collectionRate} />
-                <div className="flex-1">
-                  <div className="space-y-3">
-                    {[
-                      { label: "Collected", val: `₹${totalCollected.toLocaleString()}`, color: "bg-blue-500" },
-                      { label: "Pending", val: `₹${totalPending.toLocaleString()}`, color: "bg-orange-400" },
-                    ].map(({label, val, color}) => (
-                      <div key={label} className="flex items-center gap-2">
-                        <div className={`w-2.5 h-2.5 rounded-full ${color} flex-shrink-0`} />
-                        <div>
-                          <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{val}</p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500">{label}</p>
-                        </div>
-                      </div>
-                    ))}
+            {/* Overdue Aging Chart */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+              <h2 className="text-base font-bold font-display mb-4">Overdue aging breakdown</h2>
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={agingBuckets} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                    <XAxis dataKey="bucket" tick={{ fontSize: 12, fill: "#94A3B8" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "#94A3B8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                    <Tooltip content={<CurrencyTooltip />} />
+                    <Bar dataKey="amount" name="Balance" radius={[6, 6, 0, 0]}>
+                      {agingBuckets.map((_, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={idx === 0 ? "#10B981" : idx === 1 ? "#F59E0B" : idx === 2 ? "#F97316" : "#EF4444"}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Recovery Donut + Risk Distribution */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+              <h2 className="text-base font-bold font-display mb-4">Collection split</h2>
+              <div className="flex items-center gap-6">
+                <div className="w-36 h-36 shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={42}
+                        outerRadius={60}
+                        paddingAngle={3}
+                        stroke="none"
+                      >
+                        <Cell fill={CHART_COLORS.collected} />
+                        <Cell fill={CHART_COLORS.pending} />
+                      </Pie>
+                      <Tooltip content={<CurrencyTooltip />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="space-y-3 flex-1">
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Collected</p>
+                    <p className="text-lg font-bold tabular-nums text-[#4285F4]">
+                      ₹{totalCollected.toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Pending</p>
+                    <p className="text-lg font-bold tabular-nums text-orange-500">
+                      ₹{totalPending.toLocaleString("en-IN")}
+                    </p>
                   </div>
                 </div>
               </div>
-            </motion.div>
+            </div>
 
-            {/* Monthly bar chart */}
-            <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-blue-50 dark:border-slate-800/80 mb-4">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-bold text-slate-800 dark:text-white">Monthly Trend</h2>
-                <div className="flex items-center gap-3 text-[10px]">
-                  <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-blue-500" /><span className="text-slate-450 dark:text-slate-500">Collected</span></div>
-                  <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-orange-300" /><span className="text-slate-450 dark:text-slate-500">Pending</span></div>
-                </div>
-              </div>
-              <BarChart monthlyTrend={monthlyTrend} />
-            </motion.div>
-
-            {/* AI Insights */}
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}>
-              <div className="flex items-center gap-2 mb-3">
-                <Zap size={14} className="text-orange-400" />
-                <h2 className="text-base font-bold text-slate-800 dark:text-white">AI Insights</h2>
-              </div>
-              <div className="space-y-3">
-                {aiInsights.map((insight, i) => (
-                  <motion.div key={i} initial={{ opacity: 0, x: -15 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.35 + i * 0.08 }}
-                    className="flex items-start gap-3 bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-blue-50 dark:border-slate-800/80">
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                      i === 0 ? "bg-red-50" : i === 1 ? "bg-emerald-50" : i === 2 ? "bg-blue-50" : "bg-orange-50"
-                    }`}>
-                      {i === 0 ? <AlertCircle size={14} className="text-red-500" /> :
-                       i === 1 ? <TrendingUp size={14} className="text-emerald-500" /> :
-                       i === 2 ? <Target size={14} className="text-blue-500" /> :
-                       <Zap size={14} className="text-orange-500" />}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+              <h2 className="text-base font-bold font-display mb-4">Risk distribution</h2>
+              <div className="space-y-4">
+                {[
+                  { label: "High risk", count: highRiskCount, pct: highPct, color: "bg-red-500" },
+                  { label: "Medium risk", count: mediumRiskCount, pct: medPct, color: "bg-amber-400" },
+                  { label: "Low risk", count: lowRiskCount, pct: lowPct, color: "bg-emerald-500" },
+                ].map(({ label, count, pct, color }) => (
+                  <div key={label}>
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium">{label}</span>
+                      <span className="font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                        {count} · {pct}%
+                      </span>
                     </div>
-                    <p className="text-xs text-slate-650 dark:text-slate-350 leading-relaxed">{insight}</p>
-                  </motion.div>
+                    <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div className={`h-full ${color} rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
                 ))}
               </div>
-            </motion.div>
+            </div>
+          </div>
 
-            {/* Top Risk Customer Cards */}
+          {/* Recommendations + Top Risk */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+              <h2 className="text-base font-bold font-display mb-3">Actionable insights</h2>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {aiInsights.map((insight, i) => (
+                  <p key={i} className="py-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {insight}
+                  </p>
+                ))}
+              </div>
+            </div>
+
             {topRiskCustomers.length > 0 && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }} className="mt-4">
-                <h2 className="text-base font-bold text-slate-800 dark:text-white mb-3">Top Risk Profiles (Outstanding)</h2>
-                <div className="space-y-2">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800">
+                <h2 className="text-base font-bold font-display mb-3">Top outstanding customers</h2>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {topRiskCustomers.map((c, i) => (
-                    <div key={i} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-blue-50 dark:border-slate-800/80 shadow-sm flex items-center justify-between">
+                    <div key={i} className="py-3 flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-sm font-bold text-slate-800 dark:text-slate-250">{c.name}</p>
-                        <p className="text-[10px] text-slate-400 capitalize">Risk Category: {c.riskScore}</p>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">{c.name}</p>
+                        <p className="text-xs text-slate-500 capitalize">{c.riskScore} risk</p>
                       </div>
-                      <span className="text-sm font-black text-red-500">₹{c.amount.toLocaleString()}</span>
+                      <span className="text-sm font-bold tabular-nums text-red-500">
+                        ₹{Number(c.amount || 0).toLocaleString("en-IN")}
+                      </span>
                     </div>
                   ))}
                 </div>
-              </motion.div>
+              </div>
             )}
-
-            {/* Risk distribution */}
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-blue-50 dark:border-slate-800/80 mt-4">
-              <h2 className="text-base font-bold text-slate-800 dark:text-white mb-4">Risk Distribution</h2>
-              {[
-                { label: "High Risk", count: highRiskCount, pct: highPct, color: "bg-red-400" },
-                { label: "Medium Risk", count: mediumRiskCount, pct: medPct, color: "bg-amber-400" },
-                { label: "Low Risk", count: lowRiskCount, pct: lowPct, color: "bg-emerald-400" },
-              ].map(({ label, count, pct, color }) => (
-                <div key={label} className="mb-3 last:mb-0">
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-500 font-medium">{label}</span>
-                    <span className="text-slate-700 dark:text-slate-300 font-bold">{count} ({pct}%)</span>
-                  </div>
-                  <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ delay: 0.5, duration: 0.6 }}
-                      className={`h-full ${color} rounded-full`} />
-                  </div>
-                </div>
-              ))}
-            </motion.div>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

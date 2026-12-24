@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle, Edit3, Mic, User, IndianRupee, Calendar, Tag, Zap, ChevronRight, ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
+import { enqueueOfflineEntry } from "@/lib/offlineQueue";
 
 const recentCustomers = ["Ramesh Yadav", "Suresh Patel", "Priya Sharma"];
 const recentCashbookOut = ["Tea / Chai", "Shop Rent", "Salary / Wages", "Petrol / Travel", "Electricity Bill", "Samosa / Snacks"];
@@ -400,9 +401,10 @@ export default function UnifiedTransactionForm() {
       return;
     }
 
+    let payload = null;
     try {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(customerName.trim());
-      const payload = {
+      payload = {
         userId: user?.id || '60b9b32b9b1d8e2df8a149f1', // Live merchant context ID
         amount: parsedAmount, // Stored directly in rupees
         type: transactionType,
@@ -435,7 +437,10 @@ export default function UnifiedTransactionForm() {
         throw new Error(response.message || "Failed to create entry");
       }
     } catch (err) {
-      console.warn("Could not save to live backend, executing offline fallback save.");
+      console.warn("Could not save to live backend, queuing entry for offline sync.");
+      if (payload) {
+        enqueueOfflineEntry(payload);
+      }
       if (typeof window !== 'undefined') {
         localStorage.removeItem('voice_intent');
       }

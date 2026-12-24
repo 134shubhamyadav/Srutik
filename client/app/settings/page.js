@@ -2,9 +2,11 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Globe, Bell, Mic, Shield, ChevronRight, Store, Phone, LogOut, Moon, Zap, CreditCard, Mail, X } from "lucide-react";
+import { User, Globe, Bell, Mic, Shield, ChevronRight, Store, Phone, LogOut, Moon, Sun, Volume2, Download, Zap, CreditCard, Mail, X } from "lucide-react";
 import { Toggle, FloatingBlobs } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { apiClient } from "@/lib/apiClient";
+import { downloadCsv } from "@/lib/offlineQueue";
 
 const languages = ["English", "Hindi", "Marathi"];
 
@@ -66,8 +68,10 @@ export default function SettingsPage() {
   const [editUpiId, setEditUpiId] = useState("");
   const [editProfilePhoto, setEditProfilePhoto] = useState("");
 
-  // Dark Mode State
+  // Dark Mode & Sunlight Mode State
   const [darkMode, setDarkMode] = useState(false);
+  const [sunlightMode, setSunlightMode] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(true);
 
   // Sync settings states with authenticated user profile from backend
   useEffect(() => {
@@ -99,6 +103,9 @@ export default function SettingsPage() {
       if (savedConfirm !== null) {
         setVoiceConfirm(savedConfirm === 'true');
       }
+      setSunlightMode(localStorage.getItem('voicekhata_sunlight') === 'true');
+      const savedTts = localStorage.getItem('voicekhata_tts');
+      if (savedTts !== null) setTtsEnabled(savedTts === 'true');
     }
   }, []);
 
@@ -114,6 +121,28 @@ export default function SettingsPage() {
         document.body.classList.remove('dark-theme');
         localStorage.setItem('theme', 'light');
       }
+    }
+  };
+
+  const handleSunlightToggle = (val) => {
+    setSunlightMode(val);
+    if (typeof window !== 'undefined') {
+      document.documentElement.classList.toggle('sunlight', val);
+      localStorage.setItem('voicekhata_sunlight', String(val));
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const res = await apiClient.getCustomers();
+      const items = res?.data?.items || [];
+      downloadCsv(
+        `voicekhata-backup-${new Date().toISOString().split('T')[0]}.csv`,
+        ["Name", "Phone", "Pending (INR)", "Risk"],
+        items.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
+      );
+    } catch {
+      // ignore if logged out
     }
   };
 
@@ -264,6 +293,14 @@ export default function SettingsPage() {
             toggle={darkMode} 
             onToggle={handleDarkToggle}
             color="bg-slate-800 text-white dark:bg-slate-700 dark:text-slate-200" 
+          />
+          <SettingRow 
+            icon={Sun} 
+            label="Sunlight Mode" 
+            value="Higher contrast for bright outdoor shops"
+            toggle={sunlightMode} 
+            onToggle={handleSunlightToggle}
+            color="bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400" 
             last 
           />
         </SettingSection>
@@ -282,7 +319,25 @@ export default function SettingsPage() {
               localStorage.setItem('voicekhata_voice_confirm', val.toString());
             }
           }} color="bg-violet-50 text-violet-500 dark:bg-violet-950/40 dark:text-violet-400" />
+          <SettingRow icon={Volume2} label="Voice Readback (TTS)" value="Speak parsed entries aloud" toggle={ttsEnabled} onToggle={(val) => {
+            setTtsEnabled(val);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('voicekhata_tts', String(val));
+            }
+          }} color="bg-blue-50 text-[#4285F4] dark:bg-blue-950/40 dark:text-blue-400" />
           <SettingRow icon={Globe} label="Voice Language" value={lang} action={() => {}} last />
+        </SettingSection>
+
+        {/* Data & Export */}
+        <SettingSection title="Data & Backup">
+          <SettingRow 
+            icon={Download} 
+            label="Export Customers (CSV)" 
+            value="Download spreadsheet backup"
+            action={handleExportBackup}
+            color="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400"
+            last 
+          />
         </SettingSection>
 
 
