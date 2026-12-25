@@ -33,7 +33,7 @@ function getTodayIso() {
 
 export default function GallaClosePage() {
   const router = useRouter();
-  const { activeStaff } = useAuth();
+  const { activeStaff, user, loading: authLoading } = useAuth();
   const { t } = useT();
   const [date, setDate] = useState(getTodayIso());
   const [data, setData] = useState(null);
@@ -64,8 +64,9 @@ export default function GallaClosePage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadDay(date);
-  }, [date, loadDay]);
+  }, [date, loadDay, authLoading, user?.id, user?._id]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

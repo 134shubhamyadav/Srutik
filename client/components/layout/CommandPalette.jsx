@@ -26,6 +26,7 @@ import { apiClient } from "@/lib/apiClient";
 import { downloadCsv } from "@/lib/offlineQueue";
 
 import { useT } from "@/lib/i18n";
+import { useAuth } from "@/context/AuthContext";
 
 const QUICK_PAGES = [
   { key: "navHome", label: "Home", subtitle: "Today's cash, credit & shop overview", path: "/dashboard", icon: LayoutGrid },
@@ -45,6 +46,7 @@ const QUICK_PAGES = [
 export default function CommandPalette({ open, onClose }) {
   const router = useRouter();
   const { t } = useT();
+  const { user, loading: authLoading } = useAuth();
   const [query, setQuery] = useState("");
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -54,6 +56,7 @@ export default function CommandPalette({ open, onClose }) {
       setQuery("");
       return;
     }
+    if (authLoading || !user) return;
     let active = true;
     async function load() {
       setLoading(true);
@@ -72,7 +75,7 @@ export default function CommandPalette({ open, onClose }) {
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, authLoading, user?.id, user?._id]);
 
   const filteredPages = useMemo(() => {
     const q = query.trim().toLowerCase();

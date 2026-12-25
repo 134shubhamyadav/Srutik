@@ -113,7 +113,7 @@ function ReminderCard({ r, i, onEdit, onRefresh, onDelete }) {
 
 export default function RemindersPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { t, lang: appLang } = useT();
   const [reminders, setReminders] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -186,9 +186,10 @@ export default function RemindersPage() {
   }
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadReminders();
     loadCustomers();
-  }, []);
+  }, [authLoading, user?.id, user?._id]);
 
   useEffect(() => {
     if (user?.language) {

@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import { apiClient } from "@/lib/apiClient";
 import { downloadCsv } from "@/lib/offlineQueue";
+import { useAuth } from "@/context/AuthContext";
 
 const CHART_COLORS = {
   collected: "#1D4ED8",
@@ -41,6 +42,7 @@ function CurrencyTooltip({ active, payload, label }) {
 }
 
 export default function ShopReportPage() {
+  const { user, loading: authLoading } = useAuth();
   const [totalPending, setTotalPending] = useState(0);
   const [totalCollected, setTotalCollected] = useState(0);
   const [collectionRate, setCollectionRate] = useState(0);
@@ -59,6 +61,7 @@ export default function ShopReportPage() {
   const [totalCustCount, setTotalCustCount] = useState(0);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     async function loadReport() {
       try {
         let pending = 0;
@@ -177,7 +180,7 @@ export default function ShopReportPage() {
       }
     }
     loadReport();
-  }, []);
+  }, [authLoading, user?.id, user?._id]);
 
   const pieData = useMemo(
     () => [

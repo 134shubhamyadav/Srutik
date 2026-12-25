@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { Package, CalendarCheck2, Plus, AlertTriangle, CheckCircle2, Receipt, X } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { PageHeader, Card, Loader } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 
 export default function CatalogAndPlansPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const [tab, setTab] = useState("catalog");
   const [items, setItems] = useState([]);
   const [subs, setSubs] = useState([]);
@@ -35,14 +37,19 @@ export default function CatalogAndPlansPage() {
       if (custs[0]?._id && !newSub.customerId) {
         setNewSub((s) => ({ ...s, customerId: custs[0]._id }));
       }
+    } catch {
+      setItems([]);
+      setSubs([]);
+      setCustomers([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadAll();
-  }, []);
+  }, [authLoading, user?.id, user?._id]);
 
   const flash = (msg) => {
     setToast(msg);

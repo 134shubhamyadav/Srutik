@@ -94,7 +94,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
 }
 
 export default function CustomersPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { t } = useT();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -103,6 +103,7 @@ export default function CustomersPage() {
   const router = useRouter();
 
   useEffect(() => {
+    if (authLoading || !user) return;
     async function loadCustomers() {
       try {
         const response = await apiClient.getCustomers();
@@ -161,7 +162,7 @@ export default function CustomersPage() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
     };
-  }, [user]);
+  }, [authLoading, user?.id, user?._id]);
 
   const filtered = customers.filter((c) => {
     const matchesQ = c.name.toLowerCase().includes(query.toLowerCase());

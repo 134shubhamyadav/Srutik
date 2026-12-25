@@ -9,7 +9,7 @@ import { Card } from "@/components/ui";
 
 export default function HistoryTrashPage() {
   const router = useRouter();
-  const { activeStaff } = useAuth();
+  const { activeStaff, user, loading: authLoading } = useAuth();
   const isMunim = activeStaff?.role === "munim";
   const [tab, setTab] = useState("trash"); // "trash" | "edits"
   const [trash, setTrash] = useState([]);
@@ -44,8 +44,9 @@ export default function HistoryTrashPage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadAll();
-  }, [loadAll]);
+  }, [loadAll, authLoading, user?.id, user?._id]);
 
   const handleRestore = async (id) => {
     setActionError("");

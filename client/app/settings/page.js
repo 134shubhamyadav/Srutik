@@ -46,7 +46,7 @@ function SettingRow({ icon: Icon, label, value, action, toggle, onToggle, last, 
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, completeMerchantOnboarding, logout, activeStaff, switchStaffRole } = useAuth();
+  const { user, loading: authLoading, completeMerchantOnboarding, logout, activeStaff, switchStaffRole } = useAuth();
   const { t, lang, setLang, langMeta } = useT();
   const langCode = lang;
   const [notifications, setNotifications] = useState(true);
@@ -95,10 +95,11 @@ export default function SettingsPage() {
   }, [user]);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     apiClient.getStaff().then((r) => {
       if (r?.success && Array.isArray(r.data?.items)) setStaffList(r.data.items);
     }).catch(() => {});
-  }, []);
+  }, [authLoading, user?.id, user?._id]);
 
   const handleAddStaff = async (e) => {
     e.preventDefault();

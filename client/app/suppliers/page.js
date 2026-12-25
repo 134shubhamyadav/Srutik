@@ -6,9 +6,11 @@ import { Truck, Plus, ArrowUpRight, ArrowDownLeft, X, CheckCircle2, Phone } from
 import { apiClient } from "@/lib/apiClient";
 import { PageHeader, Card, StatsCard, Loader } from "@/components/ui";
 import { useT } from "@/lib/i18n";
+import { useAuth } from "@/context/AuthContext";
 
 export default function SuppliersPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const { t } = useT();
   const [suppliers, setSuppliers] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -31,14 +33,17 @@ export default function SuppliersPage() {
         const det = await apiClient.getSupplierDetails(target);
         if (det?.success) setDetail(det.data);
       }
+    } catch {
+      setSuppliers([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadSuppliers();
-  }, []);
+  }, [authLoading, user?.id, user?._id]);
 
   const selectSupplier = async (id) => {
     setSelectedId(id);

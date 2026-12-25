@@ -229,7 +229,7 @@ const confirmTranslations = {
 
 export default function UnifiedTransactionForm() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const lang = user?.language && confirmTranslations[user.language] ? user.language : "en";
   const t = confirmTranslations[lang];
   const [confirmed, setConfirmed] = useState(false);
@@ -277,10 +277,10 @@ export default function UnifiedTransactionForm() {
         console.warn("Could not load database customers:", err);
       }
     }
-    if (user) {
+    if (!authLoading && user) {
       loadBootData();
     }
-  }, [user]);
+  }, [authLoading, user?.id, user?._id]);
 
   // Filter dropdown customers list
   useEffect(() => {

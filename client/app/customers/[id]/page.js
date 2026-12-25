@@ -137,7 +137,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
 }
 
 export default function CustomerDetail() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { id } = useParams();
   const router = useRouter();
 
@@ -565,8 +565,9 @@ export default function CustomerDetail() {
   };
 
   useEffect(() => {
+    if (authLoading || !user) return;
     loadCustomerDetails();
-  }, [id]);
+  }, [id, authLoading, user?.id, user?._id]);
 
   if (!customer) {
     return (
