@@ -1,12 +1,13 @@
 "use client";
 
 import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { getFirebaseAuth } from "@/lib/firebase";
 
 export default function LoginPage() {
   const handleGoogleLogin = async () => {
     try {
-      if (!auth) {
+      const firebaseAuth = await getFirebaseAuth();
+      if (!firebaseAuth) {
         console.warn("Firebase Auth is not configured. Use the Demo Login on the home screen.");
         return;
       }
@@ -15,7 +16,7 @@ export default function LoginPage() {
         prompt: "select_account"
       });
 
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(firebaseAuth, provider);
 
       console.log("USER:", result.user);
 

@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { Sparkles, ChevronRight, Phone, Store, Check, AlertCircle } from "lucide-react";
 import { signInWithPopup, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { getFirebaseAuth, isDemoAuthAllowed } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import HeroGraphic from "@/components/HeroGraphic";
@@ -73,13 +73,19 @@ export default function OnboardingPage() {
   const triggerGoogleAuth = async () => {
     try {
       setOtpError("");
-      if (!auth) {
-        setOtpError("Use Instant Demo Store or demo mobile login below.");
+      const firebaseAuth = await getFirebaseAuth();
+      if (!firebaseAuth) {
+        const demoAllowed = await isDemoAuthAllowed();
+        setOtpError(
+          demoAllowed
+            ? "Use Instant Demo Store or demo mobile login below."
+            : "Google sign-in is not configured yet. Please contact support."
+        );
         return;
       }
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(firebaseAuth, provider);
       const idToken = await result.user.getIdToken();
       const profile = await loginWithFirebaseToken(idToken);
       if (profile.onboardingIncomplete) {
@@ -94,9 +100,7 @@ export default function OnboardingPage() {
   };
 
   const handleDemoLogin = async () => {
-    const demoAllowed =
-      process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
-      process.env.NODE_ENV !== "production";
+    const demoAllowed = await isDemoAuthAllowed();
     if (!demoAllowed) {
       setOtpError("Demo mode is disabled in production. Please sign in with your verified mobile or Google account.");
       return;
@@ -129,9 +133,7 @@ export default function OnboardingPage() {
     setOtpError("");
     setLoadingVerify(true);
 
-    const demoAllowed =
-      process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
-      process.env.NODE_ENV !== "production";
+    const demoAllowed = await isDemoAuthAllowed();
     const DEMO_NUMBERS = ["9999999999", "8888888888", "1234567890", "1111111111", "0000000000"];
     try {
       if (typeof window === "undefined") return;
@@ -148,7 +150,8 @@ export default function OnboardingPage() {
         return;
       }
 
-      if (!auth) {
+      const firebaseAuth = await getFirebaseAuth();
+      if (!firebaseAuth) {
         if (demoAllowed && FIREBASE_TEST_NUMBERS[mobileNumber]) {
           window.confirmationResult = {
             confirm: async (code) => {
@@ -180,8 +183,8 @@ export default function OnboardingPage() {
         }
         window.recaptchaVerifier = null;
       }
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", { size: "invisible" });
-      const confirmationResult = await signInWithPhoneNumber(auth, `+91${mobileNumber}`, window.recaptchaVerifier);
+      window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
+      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, window.recaptchaVerifier);
       window.confirmationResult = confirmationResult;
       setResendTimer(30);
       setOtp(["", "", "", "", "", ""]);
@@ -221,7 +224,15 @@ export default function OnboardingPage() {
     setResendTimer(30);
     setOtp(["", "", "", "", "", ""]);
     try {
-      const confirmationResult = await signInWithPhoneNumber(auth, `+91${mobileNumber}`, window.recaptchaVerifier);
+      const firebaseAuth = await getFirebaseAuth();
+      if (!firebaseAuth) {
+        setOtpError("Mobile OTP authentication is not configured yet. Please contact support.");
+        return;
+      }
+      if (!window.recaptchaVerifier) {
+        window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
+      }
+      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, window.recaptchaVerifier);
       window.confirmationResult = confirmationResult;
     } catch (err) {
       setOtpError("Could not resend OTP: " + err.message);

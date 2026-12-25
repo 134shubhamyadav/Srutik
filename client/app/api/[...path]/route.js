@@ -258,6 +258,32 @@ async function handle(request, { params }) {
     }
   }
 
+  // ── GET /api/firebase-config (Public Firebase Web App Config at Runtime) ──
+  if (segments.length === 1 && segments[0] === "firebase-config" && method === "GET") {
+    const config = {
+      apiKey: (process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || "").trim(),
+      authDomain: (process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || process.env.FIREBASE_AUTH_DOMAIN || "").trim(),
+      projectId: (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "").trim(),
+      storageBucket: (process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || process.env.FIREBASE_STORAGE_BUCKET || "").trim(),
+      messagingSenderId: (process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || process.env.FIREBASE_MESSAGING_SENDER_ID || "").trim(),
+      appId: (process.env.NEXT_PUBLIC_FIREBASE_APP_ID || process.env.FIREBASE_APP_ID || "").trim(),
+      measurementId: (process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || process.env.FIREBASE_MEASUREMENT_ID || "").trim(),
+    };
+    const configured = Boolean(config.apiKey && config.authDomain && config.projectId);
+    const demoEnabled = !IS_PROD || process.env.DEMO_MODE === "true" || process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          configured,
+          config: configured ? config : null,
+          demoEnabled,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   // Proxy all API traffic to canonical Express backend when configured
   if (BACKEND_API_URL) {
     return proxyToCanonicalBackend(request, segments);
