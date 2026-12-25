@@ -496,7 +496,83 @@ async function handle(request, { params }) {
     if (text.length > 500) {
       return json({ success: false, message: "text cannot exceed 500 characters." }, 400);
     }
-    return json({ success: true, data: parseVoiceTranscript(text.trim(), userId) });
+    const cleanText = text.trim();
+    const providers = [
+      {
+        apiKey: process.env.OPENROUTER_API_KEY,
+        model: process.env.OPENROUTER_MODEL || "openrouter/auto",
+        endpoint: "https://openrouter.ai/api/v1/chat/completions",
+        source: "openrouter",
+        extraHeaders: {
+          "HTTP-Referer": process.env.PUBLIC_APP_URL || "http://localhost:3000",
+          "X-Title": process.env.SHOP_NAME || "Srutik",
+        },
+      },
+      {
+        apiKey: process.env.MISTRAL_API_KEY,
+        model: process.env.MISTRAL_MODEL || "mistral-small-latest",
+        endpoint: "https://api.mistral.ai/v1/chat/completions",
+        source: "mistral",
+        extraHeaders: {},
+      },
+    ];
+    for (const p of providers) {
+      if (!p.apiKey) continue;
+      try {
+        const prompt = `Extract JSON ONLY (no markdown) for an Indian shop ledger (Khata).\nToday IST: ${toISTDateKey(new Date())}\nSchema: {"customerName": string|null, "amount": number|null, "type": "credit"|"payment"|"cashbook_in"|"cashbook_out", "dueDate": "YYYY-MM-DD"|null, "note": string|null}\nNever invent an amount.\nTranscript: "${cleanText.replace(/"/g, '\\"')}"`;
+        const send = (withJsonMode) =>
+          fetch(p.endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${p.apiKey}`,
+              ...p.extraHeaders,
+            },
+            body: JSON.stringify({
+              model: p.model,
+              temperature: 0,
+              messages: [{ role: "system", content: prompt }],
+              ...(withJsonMode ? { response_format: { type: "json_object" } } : {}),
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+        let upstream = await send(true);
+        if (upstream.status === 400) upstream = await send(false);
+        if (!upstream.ok) continue;
+        const payload = await upstream.json();
+        const content = payload.choices?.[0]?.message?.content || "";
+        const match = content.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
+        if (!match) continue;
+        const parsed = JSON.parse(match[0]);
+        const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
+        const type = validTypes.includes(parsed.type) ? parsed.type : null;
+        const rawAmt = typeof parsed.amount === "string" ? parseFloat(parsed.amount.replace(/,/g, "")) : parsed.amount;
+        const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt * 100) / 100 : null;
+        const customerName = parsed.customerName ? String(parsed.customerName).trim() : null;
+        const isCashbook = type === "cashbook_in" || type === "cashbook_out";
+        if (type) {
+          return json({
+            success: true,
+            data: {
+              customerName: isCashbook ? null : customerName,
+              customer: customerName || (isCashbook ? "Shop Cashbook" : "Unknown Customer"),
+              amount,
+              type,
+              isCashbook,
+              dueDate: type === "payment" ? null : parsed.dueDate || null,
+              note: parsed.note ? String(parsed.note).trim() : cleanText,
+              needsClarification: amount === null || (!isCashbook && !customerName),
+              confidence: amount ? 88 : 40,
+              source: p.source,
+              raw: cleanText,
+            },
+          });
+        }
+      } catch {
+        // fall through to next provider or rule-based parser
+      }
+    }
+    return json({ success: true, data: parseVoiceTranscript(cleanText, userId) });
   }
 
   if (segments[0] === "voice" && segments[1] === "parse-batch" && method === "POST") {

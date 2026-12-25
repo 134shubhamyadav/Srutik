@@ -3,7 +3,7 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { Sparkles, ChevronRight, ArrowLeft, Phone, Store, Check, AlertCircle } from "lucide-react";
+import { Sparkles, ChevronRight, Phone, Store, Check, AlertCircle } from "lucide-react";
 import { signInWithPopup, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
@@ -149,6 +149,21 @@ export default function OnboardingPage() {
       }
 
       if (!auth) {
+        if (demoAllowed && FIREBASE_TEST_NUMBERS[mobileNumber]) {
+          window.confirmationResult = {
+            confirm: async (code) => {
+              if (code !== FIREBASE_TEST_NUMBERS[mobileNumber]) {
+                throw new Error("Invalid test OTP");
+              }
+              return { user: { getIdToken: async () => `demo-${mobileNumber}` } };
+            },
+          };
+          setResendTimer(30);
+          setOtp(["", "", "", "", "", ""]);
+          setStep("otp-verify");
+          setLoadingVerify(false);
+          return;
+        }
         setOtpError(
           demoAllowed
             ? "Firebase sign-in is not configured in this environment. Use demo mode to explore."
@@ -157,7 +172,14 @@ export default function OnboardingPage() {
         setLoadingVerify(false);
         return;
       }
-      if (window.recaptchaVerifier) window.recaptchaVerifier.clear();
+      if (window.recaptchaVerifier) {
+        try {
+          window.recaptchaVerifier.clear();
+        } catch {
+          // ignore stale verifier cleanup error
+        }
+        window.recaptchaVerifier = null;
+      }
       window.recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", { size: "invisible" });
       const confirmationResult = await signInWithPhoneNumber(auth, `+91${mobileNumber}`, window.recaptchaVerifier);
       window.confirmationResult = confirmationResult;
@@ -339,24 +361,9 @@ export default function OnboardingPage() {
               </div>
 
               <div className="w-full pt-6 space-y-3">
-                {FIREBASE_TEST_NUMBERS[mobileNumber] && (
-                <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
-                  <span>
-                    Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
-                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
-                  >
-                    Fill OTP
-                  </button>
-                </div>
-              )}
-
               {otpError && (
                   <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl font-medium border border-red-200 flex items-center gap-2">
-                    <AlertCircle size={15} /> {otpError}
+                    <AlertCircle size={15} className="shrink-0" /> {otpError}
                   </div>
                 )}
 
@@ -387,17 +394,17 @@ export default function OnboardingPage() {
 
           {step === "mobile-input" && (
             <motion.div {...transitionConfig} key="mobile-input" className="flex-1 flex flex-col pt-2">
-              <button
-                onClick={() => setStep("auth-selector")}
-                className="w-9 h-9 bg-white border border-slate-200 rounded-xl flex items-center justify-center cursor-pointer mb-5"
-              >
-                <ArrowLeft size={15} className="text-slate-600" />
-              </button>
-
               <div className="mb-6">
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1.5">Enter Mobile Number</h2>
                 <p className="text-xs text-slate-500">We will send a 6-digit code to open your shop khata.</p>
               </div>
+
+              {otpError && (
+                <div className="mb-4 p-3 bg-red-50 text-red-700 text-xs rounded-xl font-medium border border-red-200 flex items-start gap-2">
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                  <span>{otpError}</span>
+                </div>
+              )}
 
               <form onSubmit={handleMobileSubmit} className="space-y-5">
                 <div>
@@ -420,7 +427,7 @@ export default function OnboardingPage() {
                         <button
                           key={num}
                           type="button"
-                          onClick={() => setMobileNumber(num)}
+                          onClick={() => { setOtpError(""); setMobileNumber(num); }}
                           className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1D4ED8] text-slate-700 font-semibold transition-colors cursor-pointer"
                         >
                           +91 {num.slice(0, 5)} {num.slice(5)} <span className="text-slate-400 font-normal">(OTP: {code})</span>
@@ -520,21 +527,6 @@ export default function OnboardingPage() {
                 <p className="text-xs text-slate-500">Pick your language so Srutik AI talks and writes in your local style.</p>
               </div>
 
-              {FIREBASE_TEST_NUMBERS[mobileNumber] && (
-                <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
-                  <span>
-                    Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
-                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
-                  >
-                    Fill OTP
-                  </button>
-                </div>
-              )}
-
               {otpError && (
                 <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-xl mb-4">
                   {otpError}
@@ -612,7 +604,7 @@ export default function OnboardingPage() {
         </p>
       </div>
 
-      <div id="recaptcha-container" className="hidden" />
+      <div id="recaptcha-container" />
     </div>
   );
 }

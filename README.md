@@ -20,7 +20,7 @@ Srutik uses a **single canonical Express + MongoDB backend** (`server/`) and a *
   - Uses `Asia/Kolkata` (`IST`) for business dates, daily cash drawer (`GallaClose`), and voice date resolution.
   - Enforces strict tenant isolation (`req.user.id`), server-derived `status`, idempotency keys, soft deletes, owner-only destructive actions, and `AuditLog` entries.
   - Uses `scrypt` + `timingSafeEqual` for PIN/secret hashing, `pb_` high-entropy expiring passbook tokens, and masked phone numbers on public passbooks.
-  - Multi-tier truthful voice parsing: Groq (`GROQ_API_KEY`) → Gemini (`GEMINI_API_KEY`) → deterministic rule-based parser (never invents amounts; returns `amount: null, needsClarification: true` when unparsed).
+  - Multi-tier truthful voice parsing: Groq (`GROQ_API_KEY`) → Gemini (`GEMINI_API_KEY`) → OpenRouter (`OPENROUTER_API_KEY`) → Mistral (`MISTRAL_API_KEY`) → deterministic rule-based parser (never invents amounts; returns `amount: null, needsClarification: true` when unparsed).
 
 ---
 
@@ -34,7 +34,7 @@ Srutik uses a **single canonical Express + MongoDB backend** (`server/`) and a *
 ### 1. Configure Environment
 Copy `.env.example` to `.env` in `server/` and `.env.local` in `client/` and fill in required values:
 
-- **Backend (`server/.env`)**: `MONGO_URI`, `JWT_SECRET`, `CORS_ORIGIN`, `PORT=5000`, `FIREBASE_*`, and optional `GROQ_API_KEY` / `GEMINI_API_KEY`.
+- **Backend (`server/.env`)**: `MONGO_URI`, `JWT_SECRET`, `CORS_ORIGIN`, `PORT=5000`, `FIREBASE_*`, and optional `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` / `MISTRAL_API_KEY`.
 - **Frontend (`client/.env.local`)**: `NEXT_PUBLIC_API_URL=/api`, `BACKEND_API_URL=http://localhost:5000`, `NEXT_PUBLIC_FIREBASE_*`.
 - **Local Development Demo Mode** (only when `NODE_ENV !== "production"`): set `DEMO_MODE=true` and `NEXT_PUBLIC_DEMO_MODE=true`.
 

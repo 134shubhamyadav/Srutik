@@ -137,29 +137,39 @@ const parseWithGemini = async (text) => {
  */
 const parseWithOpenAICompatible = async ({ text, apiKey, model, endpoint, source, extraHeaders = {} }) => {
   if (!apiKey) return null;
-  try {
-    const res = await fetch(endpoint, {
+  const callUpstream = (includeJsonMode) => {
+    const payload = {
+      model,
+      temperature: 0,
+      messages: [{ role: "system", content: buildLlmPrompt(text) }],
+      ...(includeJsonMode ? { response_format: { type: "json_object" } } : {}),
+    };
+    return fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
         ...extraHeaders,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        messages: [{ role: "system", content: buildLlmPrompt(text) }],
-        response_format: { type: "json_object" },
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000),
     });
+  };
+
+  try {
+    let res = await callUpstream(true);
+    if (res.status === 400) {
+      // Some routed models (e.g. via openrouter/auto) reject response_format: json_object
+      res = await callUpstream(false);
+    }
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
     const raw = data.choices?.[0]?.message?.content || "";
-    const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-    return normalizeLlmOutput(JSON.parse(json), text, source);
+    const jsonMatch = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("No JSON object in provider response");
+    return normalizeLlmOutput(JSON.parse(jsonMatch[0]), text, source);
   } catch (err) {
     console.warn(`[VoiceService] ${source} parse failed:`, err.message);
     return null;
