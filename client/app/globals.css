@@ -3,15 +3,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-sans), "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-display: var(--font-display), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --color-primary: #1D4ED8;
   --color-accent: #047857;
   --border-width-3: 3px;
 }
 
 :root {
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --primary: #1D4ED8;
   --accent: #047857;
   --bg: #F6F8FB;
@@ -33,7 +36,7 @@
 * { box-sizing: border-box; }
 
 html, body {
-  font-family: var(--font-sans), "DM Sans", system-ui, -apple-system, sans-serif;
+  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
   width: 100%;
@@ -45,7 +48,7 @@ html, body {
 }
 
 h1, h2, h3, h4, h5 {
-  font-family: var(--font-display), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   text-wrap: balance;
   letter-spacing: -0.02em;
 }

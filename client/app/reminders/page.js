@@ -191,14 +191,6 @@ export default function RemindersPage() {
     loadCustomers();
   }, [authLoading, user?.id, user?._id]);
 
-  useEffect(() => {
-    if (user?.language) {
-      const norm = normalizeLangCode(user.language);
-      setCreateLang(norm);
-      setQueueLang(norm);
-    }
-  }, [user?.language]);
-
   // Smart Template Generator (12 Indian Languages)
   const generatePresetMessage = (customerName, amount, tone, lang = createLang) => {
     const shopName = user?.shopName || "Srutik Store";
