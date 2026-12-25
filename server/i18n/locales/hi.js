@@ -1,5 +1,5 @@
 /**
- * hi.js — Hindi (हिंदी)
+ * hi.js, Hindi (हिंदी)
  * Primary Indian language. Also serves as fallback base for Bhojpuri.
  */
 
@@ -26,7 +26,7 @@ module.exports = {
     amountPaid:     "भुगतान राशि",
     balance:        "बकाया",
     status:         "स्थिति",
-    poweredBy:      "VoiceKhata द्वारा संचालित",
+    poweredBy:      "Srutik द्वारा संचालित",
     statusLabels: {
       paid:    "भुगतान हो गया",
       partial: "आंशिक भुगतान",
@@ -40,16 +40,16 @@ module.exports = {
 
   reminders: {
     friendly: {
-      normal:  "नमस्ते {name} जी! 🙏 बस एक छोटा सा याद दिलाना — आपका ₹{amount} बाकी है{due}। जब सुविधा हो दे दें। — {shop}",
-      overdue: "नमस्ते {name} जी! 🙏 आपका ₹{amount} थोड़ा overdue हो गया है{due}.{partial} कब आएंगे? — {shop}",
+      normal:  "नमस्ते {name} जी! 🙏 बस एक छोटा सा याद दिलाना, आपका ₹{amount} बाकी है{due}। जब सुविधा हो दे दें। - {shop}",
+      overdue: "नमस्ते {name} जी! 🙏 आपका ₹{amount} थोड़ा overdue हो गया है{due}.{partial} कब आएंगे? - {shop}",
     },
     normal: {
-      normal:  "{name} जी, आपका ₹{amount} अभी भी बाकी है{due}.{partial} भुगतान का इंतज़ाम कर लें। — {shop}",
-      overdue: "{name} जी, आपका ₹{amount} का भुगतान{due} pending है.{partial} कृपया जल्द settle करें। — {shop}",
+      normal:  "{name} जी, आपका ₹{amount} अभी भी बाकी है{due}.{partial} भुगतान का इंतज़ाम कर लें। - {shop}",
+      overdue: "{name} जी, आपका ₹{amount} का भुगतान{due} pending है.{partial} कृपया जल्द settle करें। - {shop}",
     },
     strict: {
-      normal:  "{name} जी, ₹{amount} का भुगतान{due} अभी तक नहीं आया.{partial} तुरंत करें। — {shop}",
-      overdue: "{name} जी, सूचना: ₹{amount} overdue है{due}.{partial} आज ही भुगतान करें, वरना आगे कार्रवाई होगी। — {shop}",
+      normal:  "{name} जी, ₹{amount} का भुगतान{due} अभी तक नहीं आया.{partial} तुरंत करें। - {shop}",
+      overdue: "{name} जी, सूचना: ₹{amount} overdue है{due}.{partial} आज ही भुगतान करें, वरना आगे कार्रवाई होगी। - {shop}",
     },
     partialNote: " आपने पहले कुछ दिया था, बाकी ₹{amount} अभी pending है।",
     dueOn:       " (देय: {date})",

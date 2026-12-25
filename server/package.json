@@ -1,7 +1,7 @@
 {
-  "name": "voicekhata-server",
+  "name": "srutik-server",
   "version": "1.0.0",
-  "description": "VoiceKhata – Voice-first ledger backend for Indian merchants",
+  "description": "Srutik – Voice-first ledger backend for Indian merchants",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

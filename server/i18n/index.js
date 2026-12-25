@@ -1,7 +1,7 @@
 /**
  * i18n/index.js
  *
- * Central i18n engine for VoiceKhata.
+ * Central i18n engine for Srutik.
  *
  * Responsibilities:
  *   1. Load and cache all locale files at startup
@@ -143,12 +143,13 @@ const buildReminderMessage = (lang, tone, ctx) => {
   const formattedAmount = cleanAmountDigits ? `₹${Number(cleanAmountDigits).toLocaleString('en-IN')}` : amount;
 
   const templates = {
-    en: `Namaste {name},\n\nThis is a reminder from {shop}.\n\nYour pending amount is {amount}.\n\nPlease complete the payment.\n\nSupported by VoiceKhata`,
-    hi: `नमस्ते {name},\n\nयह {shop} की तरफ से एक रिमाइंडर है।\n\nआपकी लंबित राशि {amount} है।\n\nकृपया भुगतान पूरा करें।\n\nSupported by VoiceKhata`,
-    ta: `வணக்கம் {name},\n\nஇது {shop} இலிருந்து ஒரு நினைவூட்டல் ஆகும்.\n\nஉங்கள் நிலுவையில் உள்ள தொகை {amount} ஆகும்.\n\nதயவுசெய்து கட்டணத்தை முடிக்கவும்.\n\nSupported by VoiceKhata`,
-    mr: `नमस्ते {name},\n\nहा {shop} कडून एक स्मरणपत्र आहे.\n\nतुमची प्रलंबित रक्कम {amount} आहे.\n\nकृपया पेमेंट पूर्ण करा.\n\nSupported by VoiceKhata`,
-    gu: `નમસ્તે {name},\n\nઆ {shop} તરફથી રીમાઇન્ડર છે.\n\nતમારી બાકી રકમ {amount} છે.\n\nકૃપા કરીને ચુકવણી પૂર્ણ કરો.\n\nSupported by VoiceKhata`,
-    bho: `प्रणाम {name},\n\nई {shop} के तरफ से एगो रिमाइंडर बा।\n\nराउर बाकी रुपया {amount} बा।\n\nकृपया भुगतान पूरा करीं।\n\nSupported by VoiceKhata`
+    en: `Namaste {name},\n\nThis is a reminder from {shop}.\n\nYour pending amount is {amount}.\n\nPlease complete the payment.\n\nSupported by Srutik`,
+    hi: `नमस्ते {name},\n\nयह {shop} की तरफ से एक रिमाइंडर है।\n\nआपकी लंबित राशि {amount} है।\n\nकृपया भुगतान पूरा करें।\n\nSupported by Srutik`,
+    ta: `வணக்கம் {name},\n\nஇது {shop} இலிருந்து ஒரு நினைவூட்டல் ஆகும்.\n\nஉங்கள் நிலுவையில் உள்ள தொகை {amount} ஆகும்.\n\nதயவுசெய்து கட்டணத்தை முடிக்கவும்.\n\nSupported by Srutik`,
+    mr: `नमस्ते {name},\n\nहा {shop} कडून एक स्मरणपत्र आहे.\n\nतुमची प्रलंबित रक्कम {amount} आहे.\n\nकृपया पेमेंट पूर्ण करा.\n\nSupported by Srutik`,
+    gu: `નમસ્તે {name},\n\nઆ {shop} તરફથી રીમાઇન્ડર છે.\n\nતમારી બાકી રકમ {amount} છે.\n\nકૃપા કરીને ચુકવણી પૂર્ણ કરો.\n\nSupported by Srutik`,
+    bho: `प्रणाम {name},\n\nई {shop} के तरफ से एगो रिमाइंडर बा।\n\nराउर बाकी रुपया {amount} बा।\n\nकृपया भुगतान पूरा करीं।\n\nSupported by Srutik`,
+    or: `ନମସ୍କାର {name},\n\nଏହା {shop} ତରଫରୁ ଏକ ରିମାଇଣ୍ଡର।\n\nଆପଣଙ୍କର ବାକି ରାଶି {amount} ଅଟେ।\n\nଦୟାକରି ପେମେଣ୍ଟ ପୂରା କରନ୍ତୁ।\n\nSupported by Srutik`,
   };
 
   const selectedLang = lang && templates[lang] ? lang : "en";
@@ -156,7 +157,7 @@ const buildReminderMessage = (lang, tone, ctx) => {
 
   return template
     .replace("{name}", name || "Customer")
-    .replace("{shop}", shop || "VoiceKhata Shop")
+    .replace("{shop}", shop || "Srutik Shop")
     .replace("{amount}", formattedAmount);
 };
 

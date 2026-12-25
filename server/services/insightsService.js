@@ -1,152 +1,50 @@
+"use strict";
+
+/**
+ * insightsService.js
+ * Strictly tenant-scoped financial insights.
+ * Uses numeric risk priority sorting and immutable settledAt timestamps for delay math.
+ */
+
+const mongoose = require("mongoose");
 const Customer = require("../models/Customer");
 const Entry = require("../models/Entry");
-const mongoose = require("mongoose");
-
-const TOP_N = 5;
+const { paiseToRupees } = require("../utils/money");
 
 const RISK_ORDER = {
   high: 3,
   medium: 2,
   low: 1,
-  none: 0
 };
 
-/**
- * Aggregate shop-wide insights in a single pass over Entry + Customer collections.
- */
-const getInsights = async () => {
-  // --- Aggregated entry totals ---
-  const [creditAgg, paymentAgg] = await Promise.all([
-    Entry.aggregate([
-      { $match: { type: "credit" } },
-      {
-        $group: {
-          _id: null,
-          totalOutstanding: {
-            $sum: {
-              $cond: [{ $in: ["$status", ["pending", "partial", "overdue"]] }, "$remainingAmount", 0],
-            },
-          },
-          totalIssued: { $sum: "$amount" },
-        },
-      },
-    ]),
-    Entry.aggregate([
-      { $match: { type: "payment" } },
-      { $group: { _id: null, totalRecovered: { $sum: "$amount" } } },
-    ]),
-  ]);
-
-  const totalOutstanding = parseFloat((creditAgg[0]?.totalOutstanding ?? 0).toFixed(2));
-  const totalRecovered = parseFloat((paymentAgg[0]?.totalRecovered ?? 0).toFixed(2));
-
-  // --- Average delay across all settled credit entries ---
-  const delayAgg = await Entry.aggregate([
-    { $match: { type: "payment", linkedEntryId: { $ne: null } } },
-    {
-      $lookup: {
-        from: "entries",
-        localField: "linkedEntryId",
-        foreignField: "_id",
-        as: "creditEntry",
-      },
-    },
-    { $unwind: "$creditEntry" },
-    { $match: { "creditEntry.dueDate": { $ne: null } } },
-    {
-      $project: {
-        delayDays: {
-          $divide: [
-            { $subtract: ["$createdAt", "$creditEntry.dueDate"] },
-            1000 * 60 * 60 * 24,
-          ],
-        },
-      },
-    },
-    { $group: { _id: null, avgDelay: { $avg: "$delayDays" } } },
-  ]);
-
-  const avgDelay = parseFloat((delayAgg[0]?.avgDelay ?? 0).toFixed(2));
-
-  // --- Top risk customers (high risk, highest outstanding) ---
-  const topRiskCustomers = await Customer.find({ riskScore: "high" })
-    .sort({ totalOwed: -1 })
-    .limit(TOP_N)
-    .select("name totalOwed riskScore")
-    .lean();
-
-  // --- Best customers (low risk, highest total paid) ---
-  const bestCustomerAgg = await Entry.aggregate([
-    { $match: { type: "payment" } },
-    { $group: { _id: "$customerId", totalPaid: { $sum: "$amount" } } },
-    { $sort: { totalPaid: -1 } },
-    { $limit: TOP_N * 3 }, // over-fetch to allow filtering by riskScore
-    {
-      $lookup: {
-        from: "customers",
-        localField: "_id",
-        foreignField: "_id",
-        as: "customer",
-      },
-    },
-    { $unwind: "$customer" },
-    { $match: { "customer.riskScore": "low" } },
-    { $limit: TOP_N },
-    {
-      $project: {
-        _id: 0,
-        name: "$customer.name",
-        amount: "$totalPaid",
-        risk: "$customer.riskScore",
-      },
-    },
-  ]);
-
-  return {
-    totalOutstanding,
-    totalRecovered,
-    avgDelay,
-    topRiskCustomers: topRiskCustomers.map((c) => ({
-      name: c.name,
-      amount: c.totalOwed,
-      risk: c.riskScore,
-    })),
-    bestCustomers: bestCustomerAgg,
-  };
-};
-
-/**
- * Fetch merchant-specific insights.
- */
 const getUserInsights = async (userId) => {
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    const err = new Error("Valid authenticated merchant ID is required.");
+    err.statusCode = 401;
+    throw err;
+  }
+
   const userObjId = new mongoose.Types.ObjectId(userId);
 
-  const [
-    topRiskRaw,
-    totalOutstandingResult,
-    avgDelayResult,
-  ] = await Promise.all([
+  const [customers, totalOutstandingResult, avgDelayResult] = await Promise.all([
     Customer.find({ userId: userObjId, isActive: true })
-      .select('name totalOwed riskScore')
-      .sort({ riskScore: -1, totalOwed: -1 })
-      .limit(10)
+      .select("name totalOwed totalOwedPaise riskScore")
       .lean(),
 
     Entry.aggregate([
       {
         $match: {
           userId: userObjId,
-          type:   'credit',
-          status: { $in: ['pending', 'overdue', 'partial'] },
+          deletedAt: null,
+          type: "credit",
+          status: { $in: ["pending", "overdue", "partial"] },
         },
       },
       {
         $group: {
           _id: null,
-          total: {
-            $sum: {
-              $cond: [{ $in: ["$status", ["pending", "partial", "overdue"]] }, "$remainingAmount", "$amount"],
-            },
+          totalPaise: {
+            $sum: { $ifNull: ["$remainingPaise", { $multiply: ["$amount", 100] }] },
           },
         },
       },
@@ -155,22 +53,21 @@ const getUserInsights = async (userId) => {
     Entry.aggregate([
       {
         $match: {
-          userId:  userObjId,
-          type:    'credit',
-          status:  'paid',
+          userId: userObjId,
+          deletedAt: null,
+          type: "credit",
+          status: "paid",
           dueDate: { $ne: null },
+          settledAt: { $ne: null },
         },
       },
       {
-        $addFields: {
+        $project: {
           delayDays: {
             $max: [
               0,
               {
-                $divide: [
-                  { $subtract: ['$updatedAt', '$dueDate'] },
-                  1000 * 60 * 60 * 24,
-                ],
+                $divide: [{ $subtract: ["$settledAt", "$dueDate"] }, 86_400_000],
               },
             ],
           },
@@ -178,36 +75,42 @@ const getUserInsights = async (userId) => {
       },
       {
         $group: {
-          _id:      null,
-          avgDelay: { $avg: '$delayDays' },
-          count:    { $sum: 1 },
+          _id: null,
+          avgDelay: { $avg: "$delayDays" },
+          count: { $sum: 1 },
         },
       },
     ]),
   ]);
 
-  const topRiskCustomers = topRiskRaw
-    .sort((a, b) => (RISK_ORDER[b.riskScore] - RISK_ORDER[a.riskScore]) || (b.totalOwed - a.totalOwed))
+  // Sort explicitly by numeric risk priority, then outstanding balance descending (SRK-027)
+  const topRiskCustomers = [...customers]
+    .sort((a, b) => {
+      const ra = RISK_ORDER[a.riskScore] || 0;
+      const rb = RISK_ORDER[b.riskScore] || 0;
+      if (rb !== ra) return rb - ra;
+      return (b.totalOwedPaise ?? b.totalOwed * 100) - (a.totalOwedPaise ?? a.totalOwed * 100);
+    })
     .slice(0, 5)
     .map((c) => ({
-      name:      c.name,
-      amount:    c.totalOwed,   // already in rupees
+      name: c.name,
+      amount: c.totalOwedPaise !== undefined ? paiseToRupees(c.totalOwedPaise) : c.totalOwed || 0,
       riskScore: c.riskScore,
     }));
 
-  const totalOutstanding = totalOutstandingResult[0]?.total ?? 0; // already in rupees
-  const avgPaymentDelay  = avgDelayResult[0]
-    ? parseFloat(avgDelayResult[0].avgDelay.toFixed(1))
-    : 0;
+  const totalOutstanding = paiseToRupees(totalOutstandingResult[0]?.totalPaise ?? 0);
+  const avgPaymentDelay =
+    avgDelayResult[0]?.count > 0 ? parseFloat(avgDelayResult[0].avgDelay.toFixed(1)) : null;
 
   return {
     topRiskCustomers,
     totalOutstanding,
     avgPaymentDelay,
+    delaySampleSize: avgDelayResult[0]?.count ?? 0,
   };
 };
 
-module.exports = {
-  getInsights,
-  getUserInsights,
-};
+// Backwards-compatible alias requiring userId (never returns cross-tenant data)
+const getInsights = async (userId) => getUserInsights(userId);
+
+module.exports = { getInsights, getUserInsights, RISK_ORDER };

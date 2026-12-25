@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import {
   LayoutGrid,
@@ -13,25 +14,40 @@ import {
   Search,
   WifiOff,
   RefreshCw,
+  Calculator,
+  History,
+  Truck,
+  Package,
+  Sparkles,
 } from "lucide-react";
 import VoiceMicButton from "../voice/VoiceMicButton";
-import CommandPalette from "./CommandPalette";
+import PWAInstallButton from "./PWAInstallButton";
 import { getOfflineQueue, flushOfflineQueue } from "@/lib/offlineQueue";
 
+import { useT } from "@/lib/i18n";
+
+const SrutikAssistant = dynamic(() => import("../voice/SrutikAssistant"), { ssr: false });
+const CommandPalette = dynamic(() => import("./CommandPalette"), { ssr: false });
+
 const mobileTabs = [
-  { label: "Home", icon: LayoutGrid, path: "/dashboard" },
-  { label: "Customers", icon: Users, path: "/customers" },
-  { label: "Voice", icon: null, path: "/voice" },
-  { label: "Reminders", icon: Bell, path: "/reminders" },
-  { label: "Settings", icon: Settings, path: "/settings" },
+  { key: "navHome", fallback: "Home", icon: LayoutGrid, path: "/dashboard" },
+  { key: "navCustomers", fallback: "Customers", icon: Users, path: "/customers" },
+  { key: "navVoice", fallback: "Voice", icon: null, path: "/voice" },
+  { key: "navAI", fallback: "Srutik AI", icon: Sparkles, path: "/ai", matchPaths: ["/ai", "/slm"] },
+  { key: "navSettings", fallback: "Settings", icon: Settings, path: "/settings" },
 ];
 
 const desktopNav = [
-  { label: "Dashboard", icon: LayoutGrid, path: "/dashboard" },
-  { label: "Customers", icon: Users, path: "/customers" },
-  { label: "Insights", icon: BarChart2, path: "/insights" },
-  { label: "Reminders", icon: Bell, path: "/reminders" },
-  { label: "Settings", icon: Settings, path: "/settings" },
+  { key: "navHome", fallback: "Home", icon: LayoutGrid, path: "/dashboard" },
+  { key: "navCustomers", fallback: "Customers", icon: Users, path: "/customers" },
+  { key: "navSuppliers", fallback: "Suppliers", icon: Truck, path: "/suppliers" },
+  { key: "navCatalog", fallback: "Rate List", icon: Package, path: "/catalog" },
+  { key: "navAI", fallback: "Srutik AI", icon: Sparkles, path: "/ai", matchPaths: ["/ai", "/slm"] },
+  { key: "navGalla", fallback: "Daily Cash", icon: Calculator, path: "/galla" },
+  { key: "navInsights", fallback: "Reports", icon: BarChart2, path: "/insights" },
+  { key: "navReminders", fallback: "Reminders", icon: Bell, path: "/reminders" },
+  { key: "navHistory", fallback: "Bill History", icon: History, path: "/history" },
+  { key: "navSettings", fallback: "Settings", icon: Settings, path: "/settings" },
 ];
 
 const HIDDEN_PATHS = ["/", "/confirm", "/success", "/login", "/voice", "/terms", "/privacy"];
@@ -39,6 +55,7 @@ const HIDDEN_PATHS = ["/", "/confirm", "/success", "/login", "/voice", "/terms",
 export function shouldShowAppChrome(pathname) {
   if (!pathname) return false;
   if (HIDDEN_PATHS.includes(pathname)) return false;
+  if (pathname.startsWith("/passbook/")) return false;
   if (pathname.startsWith("/customers/") && pathname !== "/customers") return false;
   return true;
 }
@@ -46,7 +63,10 @@ export function shouldShowAppChrome(pathname) {
 export default function BottomNavigation() {
   const pathname = usePathname();
   const router = useRouter();
+  const { t } = useT();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [assistantMounted, setAssistantMounted] = useState(false);
+  const [assistantAutoListen, setAssistantAutoListen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [queuedCount, setQueuedCount] = useState(0);
 
@@ -55,7 +75,7 @@ export default function BottomNavigation() {
     setIsOnline(navigator.onLine);
     setQueuedCount(getOfflineQueue().length);
 
-    if (localStorage.getItem("voicekhata_sunlight") === "true") {
+    if ((localStorage.getItem("srutik_sunlight") ?? localStorage.getItem("voicekhata_sunlight")) === "true") {
       document.documentElement.classList.add("sunlight");
     }
 
@@ -66,116 +86,153 @@ export default function BottomNavigation() {
     };
     const handleOffline = () => setIsOnline(false);
     const handleQueue = () => setQueuedCount(getOfflineQueue().length);
+    const handleOpenAssistant = (evt) => {
+      setAssistantAutoListen(Boolean(evt?.detail?.autoListen));
+      setAssistantMounted(true);
+    };
     const handleKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+      } else if (e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setAssistantMounted(true);
       }
     };
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    window.addEventListener("voicekhata:queue-change", handleQueue);
+    window.addEventListener("srutik:queue-change", handleQueue);
+    window.addEventListener("srutik:open-assistant", handleOpenAssistant);
     window.addEventListener("keydown", handleKey);
+
+    // Prefetch primary tabs during idle time so switching feels instant
+    const prefetchTimer = setTimeout(() => {
+      ["/dashboard", "/customers", "/ai", "/settings", "/suppliers", "/galla"].forEach((p) => {
+        try { router.prefetch(p); } catch {}
+      });
+    }, 600);
+
     return () => {
+      clearTimeout(prefetchTimer);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("voicekhata:queue-change", handleQueue);
+      window.removeEventListener("srutik:queue-change", handleQueue);
+      window.removeEventListener("srutik:open-assistant", handleOpenAssistant);
       window.removeEventListener("keydown", handleKey);
     };
-  }, []);
+  }, [router]);
 
   if (!shouldShowAppChrome(pathname)) {
-    return <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />;
+    return (
+      <>
+        {cmdOpen && <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />}
+        {!HIDDEN_PATHS.includes(pathname) && !pathname?.startsWith("/passbook/") && assistantMounted && (
+          <SrutikAssistant initialOpen initialAutoListen={assistantAutoListen} />
+        )}
+      </>
+    );
   }
 
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-950 border-r border-slate-200/80 dark:border-slate-800/80 flex-col p-5 z-40">
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800/80 flex-col p-5 z-40">
         <button
           onClick={() => router.push("/dashboard")}
-          className="flex items-center gap-3 mb-7 text-left cursor-pointer whitespace-nowrap"
+          className="flex items-center gap-3 mb-6 text-left cursor-pointer whitespace-nowrap"
         >
           <img
             src="/logo.png"
-            alt="VoiceKhata"
-            className="w-9 h-9 rounded-xl object-contain bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-1"
+            alt="Srutik"
+            className="w-9 h-9 rounded-xl object-contain bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1"
           />
-          <span className="text-lg font-extrabold font-display tracking-tight text-slate-900 dark:text-white">
-            VoiceKhata
-          </span>
+          <div>
+            <span className="text-lg font-bold font-display tracking-tight text-slate-900 block leading-none">
+              {t("appName", "Srutik")}
+            </span>
+            <span className="text-[11px] font-medium text-slate-500">
+              {t("digitalKhataTag", "Digital Shop Ledger")}
+            </span>
+          </div>
         </button>
 
         <button
           onClick={() => setCmdOpen(true)}
-          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 hover:border-slate-300 transition-colors cursor-pointer"
         >
-          <span className="flex items-center gap-2 whitespace-nowrap">
-            <Search size={14} /> Quick search
+          <span className="flex items-center gap-2 whitespace-nowrap truncate">
+            <Search size={14} className="shrink-0" /> {t("findCustomerOrPage", "Find customer or page")}
           </span>
-          <span className="text-[10px] font-semibold text-slate-400">⌘K</span>
+          <span className="text-[10px] font-semibold text-slate-400 shrink-0">⌘K</span>
         </button>
 
-        <nav className="flex-1 space-y-1">
+        <nav className="flex-1 space-y-1 overflow-y-auto pr-1">
           {desktopNav.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.path || pathname.startsWith(item.path + "/");
+            const targets = item.matchPaths || [item.path];
+            const isActive = targets.some((p) => pathname === p || pathname.startsWith(p + "/"));
             return (
               <button
                 key={item.path}
                 onClick={() => router.push(item.path)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? "bg-[#4285F4]/10 text-[#4285F4]"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400"
+                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
                 <Icon size={18} />
-                {item.label}
+                {t(item.key, item.fallback)}
               </button>
             );
           })}
         </nav>
 
-        <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800/80">
+        <div className="space-y-3 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
           {(!isOnline || queuedCount > 0) && (
             <button
               onClick={async () => {
                 const res = await flushOfflineQueue();
                 setQueuedCount(res.remaining);
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-red-700 cursor-pointer"
             >
               {isOnline ? <RefreshCw size={13} /> : <WifiOff size={13} />}
               {!isOnline
-                ? `Offline · ${queuedCount} queued`
-                : `Sync ${queuedCount} pending`}
+                ? `${t("offlineSaved", "Offline")} (${queuedCount})`
+                : `${t("saveWaiting", "Sync pending")} (${queuedCount})`}
             </button>
           )}
+          <PWAInstallButton compact />
           <button
-            onClick={() => router.push("/voice")}
-            className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#4285F4] hover:bg-[#3367D6] text-white text-sm font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("srutik:open-assistant", { detail: { autoListen: true } }))
+            }
+            className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Mic size={16} /> Record Voice Entry
+            <Mic size={19} strokeWidth={2.2} /> {t("navVoice", "Ask Srutik AI")}
           </button>
         </div>
       </aside>
 
       {/* Mobile Floating Bottom Navigation */}
-      <div className="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 px-5 pb-5">
-        <div className="bg-white/90 dark:bg-slate-950/95 backdrop-blur-xl rounded-[24px] shadow-lg dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)] border border-slate-200/50 dark:border-slate-900 px-3.5 py-1.5 relative flex items-center justify-between">
+      <div className="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-50 px-4 pb-4">
+        <div className="bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl rounded-[24px] shadow-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 relative flex items-center justify-between">
           {mobileTabs.map((tab) => {
-            const isActive = pathname.startsWith(tab.path);
+            const targets = tab.matchPaths || [tab.path];
+            const isActive = targets.some((p) => pathname.startsWith(p));
             const Icon = tab.icon;
             const isVoice = tab.path === "/voice";
 
             if (isVoice) {
               return (
-                <div key={tab.path} className="relative flex flex-col items-center justify-center -translate-y-4">
+                <div key={tab.path} className="relative flex flex-col items-center justify-center -translate-y-5 mx-1">
                   <VoiceMicButton
-                    onClick={() => router.push("/voice")}
-                    isActive={pathname === "/voice"}
+                    onClick={() =>
+                      window.dispatchEvent(new CustomEvent("srutik:open-assistant", { detail: { autoListen: true } }))
+                    }
+                    isActive={pathname === "/ai"}
                   />
                 </div>
               );
@@ -185,12 +242,12 @@ export default function BottomNavigation() {
               <button
                 key={tab.path}
                 onClick={() => router.push(tab.path)}
-                className="relative flex flex-col items-center justify-center min-w-[56px] py-1.5 rounded-xl transition-all cursor-pointer outline-none focus:outline-none"
+                className="relative flex flex-col items-center justify-center min-w-[58px] py-1.5 rounded-xl transition-all cursor-pointer outline-none focus:outline-none"
               >
                 {isActive && (
                   <motion.div
                     layoutId="active-nav-pill"
-                    className="absolute inset-0 bg-indigo-50/50 dark:bg-indigo-950/30 rounded-xl"
+                    className="absolute inset-0 bg-blue-50 dark:bg-blue-950/40 rounded-xl"
                     transition={{ type: "spring", stiffness: 300, damping: 25 }}
                   />
                 )}
@@ -198,16 +255,16 @@ export default function BottomNavigation() {
                   size={18}
                   className={`relative z-10 mb-1 transition-all duration-200 ${
                     isActive
-                      ? "text-[#4285F4]"
-                      : "text-slate-400 dark:text-slate-500 hover:text-slate-500"
+                      ? "text-[#1D4ED8] dark:text-blue-400"
+                      : "text-slate-400 dark:text-slate-500"
                   }`}
                 />
                 <span
-                  className={`relative z-10 text-[9px] font-bold tracking-tight transition-colors ${
-                    isActive ? "text-[#4285F4]" : "text-slate-400 dark:text-slate-500"
+                  className={`relative z-10 text-[10px] font-bold tracking-tight transition-colors ${
+                    isActive ? "text-[#1D4ED8] dark:text-blue-400" : "text-slate-500 dark:text-slate-400"
                   }`}
                 >
-                  {tab.label}
+                  {t(tab.key, tab.fallback)}
                 </span>
               </button>
             );
@@ -215,7 +272,14 @@ export default function BottomNavigation() {
         </div>
       </div>
 
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      {assistantMounted && (
+        <SrutikAssistant
+          showFloatingButton={false}
+          initialOpen
+          initialAutoListen={assistantAutoListen}
+        />
+      )}
+      {cmdOpen && <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />}
     </>
   );
 }

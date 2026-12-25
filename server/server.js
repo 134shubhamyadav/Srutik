@@ -1,82 +1,115 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const morgan = require('morgan');
+"use strict";
 
-const connectDB = require('./config/db');
-const appConfig = require('./config/appConfig');
-const { errorMiddleware } = require('./middleware/errorMiddleware');
+require("dotenv").config();
+const express = require("express");
+const cors = require("cors");
+const morgan = require("morgan");
+const mongoose = require("mongoose");
+
+const connectDB = require("./config/db");
+const appConfig = require("./config/appConfig");
+const { errorMiddleware } = require("./middleware/errorMiddleware");
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+app.set("trust proxy", 1);
+const PORT = appConfig.port;
 
-// Connect to MongoDB
+// Connect to MongoDB (fail closed — never serve empty mock arrays when DB is down)
 connectDB();
 
-// Middleware
-app.use(cors({
-  origin: "*",
-  credentials: true
-}));
-app.use(express.json());
-app.use(morgan('dev'));
+// Security headers
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-XSS-Protection", "0");
+  next();
+});
 
+// Strict CORS allowlist (never wildcard '*' with credentials)
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (appConfig.corsOrigins.includes(origin)) return callback(null, true);
+      if (!appConfig.isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by CORS policy"));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key", "X-Requested-With"],
+  })
+);
 
-// Routes
-app.use('/api/auth',      require('./routes/authRoutes'));
-app.use('/api/customers', require('./routes/customerRoutes'));
-app.use('/api/entries',   require('./routes/entryRoutes'));
-app.use('/api/voice',     require('./routes/voiceRoutes'));
-app.use('/api/dashboard', require('./routes/dashboardRoutes'));
-app.use('/api/reminders', require('./routes/reminderRoutes'));
-app.use('/api/insights',  require('./routes/insightsRoutes'));
-app.use('/api/payments',  require('./routes/paymentRoutes'));
-app.use('/api/analytics', require('./routes/analyticsRoutes'));
+app.use(express.json({ limit: "2mb" }));
+app.use(morgan(appConfig.isProduction ? "combined" : "dev"));
 
-// Root welcome endpoint
-app.get('/', (req, res) => {
+// Core API routes
+app.use("/api/auth", require("./routes/authRoutes"));
+app.use("/api/customers", require("./routes/customerRoutes"));
+app.use("/api/entries", require("./routes/entryRoutes"));
+app.use("/api/voice", require("./routes/voiceRoutes"));
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
+app.use("/api/reminders", require("./routes/reminderRoutes"));
+app.use("/api/insights", require("./routes/insightsRoutes"));
+app.use("/api/payments", require("./routes/paymentRoutes"));
+app.use("/api/analytics", require("./routes/analyticsRoutes"));
+
+// Extended unified API routes (passbooks, suppliers, catalog, subscriptions, installments, staff, galla snapshots, ml, ai, reports)
+app.use("/api", require("./routes/extendedRoutes"));
+
+app.get("/", (req, res) => {
   res.json({
     success: true,
     data: {
-      message: 'Welcome to the VoiceKhata API',
-      status: 'online',
-      version: '1.0.0',
-      docs: '/api/health'
-    }
+      message: "Srutik API",
+      status: "online",
+      version: "2.0.0",
+      docs: "/api/health",
+    },
   });
 });
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.json({ success: true, data: { status: 'VoiceKhata API is running' } });
+app.get("/api/health", (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  res.status(dbReady ? 200 : 503).json({
+    success: dbReady,
+    data: {
+      status: dbReady ? "healthy" : "database_disconnected",
+      database: dbReady ? "connected" : "disconnected",
+      mode: appConfig.isProduction ? "production" : appConfig.demoMode ? "dev-demo" : "development",
+    },
+  });
 });
 
 // 404 handler
 app.use((req, res) => {
-  res.status(404).json({ success: false, message: 'Route not found' });
+  res.status(404).json({ success: false, message: "Route not found" });
 });
 
-// Graceful fallback when MongoDB is offline
+// Honest database-unavailable error response (never returns fake empty success!)
 app.use((err, req, res, next) => {
   if (
     err &&
-    (err.name === 'MongooseError' ||
-      err.name === 'MongoNetworkError' ||
-      (err.message && err.message.includes('buffering timed out')))
+    (err.name === "MongooseError" ||
+      err.name === "MongoNetworkError" ||
+      (err.message && err.message.includes("buffering timed out")))
   ) {
-    console.warn('[AI Studio] Database offline — returning mock empty response');
-    if (req.method === 'GET') {
-      return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
-    }
-    return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+    return res.status(503).json({
+      success: false,
+      message: "Database is temporarily unavailable. Please try again shortly.",
+    });
   }
-  next(err);
+  return next(err);
 });
 
-// Global error handler
 app.use(errorMiddleware);
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`VoiceKhata server running on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Srutik canonical API running on port ${PORT}`);
+  });
+}
 
+module.exports = app;

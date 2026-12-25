@@ -1,89 +1,160 @@
-const mongoose = require('mongoose');
+"use strict";
+
+const mongoose = require("mongoose");
 
 const entrySchema = new mongoose.Schema(
   {
     customerId: {
-      type:  mongoose.Schema.Types.ObjectId,
-      ref:   'Customer',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Customer",
       index: true,
       default: null, // null for cashbook entries
     },
     userId: {
-      type:     mongoose.Schema.Types.ObjectId,
-      ref:      'User',
-      required: [true, 'userId is required'],
-      index:    true,
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: [true, "userId is required"],
+      index: true,
     },
-    // Amount stored in RUPEES (e.g. ₹500 → 500)
+    // Authoritative integer paise fields (1 INR = 100 paise)
+    amountPaise: {
+      type: Number,
+      required: [true, "amountPaise is required"],
+      min: [1, "Amount must be at least 1 paise"],
+      validate: {
+        validator: Number.isInteger,
+        message: "amountPaise must be an integer",
+      },
+    },
+    remainingPaise: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // Rupee mirrors kept strictly in sync with paise fields for UI compatibility
     amount: {
-      type:     Number,
-      required: [true, 'Amount is required'],
-      min:      [0.01, 'Amount must be greater than 0'],
+      type: Number,
+      required: [true, "Amount is required"],
+      min: [0.01, "Amount must be greater than 0"],
+    },
+    remainingAmount: {
+      type: Number,
+      min: 0,
+      default: 0,
     },
     type: {
-      type:     String,
-      enum:     ['credit', 'payment', 'cashbook_in', 'cashbook_out'],
-      required: [true, 'Entry type is required'],
+      type: String,
+      enum: ["credit", "payment", "cashbook_in", "cashbook_out", "adjustment"],
+      required: [true, "Entry type is required"],
     },
     status: {
-      type:    String,
-      enum:    ['pending', 'paid', 'overdue', 'disputed', 'partial'],
-      default: 'pending',
+      type: String,
+      enum: ["pending", "paid", "overdue", "disputed", "partial"],
+      default: "pending",
     },
     dueDate: {
-      type:    Date,
+      type: Date,
+      default: null,
+    },
+    settledAt: {
+      type: Date,
       default: null,
     },
     note: {
-      type:      String,
-      trim:      true,
-      maxlength: [500, 'Note cannot exceed 500 characters'],
-      default:   null,
+      type: String,
+      trim: true,
+      maxlength: [500, "Note cannot exceed 500 characters"],
+      default: null,
     },
-    // Raw voice transcript that generated this entry (audit / dispute)
     voiceTranscript: {
-      type:    String,
-      trim:    true,
+      type: String,
+      trim: true,
+      maxlength: 1000,
       default: null,
     },
-    // Proof URL (uploaded image/receipt)
     proofUrl: {
-      type:    String,
+      type: String,
       default: null,
     },
-    // Remaining unpaid amount for credit entries (in rupees)
-    remainingAmount: {
-      type: Number,
-      min:  0,
-    },
-    // Links a payment entry back to its originating credit entry
     linkedEntryId: {
-      type:    mongoose.Schema.Types.ObjectId,
-      ref:     'Entry',
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Entry",
       default: null,
     },
     paymentMethod: {
-      type:    String,
-      enum:    ['cash', 'upi', 'bank', 'other'],
-      default: 'cash',
+      type: String,
+      enum: ["cash", "upi", "bank", "other"],
+      default: "cash",
     },
+    // Actor attribution & offline sync idempotency
+    recordedBy: {
+      type: String,
+      default: "Owner Desk",
+    },
+    recordedByRole: {
+      type: String,
+      enum: ["owner", "munim"],
+      default: "owner",
+    },
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      sparse: true,
+    },
+    // Soft delete & immutable edit trail
+    deletedAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+    deletedBy: {
+      type: String,
+      default: null,
+    },
+    history: [
+      {
+        editedAt: { type: Date, default: Date.now },
+        editedBy: { type: String, default: "Owner Desk" },
+        changes: [
+          {
+            field: String,
+            from: mongoose.Schema.Types.Mixed,
+            to: mongoose.Schema.Types.Mixed,
+          },
+        ],
+        before: mongoose.Schema.Types.Mixed,
+      },
+    ],
   },
   { timestamps: true }
 );
 
-// Auto-set remainingAmount on new credit entries
-entrySchema.pre('save', function (next) {
-  if (this.isNew && this.type === 'credit' && this.remainingAmount === undefined) {
-    this.remainingAmount = this.amount;
+entrySchema.pre("validate", function (next) {
+  if (this.amountPaise === undefined && this.amount !== undefined) {
+    this.amountPaise = Math.round(Number(this.amount) * 100);
+  }
+  if (this.amount === undefined && this.amountPaise !== undefined) {
+    this.amount = Math.round(Number(this.amountPaise)) / 100;
+  }
+  if (this.isNew && this.type === "credit") {
+    if (this.remainingPaise === undefined || this.remainingPaise === 0) {
+      this.remainingPaise = this.amountPaise;
+    }
+    this.remainingAmount = Math.round(this.remainingPaise) / 100;
   }
   next();
 });
 
-// Compound index: fetch all entries for a customer sorted newest first
+// Unique idempotency key per merchant prevents duplicate offline retries
+entrySchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: "string" } },
+  }
+);
 entrySchema.index({ customerId: 1, createdAt: -1 });
-// User-scoped query index
-entrySchema.index({ userId: 1, createdAt: -1 });
-// Due date queries for overdue detection
+entrySchema.index({ userId: 1, deletedAt: 1, createdAt: -1 });
 entrySchema.index({ dueDate: 1, status: 1 });
 
-module.exports = mongoose.model('Entry', entrySchema);
+module.exports = mongoose.model("Entry", entrySchema);

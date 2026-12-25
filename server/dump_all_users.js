@@ -5,7 +5,7 @@ const Customer = require('./models/Customer');
 const Entry = require('./models/Entry');
 
 async function dump() {
-  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/voicekhata");
+  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/srutik");
   
   const users = await User.find({});
   console.log("ALL USERS:");

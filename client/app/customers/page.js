@@ -2,58 +2,90 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { Search, Plus, Clock, AlertCircle, Users } from "lucide-react";
+import { Search, Plus, Clock, AlertCircle, Users, Star, CalendarClock, Truck } from "lucide-react";
 import { Avatar, RiskBadge, FloatingBlobs } from "@/components/ui";
-import { customers as mockCustomers } from "@/lib/data";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
+import { useT } from "@/lib/i18n";
 
-function CustomerCard({ c, i, onClick }) {
+function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
   const isOverdue = c.daysOverdue > 0;
+  const nearCap = c.creditLimit > 0 && c.pending >= c.creditLimit * 0.85;
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: i * 0.05 }}
+      transition={{ delay: i * 0.04 }}
       whileTap={{ scale: 0.99 }}
       onClick={onClick}
-      className="flex items-center gap-3.5 bg-white dark:bg-slate-900 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.01)] border border-slate-100 dark:border-slate-800/80 mb-3 cursor-pointer"
+      className="flex items-center gap-3.5 bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-[#1D4ED8]/40 transition-colors"
     >
       <div className="relative">
         <Avatar initials={c.avatar} color={c.color} size="md" />
         {isOverdue && c.risk === "high" && (
-          <div className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-red-500 rounded-full flex items-center justify-center border border-white dark:border-slate-900">
+          <div className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-rose-500 rounded-full flex items-center justify-center border border-white dark:border-slate-900">
             <AlertCircle size={8} className="text-white" />
           </div>
         )}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-1">
-          <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">{c.name}</p>
+        <div className="flex items-center gap-1.5 mb-1">
+          {c.pinned && <Star size={12} className="text-[#1D4ED8] fill-[#1D4ED8] shrink-0" />}
+          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate leading-tight">{c.name}</p>
           <RiskBadge level={c.risk} />
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold tracking-wide uppercase">
+        <div className="flex items-center flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
           {isOverdue && (
             <>
-              <Clock size={9} className="text-orange-400" />
-              <span className="text-orange-500 font-bold">{c.daysOverdue}d overdue</span>
+              <Clock size={10} className="text-slate-600" />
+              <span className="text-slate-600 font-bold">{c.daysOverdue}d pending</span>
             </>
           )}
-          {!isOverdue && <span className="text-emerald-500 font-bold">On time</span>}
-          <span className="text-slate-200 dark:text-slate-800">•</span>
-          <span>{c.lastTransaction}</span>
+          {!isOverdue && <span className="text-emerald-700 dark:text-emerald-400 font-bold">On time</span>}
+          {nearCap && (
+            <>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <span className="text-rose-600 font-bold">Near Limit</span>
+            </>
+          )}
+          {c.promiseDate && c.pending > 0 && (() => {
+            const today = new Date().toISOString().split("T")[0];
+            const isDue = c.promiseDate <= today;
+            const label =
+              c.promiseDate === today
+                ? "Promised Today"
+                : c.promiseDate < today
+                ? `Missed ${c.promiseDate.slice(5)}`
+                : `Due ${c.promiseDate.slice(5)}`;
+            return (
+              <>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className={`inline-flex items-center gap-0.5 font-bold ${isDue ? "text-rose-600" : "text-[#1D4ED8]"}`}>
+                  <CalendarClock size={10} /> {label}
+                </span>
+              </>
+            );
+          })()}
+          {!c.promiseDate && (
+            <>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <span>{c.lastTransaction}</span>
+            </>
+          )}
         </div>
       </div>
       <div className="text-right flex-shrink-0">
         {c.pending > 0 ? (
           <>
-            <p className="text-xs font-extrabold text-orange-500">₹{c.pending.toLocaleString()}</p>
-            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">pending</p>
+            <p className="text-sm font-bold tabular-nums text-red-600">
+              ₹{c.pending.toLocaleString("en-IN")}
+            </p>
+            <p className="text-[10px] text-slate-400 font-bold tracking-normal mt-0.5">{toCollectLabel}</p>
           </>
         ) : (
           <>
-            <p className="text-xs font-extrabold text-emerald-500">Clear</p>
-            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">settled</p>
+            <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">Clear</p>
+            <p className="text-[10px] text-slate-400 font-bold tracking-normal mt-0.5">Settled</p>
           </>
         )}
       </div>
@@ -63,6 +95,7 @@ function CustomerCard({ c, i, onClick }) {
 
 export default function CustomersPage() {
   const { user } = useAuth();
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [customers, setCustomers] = useState([]);
@@ -72,57 +105,65 @@ export default function CustomersPage() {
   useEffect(() => {
     async function loadCustomers() {
       try {
-        const userId = user?.id || '60b9b32b9b1d8e2df8a149f1';
-        const response = await apiClient.getCustomers(userId);
+        const response = await apiClient.getCustomers();
         if (response.success && response.data && response.data.items) {
           const mapped = response.data.items.map((c, i) => {
-            const initials = c.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
-            const avatars = ["from-[#4285F4] to-indigo-650", "from-slate-700 to-slate-850", "from-orange-500 to-orange-600", "from-emerald-500 to-emerald-600", "from-pink-500 to-pink-600"];
-            
+            const initials = c.name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2);
+            const avatars = [
+              "from-[#1D4ED8] to-blue-700",
+              "from-slate-700 to-slate-800",
+              "from-[#1D4ED8] to-blue-700",
+              "from-emerald-500 to-emerald-600",
+              "from-rose-500 to-rose-600",
+            ];
+
             return {
               id: c._id,
               name: c.name,
-              phone: c.phone || '',
+              phone: c.phone || "",
               avatar: initials,
               color: avatars[i % avatars.length],
-              pending: (c.totalOwed || 0),
-              totalCredit: (c.totalOwed || 0),
+              pending: c.totalOwed || 0,
+              totalCredit: c.totalOwed || 0,
               totalPaid: 0,
-              risk: c.riskScore || 'low',
-              daysOverdue: c.riskScore === 'high' ? 12 : 0,
-              lastTransaction: 'Recently',
+              risk: c.riskScore || "low",
+              daysOverdue: Number(c.daysOverdue || 0),
+              creditLimit: Number(c.creditLimit || 10000),
+              lastTransaction: "Recently",
+              pinned: Boolean(c.pinned),
+              promiseDate: c.promiseDate || null,
+              promiseNote: c.promiseNote || "",
             };
           });
+          mapped.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.pending - a.pending);
           setCustomers(mapped);
         }
       } catch (err) {
-        console.warn("Could not load real customers, using offline mock data instead.");
+        console.warn("Could not load customers:", err);
       } finally {
         setLoading(false);
       }
     }
 
-    // Initial load
     loadCustomers();
 
-    // Re-fetch when user navigates back to this page
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === "visible") {
         loadCustomers();
       }
     };
     const handleFocus = () => loadCustomers();
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocus);
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
     };
-  }, []);
+  }, [user]);
 
-  const filtered = customers.filter(c => {
+  const filtered = customers.filter((c) => {
     const matchesQ = c.name.toLowerCase().includes(query.toLowerCase());
     const matchesF = filter === "all" || c.risk === filter || (filter === "overdue" && c.daysOverdue > 0);
     return matchesQ && matchesF;
@@ -131,97 +172,138 @@ export default function CustomersPage() {
   const totalPending = customers.reduce((s, c) => s + c.pending, 0);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] pb-28 relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
       <FloatingBlobs />
-      
-      {/* Header */}
-      <div className="relative z-10 px-5 pt-12 pb-4">
-        <div className="flex items-center justify-between mb-4.5">
-          <div>
-            <h1 className="text-xl font-black text-slate-800 dark:text-slate-800 dark:text-white tracking-tight font-display">Customers</h1>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider mt-0.5">{customers.length} customers • ₹{totalPending.toLocaleString()} pending</p>
-          </div>
-          <motion.button 
-            whileTap={{ scale: 0.93 }}
-            onClick={() => router.push("/confirm?manual=true")}
-            className="w-9 h-9 bg-[#4285F4] hover:bg-[#3367D6] rounded-xl flex items-center justify-center cursor-pointer shadow-sm border border-white/5 outline-none focus:outline-none"
-          >
-            <Plus size={16} className="text-white" />
-          </motion.button>
-        </div>
-
-        {/* Premium Input Search */}
-        <div className="relative mb-4">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-          <input
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search business accounts..."
-            className="w-full bg-white dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 rounded-xl py-3 pl-10 pr-4 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-350 dark:placeholder:text-slate-655 focus:outline-none focus:border-[#4285F4]/70 focus:ring-2 focus:ring-[#4285F4]/5 transition-all shadow-[inset_0_1px_2px_rgba(0,0,0,0.01)]"
-          />
-        </div>
-
-        {/* Minimal filters tab bar */}
-        <div className="flex gap-2 overflow-x-auto pb-1.5 no-scrollbar">
-          {[["all","All"], ["overdue","Pending"], ["high","Follow-ups"], ["medium","Active"], ["low","Settled"]].map(([val, label]) => (
-            <button 
-              key={val} 
-              onClick={() => setFilter(val)}
-              className={`flex-shrink-0 px-3.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider transition-all cursor-pointer border outline-none focus:outline-none ${
-                filter === val 
-                  ? "bg-[#4285F4] text-white border-[#4285F4] shadow-sm" 
-                  : "bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-100 dark:border-slate-850"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Summary count tiles */}
-      <div className="relative z-10 px-5 mb-5">
-        <div className="flex gap-3">
-          {[
-            { label: "High Risk", count: customers.filter(c=>c.risk==="high").length, color: "text-red-500 bg-red-500/5 border-red-500/10 dark:bg-red-950/15 dark:border-red-900/30" },
-            { label: "Overdue", count: customers.filter(c=>c.daysOverdue>0).length, color: "text-orange-500 bg-orange-500/5 border-orange-500/10 dark:bg-orange-950/15 dark:border-orange-900/30" },
-            { label: "Cleared", count: customers.filter(c=>c.pending===0).length, color: "text-emerald-500 bg-emerald-500/5 border-emerald-500/10 dark:bg-emerald-950/15 dark:border-emerald-900/30" },
-          ].map(({label,count,color}) => (
-            <div key={label} className={`flex-1 rounded-xl p-3 border text-center ${color}`}>
-              <p className="text-sm font-extrabold font-display leading-tight">{count}</p>
-              <p className="text-[8px] font-bold uppercase tracking-wider mt-1">{label}</p>
+      <div className="max-w-5xl mx-auto">
+        {/* Header */}
+        <div className="relative z-10 px-4 sm:px-5 pt-8 pb-4">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight font-display">
+                {t("navCustomers", "Customers")}
+              </h1>
+              <p className="text-xs text-slate-600 dark:text-slate-400 font-semibold mt-0.5 tabular-nums">
+                {customers.length} {t("customersLabel", "customers")} • ₹{totalPending.toLocaleString("en-IN")} {t("toCollectTitle", "to collect")}
+              </p>
             </div>
-          ))}
-        </div>
-      </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => router.push("/suppliers")}
+                className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:border-[#1D4ED8]/50"
+              >
+                <Truck size={14} className="text-[#1D4ED8]" /> {t("navSuppliers", "Suppliers")}
+              </button>
+              <motion.button
+                whileTap={{ scale: 0.93 }}
+                onClick={() => router.push("/confirm?manual=true")}
+                aria-label="Add customer entry"
+                className="w-10 h-10 bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl flex items-center justify-center cursor-pointer shadow-sm outline-none"
+              >
+                <Plus size={18} className="text-white" />
+              </motion.button>
+            </div>
+          </div>
 
-      {/* Customers List container with zero-state empty states */}
-      <div className="relative z-10 px-5">
-        {loading ? (
-          <div className="flex flex-col gap-3 mt-4">
-            {[1, 2, 3, 4, 5].map(i => (
-              <div key={i} className="h-20 bg-white dark:bg-slate-900 rounded-2xl animate-pulse shadow-[0_4px_20px_-10px_rgba(0,0,0,0.05)]" />
+          {/* Search */}
+          <div className="relative mb-4">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`${t("search", "Search")}...`}
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-3 pl-10 pr-4 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+            />
+          </div>
+
+          {/* Filters */}
+          <div className="flex gap-2 overflow-x-auto pb-1.5 no-scrollbar">
+            {[
+              ["all", "All"],
+              ["overdue", "Pending"],
+              ["high", "Follow Up"],
+              ["medium", "Watch"],
+              ["low", "Regular"],
+            ].map(([val, label]) => (
+              <button
+                key={val}
+                onClick={() => setFilter(val)}
+                className={`flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  filter === val
+                    ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
+                    : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
+                }`}
+              >
+                {label}
+              </button>
             ))}
           </div>
-        ) : customers.length === 0 ? (
-          <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-            <Users size={32} className="mx-auto mb-3 opacity-30 text-slate-400" />
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">No customers yet</p>
-            <p className="text-[10px] text-slate-400 mt-1 max-w-[200px] mx-auto leading-relaxed">Start by recording your first transaction or tapping the plus button above.</p>
+        </div>
+
+        {/* Summary count tiles — calm neutral surface, semantic color only when count > 0 */}
+        <div className="relative z-10 px-4 sm:px-5 mb-5">
+          <div className="grid grid-cols-3 gap-3 items-stretch">
+            {[
+              {
+                label: "Follow up",
+                count: customers.filter((c) => c.risk === "high").length,
+                activeCls: "text-red-600",
+              },
+              {
+                label: "Overdue",
+                count: customers.filter((c) => c.daysOverdue > 0).length,
+                activeCls: "text-red-600",
+              },
+              {
+                label: "Settled",
+                count: customers.filter((c) => c.pending === 0).length,
+                activeCls: "text-emerald-700",
+              },
+            ].map(({ label, count, activeCls }) => (
+              <div
+                key={label}
+                className="rounded-2xl p-3.5 bg-white border border-slate-200/90 flex flex-col justify-between gap-1.5"
+              >
+                <p className={`text-2xl font-bold font-display leading-none tabular-nums ${count > 0 ? activeCls : "text-slate-900"}`}>
+                  {count}
+                </p>
+                <p className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">{label}</p>
+              </div>
+            ))}
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-16 px-6">
-            <div className="w-16 h-16 bg-white dark:bg-slate-900 shadow-sm rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-100 dark:border-slate-800">
-              <Search className="w-6 h-6 text-slate-300 dark:text-slate-600" />
+        </div>
+
+        {/* Customers List */}
+        <div className="relative z-10 px-4 sm:px-5">
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-20 bg-white dark:bg-slate-900 rounded-2xl animate-pulse border border-slate-200 dark:border-slate-800" />
+              ))}
             </div>
-            <h3 className="text-slate-700 dark:text-slate-200 font-bold mb-1">No customers found</h3>
-            <p className="text-slate-400 dark:text-slate-500 text-xs">Try adjusting your search or add a new customer to your khata.</p>
-          </div>
-        ) : (
-          filtered.map((c, i) => (
-            <CustomerCard key={c.id} c={c} i={i} onClick={() => router.push(`/customers/${c.id}`)} />
-          ))
-        )}
+          ) : customers.length === 0 ? (
+            <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+              <Users size={32} className="mx-auto mb-3 opacity-30 text-slate-400" />
+              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No customers yet</p>
+              <p className="text-xs text-slate-500 mt-1 max-w-[220px] mx-auto leading-relaxed">
+                Start by recording an udhaar entry or tapping the plus button above.
+              </p>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="text-center py-16 px-6">
+              <div className="w-16 h-16 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-200 dark:border-slate-800">
+                <Search className="w-6 h-6 text-slate-300 dark:text-slate-600" />
+              </div>
+              <h3 className="text-slate-800 dark:text-slate-200 font-bold mb-1">No matching customers</h3>
+              <p className="text-slate-500 text-xs">Try searching with another name or add a new customer.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filtered.map((c, i) => (
+                <CustomerCard key={c.id} c={c} i={i} toCollectLabel={t("toCollectTitle", "To Collect")} onClick={() => router.push(`/customers/${c.id}`)} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -1,0 +1,365 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+
+const require = createRequire(import.meta.url);
+
+// Canonical backend utilities & services
+const money = require("../server/utils/money.js");
+const phone = require("../server/utils/phone.js");
+const istDate = require("../server/utils/istDate.js");
+const cryptoUtils = require("../server/utils/crypto.js");
+const { ruleBasedParse } = require("../server/services/voiceService.js");
+const { deriveRiskLabel, THRESHOLDS } = require("../server/services/riskService.js");
+
+const BASE_DATE = new Date("2026-05-10T06:00:00.000Z"); // 2026-05-10 11:30 IST
+
+// ─── 1. Voice Parser Regression Suite (16 cases) ─────────────────────────────
+test("Voice Parser: 16 Indian merchant speech regression cases", () => {
+  const cases = [
+    {
+      text: "Ramesh ne 500 diya",
+      expect: { customerName: "Ramesh", amount: 500, type: "payment" },
+    },
+    {
+      text: "Aaj Ramesh ko 500 diye",
+      expect: { customerName: "Ramesh", amount: 500, type: "credit" },
+    },
+    {
+      text: "Ramesh ne kal 500 ka udhaar liya",
+      expect: { customerName: "Ramesh", amount: 500, type: "credit", transactionDate: "2026-05-09" },
+    },
+    {
+      text: "Suresh ne 1000 wapas kiye",
+      expect: { customerName: "Suresh", amount: 1000, type: "payment" },
+    },
+    {
+      text: "Sharma ji ne 2000 jama kiye",
+      expect: { customerName: "Sharma", amount: 2000, type: "payment" },
+    },
+    {
+      text: "Aaj doodh ke 120 cash mein diye",
+      expect: { amount: 120, type: "cashbook_out", isCashbook: true },
+    },
+    {
+      text: "Chai nashta 50 rupaye kharch",
+      expect: { amount: 50, type: "cashbook_out", isCashbook: true },
+    },
+    {
+      text: "Aaj ki bikri 4500",
+      expect: { amount: 4500, type: "cashbook_in", isCashbook: true },
+    },
+    {
+      text: "Ramesh se 1000 lene hain",
+      expect: { customerName: "Ramesh", amount: 1000, type: "credit" },
+    },
+    {
+      text: "Kal 500 milenge",
+      expect: { amount: 500, type: "credit", dueDate: "2026-05-11" },
+    },
+    {
+      text: "Ramesh ne 2000 udhaar liya, 3 din baad vapas karega",
+      expect: { customerName: "Ramesh", amount: 2000, type: "credit", dueDate: "2026-05-13" },
+    },
+    {
+      text: "रमेशने पाचशे रुपये उधार घेतले",
+      expect: { customerName: "रमेश", amount: 500, type: "credit" },
+    },
+    {
+      text: "सुरेश को 800 का उधार",
+      expect: { customerName: "सुरेश", amount: 800, type: "credit" },
+    },
+    {
+      text: "Ramesh ne 500 advance diye",
+      expect: { customerName: "Ramesh", amount: 500, type: "payment", isAdvance: true },
+    },
+    {
+      text: "Mohan ka 1500 bill 5 tarikh ko adjust kar do",
+      expect: { customerName: "Mohan", amount: 1500, type: "payment" },
+    },
+    {
+      text: "kuch samajh nahi aaya hello bhai",
+      expect: { amount: null, needsClarification: true },
+    },
+  ];
+
+  for (const tc of cases) {
+    const res = ruleBasedParse(tc.text, BASE_DATE);
+    for (const [key, expectedVal] of Object.entries(tc.expect)) {
+      assert.equal(
+        res[key],
+        expectedVal,
+        `Case "${tc.text}" -> expected ${key}=${JSON.stringify(expectedVal)}, got ${JSON.stringify(res[key])} (full: ${JSON.stringify(res)})`
+      );
+    }
+  }
+});
+
+// ─── 2. Money & FIFO Reconciliation Tests ────────────────────────────────────
+test("money.js: paise conversion, rounding, FIFO partial & overpayment advance", () => {
+  assert.equal(money.rupeesToPaise(100), 10000);
+  assert.equal(money.rupeesToPaise("1,234.56"), 123456);
+  assert.equal(money.rupeesToPaise(0.1) + money.rupeesToPaise(0.2), 30);
+  assert.equal(money.paiseToRupees(123456), 1234.56);
+  assert.equal(money.validatePositiveRupees(0).valid, false);
+  assert.equal(money.validatePositiveRupees(-50).valid, false);
+  assert.equal(money.validatePositiveRupees("abc").valid, false);
+  assert.equal(money.validatePositiveRupees(NaN).valid, false);
+  assert.equal(money.validatePositiveRupees(250.5).amountPaise, 25050);
+
+  // FIFO allocation: 2 credits (500, 300), partial payment 600 -> credit1 paid, credit2 partial 200
+  const r1 = money.computeFIFOBalancesPaise(
+    [
+      { id: "c1", amountPaise: 50000, createdAt: "2026-05-01T10:00:00Z" },
+      { id: "c2", amountPaise: 30000, createdAt: "2026-05-02T10:00:00Z" },
+    ],
+    [{ id: "p1", amountPaise: 60000, createdAt: "2026-05-03T10:00:00Z" }]
+  );
+  assert.equal(r1.allocations.get("c1").status, "paid");
+  assert.equal(r1.allocations.get("c1").remainingPaise, 0);
+  assert.equal(r1.allocations.get("c2").status, "partial");
+  assert.equal(r1.allocations.get("c2").remainingPaise, 20000);
+  assert.equal(r1.totalOwedPaise, 20000);
+  assert.equal(r1.advancePaise, 0);
+
+  // Overpayment -> explicit advancePaise
+  const r2 = money.computeFIFOBalancesPaise(
+    [{ id: "c1", amountPaise: 40000, createdAt: "2026-05-01T10:00:00Z" }],
+    [{ id: "p1", amountPaise: 65000, createdAt: "2026-05-02T10:00:00Z" }]
+  );
+  assert.equal(r2.totalOwedPaise, 0);
+  assert.equal(r2.advancePaise, 25000);
+
+  // CSV formula neutralization
+  assert.equal(money.sanitizeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+  assert.equal(money.sanitizeCsvCell("+cmd"), "'+cmd");
+  assert.equal(money.sanitizeCsvCell("@evil"), "'@evil");
+  assert.equal(money.sanitizeCsvCell("Ramesh, Co."), '"Ramesh, Co."');
+});
+
+// ─── 3. Indian Phone Normalization Tests ─────────────────────────────────────
+test("phone.js: Indian phone normalization preserves leading 91 numbers", () => {
+  assert.equal(phone.normalizeIndianPhone10("9876543210"), "9876543210");
+  assert.equal(phone.normalizeIndianPhone10("9123456789"), "9123456789");
+  assert.equal(phone.normalizeIndianPhone10("+91 91234 56789"), "9123456789");
+  assert.equal(phone.normalizeIndianPhone10("919123456789"), "9123456789");
+  assert.equal(phone.normalizeIndianPhone10("09876543210"), "9876543210");
+  assert.equal(phone.normalizeIndianPhone10("00919876543210"), "9876543210");
+  assert.equal(phone.normalizeIndianPhone10("12345"), null);
+  assert.equal(phone.toWhatsAppDigits("9123456789"), "919123456789");
+  assert.equal(phone.maskPhone("9876543210"), "98••••3210");
+});
+
+// ─── 4. IST Business Date Tests ──────────────────────────────────────────────
+test("istDate.js: Asia/Kolkata midnight-05:30 rollover and day bounds", () => {
+  // 2026-05-09 20:00 UTC is 2026-05-10 01:30 IST
+  const lateUtc = new Date("2026-05-09T20:00:00.000Z");
+  assert.equal(istDate.toISTDateKey(lateUtc), "2026-05-10");
+  assert.equal(istDate.toISTMonthKey(lateUtc), "2026-05");
+  assert.equal(istDate.addDaysIST(1, lateUtc), "2026-05-11");
+  assert.equal(istDate.addDaysIST(-1, lateUtc), "2026-05-09");
+  assert.equal(istDate.getISTHour(lateUtc), 1);
+
+  const bounds = istDate.getISTDayBounds("2026-05-10");
+  assert.equal(bounds.start.toISOString(), "2026-05-09T18:30:00.000Z");
+  assert.equal(bounds.end.toISOString(), "2026-05-10T18:29:59.999Z");
+});
+
+// ─── 5. Crypto & Security Helper Tests ───────────────────────────────────────
+test("crypto.js: scrypt PIN hashing, passbook tokens, receipt IDs, UPI validation", () => {
+  const hash = cryptoUtils.hashSecret("4829");
+  assert.ok(hash.startsWith("scrypt$"));
+  assert.equal(cryptoUtils.verifySecret("4829", hash), true);
+  assert.equal(cryptoUtils.verifySecret("0000", hash), false);
+  assert.equal(cryptoUtils.verifySecret("4829", "4829"), false); // plaintext never accepted
+
+  const t1 = cryptoUtils.generatePassbookToken();
+  const t2 = cryptoUtils.generatePassbookToken();
+  assert.ok(t1.startsWith("pb_"));
+  assert.ok(t1.length >= 35);
+  assert.notEqual(t1, t2);
+
+  const r1 = cryptoUtils.generateReceiptNumber("64a1b2c3d4e5f60708091011");
+  assert.ok(r1.startsWith("SRK-"));
+  assert.equal(r1, cryptoUtils.generateReceiptNumber("64a1b2c3d4e5f60708091011"));
+
+  assert.equal(cryptoUtils.isValidUpiId("shop@okaxis"), true);
+  assert.equal(cryptoUtils.isValidUpiId("9876543210@ybl"), true);
+  assert.equal(cryptoUtils.isValidUpiId("not-a-upi"), false);
+  assert.equal(cryptoUtils.isValidUpiId("javascript:alert(1)"), false);
+});
+
+// ─── 6. Risk Service Paise Threshold Tests ───────────────────────────────────
+test("riskService.js: derives risk labels using paise thresholds", () => {
+  assert.equal(deriveRiskLabel({ totalOwedPaise: 1000 * 100 }), "low");
+  assert.equal(deriveRiskLabel({ totalOwedPaise: THRESHOLDS.MEDIUM_OUTSTANDING_PAISE }), "medium");
+  assert.equal(deriveRiskLabel({ totalOwedPaise: THRESHOLDS.HIGH_OUTSTANDING_PAISE }), "high");
+  assert.equal(deriveRiskLabel({ maxOverdueDays: THRESHOLDS.MEDIUM_DELAY_DAYS }), "medium");
+  assert.equal(deriveRiskLabel({ maxOverdueDays: THRESHOLDS.HIGH_DELAY_DAYS }), "high");
+  assert.equal(deriveRiskLabel({ totalOwedPaise: 0 }, 3), "medium");
+});
+
+// ─── 7. i18n 12-Language Parity & Clean Copy Tests ───────────────────────────
+test("i18n.js: 12 languages with full key parity and zero hinglish / 11 Indian copy", () => {
+  const i18nSrc = fs.readFileSync(path.resolve("client/lib/i18n.js"), "utf8");
+  const langSrc = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
+
+  assert.equal(/hinglish/i.test(i18nSrc), false, "i18n.js must not contain hinglish");
+  assert.equal(/11 Indian/i.test(i18nSrc), false, "i18n.js must not say 11 Indian");
+  assert.equal(/hinglish/i.test(langSrc), false, "languages.js must not contain hinglish");
+  assert.equal(/11-Language/i.test(langSrc), false, "languages.js must not say 11-Language");
+
+  const expectedLangs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  // Extract UI_TRANSLATIONS object safely via regex eval on plain object literal
+  const match = i18nSrc.match(/export const UI_TRANSLATIONS = (\{[\s\S]*?\n\});/);
+  assert.ok(match, "UI_TRANSLATIONS block not found");
+  const dict = new Function(`return (${match[1]});`)();
+
+  assert.deepEqual(Object.keys(dict).sort(), [...expectedLangs].sort());
+  const enKeys = Object.keys(dict.en).sort();
+  for (const code of expectedLangs) {
+    assert.deepEqual(
+      Object.keys(dict[code]).sort(),
+      enKeys,
+      `Language "${code}" keys do not match "en"`
+    );
+  }
+});
+
+// ─── 8. Honest ML Engine Tests (Zero Fabricated Metrics) ─────────────────────
+test("mlEngine.js: returns insufficient_data with 0 forecast on empty ledger", async () => {
+  // Rewrite relative import without extension so Node ESM can execute directly
+  const istCode = fs.readFileSync(path.resolve("client/lib/istDate.js"), "utf8");
+  const istDataUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
+  const mlCode = fs
+    .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
+    .replace('from "./istDate"', `from "${istDataUrl}"`);
+  const mlDataUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
+  const ml = await import(mlDataUrl);
+
+  const forecast = ml.forecastCashflowML([], 7);
+  assert.equal(forecast.status, "insufficient_data");
+  assert.equal(forecast.predictedInflowTotal, 0);
+  assert.equal(forecast.predictedOutflowTotal, 0);
+  assert.equal(forecast.confidencePct, null);
+});
+
+// ─── 9. Auth Middleware & Server Fail-Closed Sanity ──────────────────────────
+test("authMiddleware: rejects missing or invalid Bearer tokens with 401", async (t) => {
+  let hasJwt = true;
+  try {
+    require.resolve("jsonwebtoken", { paths: [path.resolve("server")] });
+  } catch {
+    hasJwt = false;
+  }
+
+  if (hasJwt) {
+    const { authMiddleware } = require("../server/middleware/authMiddleware.js");
+    const makeRes = () => ({
+      statusCode: 200,
+      body: null,
+      status(code) { this.statusCode = code; return this; },
+      json(payload) { this.body = payload; return this; },
+    });
+
+    let nextCalled = false;
+    const r1 = makeRes();
+    await authMiddleware({ headers: {} }, r1, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(r1.statusCode, 401);
+
+    const r2 = makeRes();
+    await authMiddleware({ headers: { authorization: "Bearer invalid.token.here" } }, r2, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(r2.statusCode, 401);
+  } else {
+    // Verify fail-closed source guarantees when server/node_modules is not installed
+    const src = fs.readFileSync(path.resolve("server/middleware/authMiddleware.js"), "utf8");
+    assert.ok(src.includes("status(401)"), "authMiddleware must return 401 on missing/invalid auth");
+    assert.equal(/req\.headers\[["']x-srutik-actor["']\]/.test(src), false, "must never trust x-srutik-actor");
+    assert.equal(/req\.body\.userId/.test(src), false, "must never trust req.body.userId");
+    t.diagnostic("Skipped live jsonwebtoken runtime test because server/node_modules is not installed in this container.");
+  }
+});
+
+// ─── 10. Srutik AI Business-Only Guard (Off-Topic Refusal) ──────────────────
+test("srutikSlm.js: denies weather/nearby/general queries and allows shop queries", async () => {
+  const istCode = fs.readFileSync(path.resolve("client/lib/istDate.js"), "utf8");
+  const istUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
+
+  const langCode = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
+  const langUrl = `data:text/javascript;base64,${Buffer.from(langCode).toString("base64")}`;
+
+  const mlCode = fs
+    .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
+    .replace('from "./istDate"', `from "${istUrl}"`);
+  const mlUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
+
+  const slmCode = fs
+    .readFileSync(path.resolve("client/lib/srutikSlm.js"), "utf8")
+    .replace('from "./mlEngine"', `from "${mlUrl}"`)
+    .replace('from "./languages"', `from "${langUrl}"`)
+    .replace('from "./istDate"', `from "${istUrl}"`);
+  const slmUrl = `data:text/javascript;base64,${Buffer.from(slmCode).toString("base64")}`;
+
+  const slm = await import(slmUrl);
+
+  const deniedQueries = [
+    "Aaj kitni garmi hai",
+    "nearby hospital",
+    "nearby schools",
+    "weather today",
+    "aaj barish hogi kya",
+    "cricket score",
+    "tell me a joke",
+    "nearest ATM",
+    "मौसम कैसा है",
+    "आसपास का अस्पताल",
+  ];
+  for (const q of deniedQueries) {
+    assert.equal(slm.isOffTopicQuery(q), true, `Expected off-topic denial for "${q}"`);
+    const res = slm.runSrutikAI({
+      query: q,
+      preferredLang: "en",
+      parsedVoice: { amount: 500, customerName: "Test" },
+      storeContext: { customers: [{ _id: "1", name: "Aaj", totalOwed: 100 }] },
+    });
+    assert.equal(res.intent, "off_topic", `Expected intent=off_topic for "${q}"`);
+    assert.equal(res.offTopic, true, `Expected offTopic=true for "${q}"`);
+    assert.deepEqual(res.highlights, []);
+    assert.deepEqual(res.actions, []);
+    assert.ok(res.answer && res.answer.length > 10);
+  }
+
+  const allowedQueries = [
+    "aaj ka galla kitna hai",
+    "Ramesh ne 500 diya",
+    "18% GST on 1000",
+    "kiska udhaar baaki hai",
+    "City Hospital ka bill kitna baaki hai",
+    "Sharma School ne 5000 diya",
+    "supplier payment",
+    "namaste",
+  ];
+  for (const q of allowedQueries) {
+    assert.equal(slm.isOffTopicQuery(q), false, `Expected allowed business query for "${q}"`);
+    const res = slm.runSrutikAI({ query: q, preferredLang: "en", storeContext: {} });
+    assert.notEqual(res.intent, "off_topic", `Should not mark "${q}" as off_topic`);
+    assert.notEqual(res.offTopic, true, `Should not flag "${q}" as offTopic`);
+  }
+
+  // All 12 supported languages have localized denial copy
+  const expectedLangs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  for (const code of expectedLangs) {
+    const msg = slm.getOffTopicDenial(code);
+    assert.ok(msg && msg.length > 20, `Missing denial message for "${code}"`);
+  }
+
+  // Canonical Express backend enforces the same off-topic guard
+  const extRoutes = fs.readFileSync(path.resolve("server/routes/extendedRoutes.js"), "utf8");
+  assert.ok(extRoutes.includes("offTopic: true"), "server extendedRoutes must return offTopic: true");
+  assert.ok(extRoutes.includes('intent: "off_topic"'), "server extendedRoutes must return intent: off_topic");
+});
+

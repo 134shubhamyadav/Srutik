@@ -1,36 +1,41 @@
-const express = require('express');
+"use strict";
+
+const express = require("express");
 const router = express.Router();
+const { authMiddleware } = require("../middleware/authMiddleware");
 const {
   createEntry,
+  createEntriesBatch,
   getEntries,
+  getTrashEntries,
   getEntryById,
+  updateEntry,
   updateEntryStatus,
   makePayment,
   getReceipt,
   fetchPaymentHistory,
   getCustomerEntries,
   deleteEntry,
-} = require('../controllers/entryController');
-const { authMiddleware } = require('../middleware/authMiddleware');
-const { validateRequest } = require('../middleware/validation/validateRequest');
+  restoreEntry,
+  deleteEntryPermanent,
+} = require("../controllers/entryController");
 
-// All entry routes require authentication
 router.use(authMiddleware);
 
-// Standard routes
-router.route('/').get(getEntries).post(validateRequest('entry'), createEntry);
+router.get("/trash", getTrashEntries);
+router.post("/batch", createEntriesBatch);
+router.get("/customer/:customerId", getCustomerEntries);
 
-// Customer-specific entries (static segments must precede wildcard routes)
-router.get('/customer/:customerId', getCustomerEntries);
-
-router.route('/:id').get(getEntryById).delete(deleteEntry);
-router.route('/:id/status').patch(updateEntryStatus);
-
-// Payment
-router.post('/:id/pay', makePayment);
-
-// Transaction receipts and linked payment history
-router.get('/:id/receipt', getReceipt);
-router.get('/:id/payments', fetchPaymentHistory);
+router.post("/", createEntry);
+router.get("/", getEntries);
+router.get("/:id", getEntryById);
+router.patch("/:id", updateEntry);
+router.patch("/:id/status", updateEntryStatus);
+router.post("/:id/pay", makePayment);
+router.get("/:id/receipt", getReceipt);
+router.get("/:id/payments", fetchPaymentHistory);
+router.post("/:id/restore", restoreEntry);
+router.delete("/:id/permanent", deleteEntryPermanent);
+router.delete("/:id", deleteEntry);
 
 module.exports = router;

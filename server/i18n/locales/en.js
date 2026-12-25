@@ -1,5 +1,5 @@
 /**
- * en.js — English
+ * en.js, English
  * Source-of-truth locale. All other locales mirror this key structure.
  */
 
@@ -27,7 +27,7 @@ module.exports = {
     amountPaid:     "Amount Paid",
     balance:        "Balance",
     status:         "Status",
-    poweredBy:      "Powered by VoiceKhata",
+    poweredBy:      "Powered by Srutik",
     statusLabels: {
       paid:    "PAID",
       partial: "PARTIAL",
@@ -42,16 +42,16 @@ module.exports = {
   // ── Reminders ─────────────────────────────────────────────────────────────
   reminders: {
     friendly: {
-      normal:  "{name}, just a friendly reminder — you have ₹{amount} pending{due}. Pay when convenient. — {shop}",
-      overdue: "{name}, your ₹{amount} payment{due} is a little overdue.{partial} When can we expect it? — {shop}",
+      normal:  "{name}, just a friendly reminder, you have ₹{amount} pending{due}. Pay when convenient. - {shop}",
+      overdue: "{name}, your ₹{amount} payment{due} is a little overdue.{partial} When can we expect it? - {shop}",
     },
     normal: {
-      normal:  "{name}, ₹{amount} is still outstanding{due}.{partial} Please arrange payment. — {shop}",
-      overdue: "{name}, your ₹{amount} payment{due} is pending.{partial} Kindly settle soon. — {shop}",
+      normal:  "{name}, ₹{amount} is still outstanding{due}.{partial} Please arrange payment. - {shop}",
+      overdue: "{name}, your ₹{amount} payment{due} is pending.{partial} Kindly settle soon. - {shop}",
     },
     strict: {
-      normal:  "{name}, ₹{amount} is due{due}.{partial} Please pay immediately. — {shop}",
-      overdue: "{name}, NOTICE: ₹{amount} is overdue{due}.{partial} Pay today or further action will follow. — {shop}",
+      normal:  "{name}, ₹{amount} is due{due}.{partial} Please pay immediately. - {shop}",
+      overdue: "{name}, NOTICE: ₹{amount} is overdue{due}.{partial} Pay today or further action will follow. - {shop}",
     },
     partialNote: " You have made partial payments; ₹{amount} still remains.",
     dueOn:       " (due: {date})",

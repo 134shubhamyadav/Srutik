@@ -1,89 +1,126 @@
 /**
  * authController.js
  *
- * Handles Firebase token verification, user creation, onboarding, and JWT signing.
+ * Handles Firebase ID-token verification, merchant session cookies/JWTs,
+ * onboarding, server-verified staff desk switching (PIN-checked via scrypt),
+ * and logout.
  *
- * Demo mode (DEMO_MODE=true in .env):
- *   - Accepts tokens prefixed with "demo-" for UI simulation without real Firebase.
- *   - Never enable demo mode in production.
+ * Demo tokens are strictly rejected unless NODE_ENV !== "production" AND DEMO_MODE === "true".
  */
 
 "use strict";
 
 const { admin, firebaseInitialized } = require("../config/firebaseAdmin");
-const jwt    = require("jsonwebtoken");
-const User   = require("../models/User");
+const jwt = require("jsonwebtoken");
+const User = require("../models/User");
+const StaffMember = require("../models/StaffMember");
 const appConfig = require("../config/appConfig");
+const { verifySecret } = require("../utils/crypto");
+const { normalizeIndianPhoneE164 } = require("../utils/phone");
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
+const SUPPORTED_LANG_CODES = new Set([
+  "en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or",
+]);
 
-const signJwt = (user) =>
+const signJwt = (user, actor = {}) =>
   jwt.sign(
-    { id: user._id, firebaseUid: user.firebaseUid },
+    {
+      id: String(user._id),
+      firebaseUid: user.firebaseUid,
+      role: actor.role === "munim" ? "munim" : "owner",
+      staffId: actor.staffId || null,
+      actorName: actor.actorName || user.name || "Owner Desk",
+    },
     appConfig.jwtSecret,
-    { expiresIn: "30d" }
+    { algorithm: "HS256", expiresIn: "30d" }
   );
 
-const userPayload = (user) => ({
-  id:                  user._id,
-  name:                user.name,
-  phone:               user.phone,
-  email:               user.email,
-  shopName:            user.shopName,
-  businessType:        user.businessType,
-  language:            user.language,
-  profilePhoto:        user.profilePhoto,
-  upiId:               user.upiId,
-  onboardingIncomplete: user.onboardingIncomplete,
-});
+function setSessionCookie(res, token) {
+  res.cookie("srutik_session", token, {
+    httpOnly: true,
+    secure: appConfig.isProduction,
+    sameSite: appConfig.isProduction ? "none" : "lax",
+    partitioned: appConfig.isProduction ? true : undefined,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+}
 
-// ─── Controllers ────────────────────────────────────────────────────────────
+function clearSessionCookie(res) {
+  res.clearCookie("srutik_session", {
+    httpOnly: true,
+    secure: appConfig.isProduction,
+    sameSite: appConfig.isProduction ? "none" : "lax",
+    path: "/",
+  });
+}
+
+const userPayload = (user, reqUser = null) => ({
+  id: String(user._id),
+  name: user.name,
+  phone: user.phone || null,
+  email: user.email || null,
+  shopName: user.shopName || null,
+  businessType: user.businessType || null,
+  language: user.language || "en",
+  profilePhoto: user.profilePhoto || null,
+  upiId: user.upiId || null,
+  onboardingIncomplete: Boolean(user.onboardingIncomplete),
+  role: reqUser?.role || "owner",
+  activeActor: reqUser?.actorName || user.name || "Owner Desk",
+});
 
 /**
  * POST /api/auth/verify-token
- * Verifies a Firebase ID token (or demo token) and returns a signed session JWT.
+ * Verifies a genuine Firebase ID token and returns a signed HS256 JWT + HttpOnly cookie.
  */
 const verifyToken = async (req, res) => {
-  const { idToken } = req.body;
+  const { idToken } = req.body || {};
 
-  if (!idToken) {
+  if (!idToken || typeof idToken !== "string" || !idToken.trim()) {
     return res.status(400).json({ success: false, message: "idToken is required." });
   }
 
   try {
     let decodedToken;
+
     if (idToken.startsWith("demo-")) {
-      if (idToken.includes("@")) {
-        const email = idToken.replace("demo-", "");
-        decodedToken = {
-          uid: `demo-uid-${email}`,
-          email: email,
-          name: "Demo Merchant"
-        };
+      // Strictly gate demo tokens behind explicit server-side non-production config.
+      if (!appConfig.demoMode || appConfig.isProduction) {
+        return res.status(403).json({
+          success: false,
+          message: "Demo authentication is disabled.",
+        });
+      }
+      const rawIdentifier = idToken.slice("demo-".length).trim();
+      if (!rawIdentifier) {
+        return res.status(400).json({ success: false, message: "Invalid demo token." });
+      }
+      if (rawIdentifier.includes("@")) {
+        const email = rawIdentifier.toLowerCase();
+        decodedToken = { uid: `demo-uid-${email}`, email, name: "Demo Merchant" };
       } else {
-        const phone = idToken.replace("demo-", "+91");
-        decodedToken = {
-          uid: `demo-uid-${phone}`,
-          phone_number: phone,
-          name: "Demo Merchant"
-        };
+        const phone = normalizeIndianPhoneE164(rawIdentifier);
+        if (!phone) {
+          return res.status(400).json({ success: false, message: "Invalid demo phone number." });
+        }
+        decodedToken = { uid: `demo-uid-${phone}`, phone_number: phone, name: "Demo Merchant" };
       }
     } else {
       if (!firebaseInitialized) {
         return res.status(503).json({
           success: false,
-          message: "Firebase Admin is not initialized.",
+          message: "Authentication service is not configured on the server.",
         });
       }
-      decodedToken = await admin.auth().verifyIdToken(idToken);
+      decodedToken = await admin.auth().verifyIdToken(idToken, true);
     }
 
-    // ── User lookup and auto-create ───────────────────────────────────────
     const { uid, email, name, picture, phone_number } = decodedToken;
     let user = await User.findOne({ firebaseUid: uid });
 
     if (!user && email) {
-      user = await User.findOne({ email });
+      user = await User.findOne({ email: email.toLowerCase().trim() });
       if (user) {
         user.firebaseUid = uid;
         if (picture && !user.profilePhoto) user.profilePhoto = picture;
@@ -102,91 +139,186 @@ const verifyToken = async (req, res) => {
     let isNewUser = false;
     if (!user) {
       isNewUser = true;
-      // Build insert payload — only include fields that have real values.
-      // NEVER set phone:null or email:null explicitly — sparse unique indexes
-      // still index null, causing E11000 when multiple Google users sign up.
       const insertData = {
-        firebaseUid:          uid,
-        name:                 name    || "Merchant",
+        firebaseUid: uid,
+        name: name || "Merchant",
         onboardingIncomplete: true,
       };
-      if (email)        insertData.email        = email.toLowerCase().trim();
-      if (phone_number) insertData.phone        = phone_number;
-      if (picture)      insertData.profilePhoto = picture;
+      if (email) insertData.email = email.toLowerCase().trim();
+      if (phone_number) insertData.phone = phone_number;
+      if (picture) insertData.profilePhoto = picture;
 
       user = await User.findOneAndUpdate(
         { firebaseUid: uid },
         { $setOnInsert: insertData },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
-      console.log(`[Auth] New merchant created for UID: ${uid}`);
     }
 
-    const token = signJwt(user);
+    const token = signJwt(user, { role: "owner", actorName: user.name || "Owner Desk" });
+    setSessionCookie(res, token);
 
     return res.status(200).json({
       success: true,
-      data: { token, user: userPayload(user), isNewUser },
+      data: {
+        token,
+        user: userPayload(user, { role: "owner", actorName: user.name || "Owner Desk" }),
+        isNewUser,
+      },
     });
-
   } catch (err) {
     console.error("[Auth] Token verification failed:", err.message);
-    // Hide raw MongoDB/internal errors from the client
-    const isMongoError = err.code === 11000 || err.name === 'MongoServerError';
-    const clientMsg = isMongoError
-      ? "Account setup failed due to a data conflict. Please try again."
-      : err.message;
-    return res.status(401).json({ success: false, message: "Authentication failed: " + clientMsg });
+    return res.status(401).json({
+      success: false,
+      message: "Authentication failed. Please sign in again.",
+    });
   }
 };
 
 /**
+ * POST /api/auth/switch-actor
+ * Server-verified switch between Owner Desk and a Munim staff profile using scrypt PIN verification.
+ * Issues a freshly signed JWT carrying the verified role claim.
+ */
+const switchActor = async (req, res) => {
+  const { staffId, pin } = req.body || {};
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+
+    // Switch back to owner
+    if (!staffId || staffId === "owner") {
+      if (user.ownerPinHash) {
+        if (!pin || !verifySecret(pin, user.ownerPinHash)) {
+          return res.status(403).json({ success: false, message: "Invalid owner PIN." });
+        }
+      }
+      const actor = { role: "owner", staffId: null, actorName: user.name || "Owner Desk" };
+      const token = signJwt(user, actor);
+      setSessionCookie(res, token);
+      return res.json({
+        success: true,
+        data: { token, activeStaff: { id: "owner", name: actor.actorName, role: "owner" } },
+      });
+    }
+
+    const member = await StaffMember.findOne({
+      _id: staffId,
+      userId: req.user.id,
+      active: true,
+    });
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Staff member not found." });
+    }
+    if (!pin || !verifySecret(pin, member.pinHash)) {
+      return res.status(403).json({ success: false, message: "Incorrect staff PIN." });
+    }
+
+    const actor = { role: member.role, staffId: String(member._id), actorName: member.name };
+    const token = signJwt(user, actor);
+    setSessionCookie(res, token);
+    return res.json({
+      success: true,
+      data: { token, activeStaff: { id: String(member._id), name: member.name, role: member.role } },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: "Unable to switch staff role." });
+  }
+};
+
+/**
+ * POST /api/auth/logout
+ */
+const logout = async (req, res) => {
+  clearSessionCookie(res);
+  return res.json({ success: true, message: "Signed out successfully." });
+};
+
+/**
  * POST /api/auth/complete-onboarding
- * Saves merchant profile and marks onboarding complete.
  */
 const completeOnboarding = async (req, res) => {
-  const { name, shopName, language, businessType, phone, email, profilePhoto, upiId } = req.body;
+  const { name, shopName, language, businessType, phone, email, profilePhoto, upiId } = req.body || {};
 
   try {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
-    user.name         = name         !== undefined ? (name ? name.trim() : null) : user.name;
-    user.shopName     = shopName     !== undefined ? (shopName ? shopName.trim() : null) : user.shopName;
-    user.language     = language     !== undefined ? language : user.language;
-    user.businessType = businessType !== undefined ? businessType : user.businessType;
-    user.phone        = phone        !== undefined ? (phone ? phone.trim() : null) : user.phone;
-    user.email        = email        !== undefined ? (email ? email.trim() : null) : user.email;
-    user.profilePhoto = profilePhoto !== undefined ? profilePhoto : user.profilePhoto;
-    user.upiId        = upiId        !== undefined ? (upiId ? upiId.trim() : null) : user.upiId;
+    if (name !== undefined) user.name = name ? String(name).trim().slice(0, 100) : null;
+    if (shopName !== undefined) user.shopName = shopName ? String(shopName).trim().slice(0, 120) : null;
+    if (language !== undefined) {
+      const normalized = String(language).toLowerCase().trim();
+      if (!SUPPORTED_LANG_CODES.has(normalized)) {
+        return res.status(400).json({ success: false, message: "Unsupported language code." });
+      }
+      user.language = normalized;
+    }
+    if (businessType !== undefined) user.businessType = businessType ? String(businessType).trim().slice(0, 60) : null;
+    if (phone !== undefined) {
+      if (phone) {
+        const normalizedPhone = normalizeIndianPhoneE164(phone);
+        if (!normalizedPhone) {
+          return res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
+        }
+        user.phone = normalizedPhone;
+      } else {
+        user.phone = undefined;
+      }
+    }
+    if (email !== undefined) {
+      user.email = email ? String(email).toLowerCase().trim() : undefined;
+    }
+    if (profilePhoto !== undefined) {
+      if (profilePhoto && typeof profilePhoto === "string" && /^https?:\/\//i.test(profilePhoto)) {
+        user.profilePhoto = profilePhoto;
+      } else if (!profilePhoto) {
+        user.profilePhoto = null;
+      }
+    }
+    if (upiId !== undefined) {
+      if (upiId) {
+        const trimmed = String(upiId).trim();
+        if (!/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(trimmed)) {
+          return res.status(400).json({ success: false, message: "Enter a valid UPI ID (e.g. name@okaxis)." });
+        }
+        user.upiId = trimmed;
+      } else {
+        user.upiId = null;
+      }
+    }
 
     if (user.shopName) {
       user.onboardingIncomplete = false;
     }
 
     await user.save();
-    console.log(`[Auth] Profile updated for merchant: ${user.name || user.shopName}`);
+    const token = signJwt(user, req.user);
+    setSessionCookie(res, token);
 
-    return res.status(200).json({ success: true, data: { user: userPayload(user) } });
-
+    return res.status(200).json({
+      success: true,
+      data: { token, user: userPayload(user, req.user) },
+    });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
+    if (err.code === 11000) {
+      return res.status(409).json({ success: false, message: "That phone or email is already linked to another account." });
+    }
+    return res.status(500).json({ success: false, message: "Failed to save profile." });
   }
 };
 
 /**
  * GET /api/auth/me
- * Returns the current user profile.
  */
 const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
-    return res.status(200).json({ success: true, data: { user: userPayload(user) } });
-  } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
+    return res.status(200).json({ success: true, data: { user: userPayload(user, req.user) } });
+  } catch {
+    return res.status(500).json({ success: false, message: "Failed to load user profile." });
   }
 };
 
-module.exports = { verifyToken, completeOnboarding, getMe };
+module.exports = { verifyToken, completeOnboarding, getMe, switchActor, logout };

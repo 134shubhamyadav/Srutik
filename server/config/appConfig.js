@@ -2,40 +2,84 @@
  * appConfig.js
  *
  * Single source of truth for all feature flags and env-driven settings.
- * Import this wherever conditional behaviour is needed — never read
- * process.env directly in controllers or services.
+ * Fails closed in production when mandatory secrets/database settings are missing.
  */
 
 "use strict";
 
+const crypto = require("crypto");
+
+const isProduction = process.env.NODE_ENV === "production";
+
+// Ephemeral per-process CSPRNG secret for local development only — never a hardcoded literal.
+// In production, JWT_SECRET MUST be configured as a strong random secret (>= 32 chars).
+let resolvedJwtSecret = process.env.JWT_SECRET ? process.env.JWT_SECRET.trim() : "";
+
+if (isProduction) {
+  if (!resolvedJwtSecret || resolvedJwtSecret.length < 32) {
+    throw new Error(
+      "[FATAL CONFIG] JWT_SECRET must be set to a random string of at least 32 characters in production."
+    );
+  }
+} else if (!resolvedJwtSecret) {
+  resolvedJwtSecret = crypto.randomBytes(32).toString("hex");
+  console.warn(
+    "[Config] JWT_SECRET not set in development — generated an ephemeral per-process secret. " +
+      "Sessions reset on restart. Set JWT_SECRET in .env for persistent dev sessions."
+  );
+}
+
+const rawCorsOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || "";
+if (isProduction && !mongoUri) {
+  throw new Error("[FATAL CONFIG] MONGO_URI (or MONGODB_URI) is required in production.");
+}
+
 const appConfig = {
-  // -------------------------------------------------------------------------
-  // demoMode
-  // When true: OTP=1234 accepted, mock tokens allowed
-  // Set DEMO_MODE=true in .env
-  // -------------------------------------------------------------------------
-  demoMode: process.env.DEMO_MODE === "true",
+  isProduction,
+
+  // Demo mode is strictly forbidden in production regardless of env flag.
+  demoMode: !isProduction && process.env.DEMO_MODE === "true",
 
   // Server port
   port: parseInt(process.env.PORT, 10) || 5000,
 
   // MongoDB
-  mongoUri: process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/voicekhata",
+  mongoUri: mongoUri || "mongodb://localhost:27017/srutik",
 
-  // JWT
-  jwtSecret: process.env.JWT_SECRET || "vk-dev-secret-replace-in-production",
+  // JWT signing secret (no hardcoded fallback)
+  jwtSecret: resolvedJwtSecret,
 
-  // Gemini AI
+  // AI provider credentials (truthful naming: Groq and Gemini are distinct providers)
+  groqApiKey: process.env.GROQ_API_KEY || null,
+  groqModel: process.env.GROQ_MODEL || "llama-3.1-8b-instant",
   geminiApiKey: process.env.GEMINI_API_KEY || null,
+  geminiModel: process.env.GEMINI_MODEL || "gemini-1.5-flash",
 
-  // CORS allowed origin
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:3000",
+  // Explicit allowlist of trusted CORS origins
+  corsOrigins: rawCorsOrigins,
 
   // Shop default for receipts/reminders
-  shopName: process.env.SHOP_NAME || "VoiceKhata",
+  shopName: process.env.SHOP_NAME || "Srutik Store",
+
+  // Public app URL for passbook links
+  publicAppUrl: (process.env.PUBLIC_APP_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, ""),
 
   // Reminder duplicate-guard window (hours)
   reminderWindowHours: parseInt(process.env.REMINDER_WINDOW_HOURS, 10) || 12,
+
+  // Passbook token lifetime (days)
+  passbookExpiryDays: parseInt(process.env.PASSBOOK_EXPIRY_DAYS, 10) || 30,
+
+  // Optional CSV list of demo phone numbers (only active when demoMode === true)
+  demoPhoneNumbers: (process.env.DEMO_PHONE_NUMBERS || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean),
 };
 
 module.exports = appConfig;

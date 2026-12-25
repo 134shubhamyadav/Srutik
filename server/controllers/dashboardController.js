@@ -1,34 +1,38 @@
-const asyncHandler = require('../middleware/asyncHandler');
-const { getDashboardSummaryData, getDashboardInsightsData, getBusinessSummary } = require('../services/dashboardService');
+"use strict";
 
-// GET /api/dashboard/summary
+const asyncHandler = require("../middleware/asyncHandler");
+const {
+  getDashboardSummaryData,
+  getDashboardInsightsData,
+  getBusinessSummary,
+  getGallaCloseData,
+} = require("../services/dashboardService");
+const { toISTDateKey } = require("../utils/istDate");
+
 const getDashboardSummary = asyncHandler(async (req, res) => {
-  const userId = req.user ? req.user.id : null;
-  if (!userId) {
-    return res.status(401).json({ success: false, message: "Unauthorized" });
-  }
-  const data = await getDashboardSummaryData(userId);
-  res.json({ success: true, data });
+  const data = await getDashboardSummaryData(req.user.id);
+  return res.status(200).json({ success: true, data });
 });
 
-// GET /api/dashboard/insights
 const getDashboardInsights = asyncHandler(async (req, res) => {
-  const userId = req.user ? req.user.id : null;
-  if (!userId) {
-    return res.status(401).json({ success: false, message: "Unauthorized" });
-  }
-  const data = await getDashboardInsightsData(userId);
-  res.json({ success: true, data });
+  const data = await getDashboardInsightsData(req.user.id);
+  return res.status(200).json({ success: true, data });
 });
 
-// GET /api/dashboard/business-summary
-const getBusinessSummaryController = asyncHandler(async (req, res) => {
-  const userId = req.user ? req.user.id : null;
-  if (!userId) {
-    return res.status(401).json({ success: false, message: "Unauthorized" });
-  }
-  const summary = await getBusinessSummary(userId);
-  res.json({ success: true, data: summary });
+const getBusinessSummaryHandler = asyncHandler(async (req, res) => {
+  const data = await getBusinessSummary(req.user.id);
+  return res.status(200).json({ success: true, data });
 });
 
-module.exports = { getDashboardSummary, getDashboardInsights, getBusinessSummaryController };
+const getGallaCloseHandler = asyncHandler(async (req, res) => {
+  const dateKey = req.query.date || toISTDateKey();
+  const data = await getGallaCloseData(req.user.id, dateKey);
+  return res.status(200).json({ success: true, data });
+});
+
+module.exports = {
+  getDashboardSummary,
+  getDashboardInsights,
+  getBusinessSummaryHandler,
+  getGallaCloseHandler,
+};

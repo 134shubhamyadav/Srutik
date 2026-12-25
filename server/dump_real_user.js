@@ -5,9 +5,11 @@ const Customer = require('./models/Customer');
 const { getDashboardSummaryData } = require('./services/dashboardService');
 
 async function dump() {
-  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/voicekhata");
+  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/srutik");
   
-  const userId = new mongoose.Types.ObjectId("60b9b32b9b1d8e2df8a149f1");
+  const rawId = process.env.TEST_USER_ID;
+  if (!rawId) throw new Error("Set TEST_USER_ID environment variable to dump a user.");
+  const userId = new mongoose.Types.ObjectId(rawId);
   console.log("USER ID:", userId);
   
   const allEntries = await Entry.find({ userId }).populate('customerId');

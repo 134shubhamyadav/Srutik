@@ -1,10 +1,17 @@
-const mongoose = require('mongoose');
+"use strict";
+
+const mongoose = require("mongoose");
+
+const SUPPORTED_LANGUAGES = [
+  "en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or",
+];
 
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
       trim: true,
+      maxlength: 100,
       default: null,
     },
     phone: {
@@ -12,8 +19,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       sparse: true,
       unique: true,
-      match: [/^\+?[0-9]{10,15}$/, 'Enter a valid phone number'],
-      // No default:null — absent field is ignored by sparse index
+      match: [/^\+?[0-9]{10,15}$/, "Enter a valid phone number"],
     },
     email: {
       type: String,
@@ -21,11 +27,10 @@ const userSchema = new mongoose.Schema(
       sparse: true,
       unique: true,
       lowercase: true,
-      // No default:null — absent field is ignored by sparse index
     },
     firebaseUid: {
       type: String,
-      required: [true, 'Firebase UID is required'],
+      required: [true, "Firebase UID is required"],
       unique: true,
       trim: true,
     },
@@ -41,19 +46,31 @@ const userSchema = new mongoose.Schema(
     shopName: {
       type: String,
       trim: true,
+      maxlength: 120,
       default: null,
     },
     businessType: {
       type: String,
       trim: true,
+      maxlength: 60,
       default: null,
     },
     language: {
       type: String,
-      enum: ['en', 'hi', 'ta', 'mr', 'gu', 'bho'],
-      default: 'en', // default language
+      enum: SUPPORTED_LANGUAGES,
+      default: "en",
+    },
+    // Optional hashed PIN for switching back to Owner Desk from Munim mode
+    ownerPinHash: {
+      type: String,
+      default: null,
+      select: true,
     },
     onboardingIncomplete: {
+      type: Boolean,
+      default: true,
+    },
+    isActive: {
       type: Boolean,
       default: true,
     },
@@ -61,4 +78,4 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('User', userSchema);
+module.exports = mongoose.model("User", userSchema);

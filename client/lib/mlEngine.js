@@ -1,0 +1,362 @@
+// Honest Statistical & Analytics Engine for Srutik (Zero Fabricated Metrics)
+// Fixes SRK-013:
+//  - Removed artificial ₹400/₹300 daily inflow floors (no ₹2,100 forecast on 0 entries!).
+//  - Removed default 85% repayment probability when there are 0 customers.
+//  - Removed artificial R² clamping into [0.42, 0.94].
+//  - Returns explicit status: "insufficient_data" when historical samples are inadequate.
+//  - Uses Asia/Kolkata (IST) business dates exclusively.
+
+import { toISTDateKey, addDaysIST, getISTHour } from "./istDate";
+
+const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MIN_ACTIVE_DAYS_FOR_FORECAST = 5;
+
+function toDayKey(dateInput) {
+  return toISTDateKey(dateInput);
+}
+
+// ─── 1. Cashflow Trend Estimate (Honest Sample Gating) ───────────────────────
+
+export function forecastCashflowML(entries = [], horizonDays = 7) {
+  const windowDays = 21;
+  const now = new Date();
+  const dailyMap = new Map();
+
+  for (let i = windowDays - 1; i >= 0; i--) {
+    const key = addDaysIST(-i, now);
+    const [y, m, d] = key.split("-").map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    dailyMap.set(key, { inflow: 0, outflow: 0, creditIssued: 0, dow });
+  }
+
+  const activeDaysSet = new Set();
+
+  for (const e of entries) {
+    if (e.deletedAt) continue;
+    const key = toDayKey(e.createdAt);
+    if (!key || !dailyMap.has(key)) continue;
+    const row = dailyMap.get(key);
+    const amt = Number(e.amount || 0);
+    if (amt <= 0) continue;
+    if (e.type === "payment" || e.type === "cashbook_in") {
+      row.inflow += amt;
+      activeDaysSet.add(key);
+    } else if (e.type === "cashbook_out") {
+      row.outflow += amt;
+      activeDaysSet.add(key);
+    } else if (e.type === "credit") {
+      row.creditIssued += amt;
+    }
+  }
+
+  const observedActiveDays = activeDaysSet.size;
+  if (observedActiveDays < MIN_ACTIVE_DAYS_FOR_FORECAST) {
+    return {
+      status: "insufficient_data",
+      modelName: "Shop Cashflow Trend Estimate",
+      observedDays: observedActiveDays,
+      requiredDays: MIN_ACTIVE_DAYS_FOR_FORECAST,
+      horizonDays,
+      predictedInflowTotal: 0,
+      predictedOutflowTotal: 0,
+      predictedNetCashflow: 0,
+      slopePerDay: 0,
+      confidencePct: null,
+      trendDirection: "insufficient_data",
+      basis: `Need at least ${MIN_ACTIVE_DAYS_FOR_FORECAST} active days of real collections/expenses to forecast cashflow.`,
+      daily: [],
+    };
+  }
+
+  const series = Array.from(dailyMap.entries()).map(([date, v], idx) => ({
+    date,
+    idx,
+    ...v,
+  }));
+
+  const totalInflow = series.reduce((s, p) => s + p.inflow, 0);
+  const totalOutflow = series.reduce((s, p) => s + p.outflow, 0);
+  const avgDailyInflow = totalInflow / series.length;
+  const avgDailyOutflow = totalOutflow / series.length;
+
+  // Weighted OLS on actual recorded daily inflows (no fabricated floor!)
+  let sumW = 0, sumWX = 0, sumWY = 0, sumWXX = 0, sumWXY = 0;
+  for (const pt of series) {
+    const w = 0.5 + pt.idx / series.length;
+    sumW += w;
+    sumWX += w * pt.idx;
+    sumWY += w * pt.inflow;
+    sumWXX += w * pt.idx * pt.idx;
+    sumWXY += w * pt.idx * pt.inflow;
+  }
+
+  const denom = sumW * sumWXX - sumWX * sumWX;
+  const rawSlope = Math.abs(denom) > 1e-6 ? (sumW * sumWXY - sumWX * sumWY) / denom : 0;
+  const intercept = (sumWY - rawSlope * sumWX) / Math.max(1e-6, sumW);
+
+  const meanY = sumWY / Math.max(1e-6, sumW);
+  let ssRes = 0, ssTot = 0;
+  for (const pt of series) {
+    const pred = Math.max(0, intercept + rawSlope * pt.idx);
+    ssRes += (pt.inflow - pred) ** 2;
+    ssTot += (pt.inflow - meanY) ** 2;
+  }
+  // Honest unclamped R² bounded strictly to [0, 1]
+  const r2 = ssTot > 0 ? Math.max(0, Math.min(1, 1 - ssRes / ssTot)) : 0;
+  const stdErr = Math.sqrt(ssRes / Math.max(1, series.length - 2));
+
+  const daily = [];
+  let predictedInflowTotal = 0;
+  let predictedOutflowTotal = 0;
+
+  for (let h = 1; h <= horizonDays; h++) {
+    const key = addDaysIST(h, now);
+    const [y, m, d] = key.split("-").map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    const xFuture = series.length - 1 + h;
+    const predictedInflow = Math.max(0, Math.round(intercept + rawSlope * xFuture));
+    const predictedOutflow = Math.max(0, Math.round(avgDailyOutflow));
+    predictedInflowTotal += predictedInflow;
+    predictedOutflowTotal += predictedOutflow;
+
+    daily.push({
+      date: key,
+      day: DAY_LABELS[dow],
+      predictedInflow,
+      predictedOutflow,
+      lowerBound: Math.max(0, Math.round(predictedInflow - stdErr)),
+      upperBound: Math.round(predictedInflow + stdErr),
+    });
+  }
+
+  return {
+    status: "ready",
+    modelName: "Shop Cashflow Trend Estimate",
+    observedDays: observedActiveDays,
+    requiredDays: MIN_ACTIVE_DAYS_FOR_FORECAST,
+    horizonDays,
+    predictedInflowTotal,
+    predictedOutflowTotal,
+    predictedNetCashflow: predictedInflowTotal - predictedOutflowTotal,
+    slopePerDay: Math.round(rawSlope),
+    confidencePct: Math.round(r2 * 100),
+    trendDirection: rawSlope > Math.max(25, avgDailyInflow * 0.05) ? "growing" : rawSlope < -Math.max(25, avgDailyInflow * 0.05) ? "softening" : "steady",
+    basis: `Calculated from ${observedActiveDays} active days within the last ${windowDays} days (IST).`,
+    daily,
+  };
+}
+
+// ─── 2. Customer Repayment Scoring (Evidence-based, no fabricated defaults) ───
+
+export function scoreCustomerCreditRiskML(customer, entries = []) {
+  const custEntries = entries.filter(
+    (e) => !e.deletedAt && String(e.customerId?._id || e.customerId) === String(customer._id)
+  );
+  const credits = custEntries.filter((e) => e.type === "credit");
+  const payments = custEntries.filter((e) => e.type === "payment");
+
+  const totalCredit = credits.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const totalPaid = payments.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const paymentRatio = totalCredit > 0 ? Math.min(1, totalPaid / totalCredit) : null;
+
+  const nowMs = Date.now();
+  let maxOverdueDays = 0;
+  for (const c of credits) {
+    if (c.status !== "paid" && c.dueDate) {
+      const days = Math.floor((nowMs - new Date(c.dueDate).getTime()) / 86_400_000);
+      if (days > maxOverdueDays) maxOverdueDays = days;
+    }
+  }
+
+  const totalOwed = Number(customer.totalOwed || 0);
+  const creditLimit = Number(customer.creditLimit || 10000);
+  const utilizationPct = creditLimit > 0 ? Math.min(150, Math.round((totalOwed / creditLimit) * 100)) : 0;
+
+  // Determine risk tier transparently from real overdue & balance data
+  let riskTier = "low";
+  if (maxOverdueDays >= 10 || totalOwed >= 5000) riskTier = "high";
+  else if (maxOverdueDays >= 3 || totalOwed >= 2000 || utilizationPct >= 80) riskTier = "medium";
+
+  let bestReminderWindow = null;
+  if (payments.length >= 2) {
+    const hours = payments.map((p) => getISTHour(p.createdAt));
+    const avgHr = hours.reduce((a, b) => a + b, 0) / hours.length;
+    if (avgHr >= 17) bestReminderWindow = "Evening 6:00 PM – 8:30 PM IST";
+    else if (avgHr >= 12) bestReminderWindow = "Afternoon 2:00 PM – 4:30 PM IST";
+    else bestReminderWindow = "Morning 10:00 AM – 12:00 PM IST";
+  }
+
+  let segment = credits.length === 0 ? "No History Yet" : "Regular Customer";
+  if (credits.length > 0 && totalOwed === 0 && totalPaid > 0) segment = "Always On Time";
+  else if (maxOverdueDays >= 10) segment = "Needs Follow-up";
+  else if (utilizationPct >= 80 && totalOwed > 0) segment = "Near Udhaar Limit";
+  else if (totalCredit >= 5000 && (paymentRatio ?? 0) >= 0.5) segment = "Big Regular Buyer";
+
+  const onTimeProbability = paymentRatio !== null ? Math.round(paymentRatio * 100) : null;
+
+  return {
+    customerId: String(customer._id),
+    customerName: customer.name,
+    totalOwed,
+    creditLimit,
+    utilizationPct,
+    onTimeProbability,
+    riskTier,
+    paymentRatioPct: onTimeProbability,
+    maxOverdueDays,
+    avgOrderSize: credits.length ? Math.round(totalCredit / credits.length) : 0,
+    segment,
+    bestReminderWindow,
+    recommendedAction:
+      totalOwed <= 0
+        ? "Balance is settled."
+        : maxOverdueDays > 0
+        ? `${maxOverdueDays} day(s) overdue, send a polite WhatsApp reminder.`
+        : "Track due date and follow up before expiry.",
+  };
+}
+
+// ─── 3. Unusual Entry & Udhaar Limit Check ──────────────────────────────────
+
+export function detectLedgerAnomaliesML(entries = [], customers = []) {
+  const active = entries.filter((e) => !e.deletedAt && Number(e.amount || 0) > 0);
+  if (active.length < 5) return [];
+
+  const amounts = active.map((e) => Number(e.amount));
+  const mean = amounts.reduce((a, b) => a + b, 0) / amounts.length;
+  const variance = amounts.reduce((s, v) => s + (v - mean) ** 2, 0) / amounts.length;
+  const std = Math.sqrt(variance);
+
+  const custMap = new Map(customers.map((c) => [String(c._id), c]));
+  const alerts = [];
+
+  if (std > 0) {
+    for (const e of active) {
+      const z = (Number(e.amount) - mean) / std;
+      const cust = e.customerId ? custMap.get(String(e.customerId?._id || e.customerId)) : null;
+      if (z >= 2.2 && Number(e.amount) >= mean * 2.5) {
+        alerts.push({
+          id: `anom-z-${e._id}`,
+          severity: z >= 3 ? "high" : "medium",
+          type: "outlier_amount",
+          title: `Unusually large ${e.type === "credit" ? "udhaar" : e.type.replace("_", " ")} entry`,
+          detail: `${cust ? cust.name : "Cashbook"} · ₹${Number(e.amount).toLocaleString("en-IN")}`,
+          customerId: cust?._id || null,
+          amount: Number(e.amount),
+        });
+      }
+    }
+  }
+
+  for (const c of customers) {
+    const limit = Number(c.creditLimit || 10000);
+    const owed = Number(c.totalOwed || 0);
+    if (owed > limit * 0.85 && owed > 0) {
+      alerts.push({
+        id: `anom-cap-${c._id}`,
+        severity: owed >= limit ? "high" : "medium",
+        type: "credit_cap",
+        title: owed >= limit ? `Udhaar limit crossed: ${c.name}` : `Udhaar limit almost full: ${c.name}`,
+        detail: `Due ₹${owed.toLocaleString("en-IN")} of ₹${limit.toLocaleString("en-IN")} limit`,
+        customerId: c._id,
+        amount: owed,
+      });
+    }
+  }
+
+  return alerts.slice(0, 8);
+}
+
+// ─── 4. Bill Text Line-Item Extractor (honestly labeled as text parsing, NOT image OCR) ───
+
+export function parseBillTextOCR(rawText = "") {
+  const text = String(rawText || "").trim();
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+  let merchantOrCustomer = null;
+  for (const line of lines.slice(0, 4)) {
+    if (!/(gstin|invoice|bill|date|total|qty|rate|tax|amount|mobile|ph)/i.test(line) && line.length >= 3) {
+      merchantOrCustomer = line.replace(/[^A-Za-z0-9\s.&'-]/g, "").trim();
+      if (merchantOrCustomer) break;
+    }
+  }
+
+  const gstMatch = text.match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})\b/i);
+  const items = [];
+  let sumItems = 0;
+
+  for (const line of lines) {
+    if (/^(total|grand\s*total|net\s*amount|sub\s*total|gst|cgst|sgst|tax)/i.test(line)) continue;
+    const itemMatch = line.match(
+      /^([A-Za-z0-9\s.\-\/()]{2,36}?)\s+(?:(\d+(?:\.\d+)?)\s*(?:kg|g|l|ltr|pcs|pkt|box)?\s*[x×*@]\s*(\d+(?:\.\d+)?)\s*=?\s*)?(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*$/i
+    );
+    if (itemMatch) {
+      const name = itemMatch[1].trim();
+      const qty = itemMatch[2] ? parseFloat(itemMatch[2]) : 1;
+      const rate = itemMatch[3] ? parseFloat(itemMatch[3]) : null;
+      const lineTotal = parseFloat(itemMatch[4].replace(/,/g, ""));
+      if (lineTotal > 0 && name.length >= 2) {
+        items.push({ name, qty, rate: rate || lineTotal, amount: Math.round(lineTotal * 100) / 100 });
+        sumItems += lineTotal;
+      }
+    }
+  }
+
+  const explicitTotalMatch =
+    text.match(/(?:grand\s*total|net\s*payable|total\s*amount|total|bill\s*amt)[:\s=-]*(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)/i) ||
+    text.match(/(?:₹|rs\.?\s*)(\d[\d,]*(?:\.\d+)?)\s*(?:only|total)?$/im);
+
+  const detectedTotal = explicitTotalMatch
+    ? Math.round(parseFloat(explicitTotalMatch[1].replace(/,/g, "")) * 100) / 100
+    : sumItems > 0
+    ? Math.round(sumItems * 100) / 100
+    : 0;
+
+  const isSupplierBill = /(wholesale|agency|agencies|traders|distributors|gstin|tax\s*invoice|hsn)/i.test(text);
+
+  return {
+    partyName: merchantOrCustomer || null,
+    gstin: gstMatch ? gstMatch[1].toUpperCase() : null,
+    totalAmount: detectedTotal,
+    items,
+    suggestedEntryType: isSupplierBill ? "cashbook_out" : "credit",
+    summaryNote: items.length
+      ? `${items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${items.length > 3 ? ` +${items.length - 3} more` : ""}`
+      : lines.slice(0, 2).join(" · "),
+  };
+}
+
+// ─── 5. Unified Analytics Overview Builder ───────────────────────────────────
+
+export function buildMLOverview({ customers = [], entries = [] }) {
+  const cashflow7d = forecastCashflowML(entries, 7);
+  const cashflow30d = forecastCashflowML(entries, 30);
+  const customerScores = customers
+    .map((c) => scoreCustomerCreditRiskML(c, entries))
+    .sort((a, b) => (a.onTimeProbability ?? 101) - (b.onTimeProbability ?? 101));
+
+  const anomalies = detectLedgerAnomaliesML(entries, customers);
+  const scoredWithHistory = customerScores.filter((s) => s.onTimeProbability !== null);
+  const avgRepayProb = scoredWithHistory.length
+    ? Math.round(scoredWithHistory.reduce((s, c) => s + c.onTimeProbability, 0) / scoredWithHistory.length)
+    : null;
+
+  const segmentCounts = customerScores.reduce((acc, s) => {
+    acc[s.segment] = (acc[s.segment] || 0) + 1;
+    return acc;
+  }, {});
+
+  return {
+    status: cashflow7d.status,
+    cashflow7d,
+    cashflow30d,
+    customerScores,
+    anomalies,
+    segmentCounts,
+    portfolioHealth: {
+      avgRepaymentProbability: avgRepayProb,
+      highRiskCustomers: customerScores.filter((s) => s.riskTier === "high").length,
+      anomalyCount: anomalies.length,
+    },
+  };
+}

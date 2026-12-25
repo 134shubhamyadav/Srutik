@@ -21,7 +21,7 @@ export default function PrivacyPolicyPage() {
     {
       title: "3. Data Sharing & Privacy",
       icon: Shield,
-      content: "VoiceKhata respects your ledger privacy. We do not sell, rent, or trade merchant ledger logs or contact details. Voice transcription queries are routed securely to AI endpoints, and WhatsApp reminders are triggered entirely client-side via your own device's WhatsApp application."
+      content: "Srutik respects your ledger privacy. We do not sell, rent, or trade merchant ledger logs or contact details. Voice transcription queries are routed securely to AI endpoints, and WhatsApp reminders are triggered entirely client-side via your own device's WhatsApp application."
     },
     {
       title: "4. Security & Persistence",
@@ -47,15 +47,15 @@ export default function PrivacyPolicyPage() {
           >
             <ArrowLeft size={15} className="text-slate-400" />
           </button>
-          <span className="text-[10px] text-[#4285F4] font-bold uppercase tracking-wider">Legal Framework</span>
+          <span className="text-[10px] text-[#4285F4] font-bold tracking-normal">Legal Framework</span>
         </div>
 
         {/* Hero title */}
         <div className="mb-8">
-          <h1 className="text-2xl font-black text-slate-800 dark:text-white leading-tight font-display tracking-tight">
+          <h1 className="text-2xl font-bold text-slate-800 dark:text-white leading-tight font-display tracking-tight">
             Privacy Policy
           </h1>
-          <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mt-1.5">Last Updated: May 2026</p>
+          <p className="text-[10px] text-slate-500 font-semibold tracking-normal mt-1.5">Last Updated: May 2026</p>
         </div>
 
         {/* Core content */}
@@ -72,7 +72,7 @@ export default function PrivacyPolicyPage() {
                 <div className="w-7 h-7 bg-[#4285F4]/10 rounded-lg flex items-center justify-center text-[#4285F4] flex-shrink-0">
                   <Icon size={14} />
                 </div>
-                <h3 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">{title}</h3>
+                <h3 className="text-xs font-bold text-slate-800 dark:text-white tracking-normal">{title}</h3>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed font-semibold">{content}</p>
             </motion.div>
@@ -82,7 +82,7 @@ export default function PrivacyPolicyPage() {
         {/* Bottom signoff */}
         <div className="text-center bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-4 shadow-sm dark:shadow-none">
           <p className="text-slate-500 text-[10px] leading-relaxed font-semibold">
-            If you have questions regarding data privacy or want to request account deletion, please email support at 134shubhamyafav@gmail.com
+            If you have questions regarding data privacy or want to request account deletion, please email support at shubhamyadavcodes@gmail.com
           </p>
         </div>
       </div>

@@ -1,5 +1,5 @@
 /**
- * mr.js — Marathi (मराठी)
+ * mr.js, Marathi (मराठी)
  */
 
 "use strict";
@@ -25,7 +25,7 @@ module.exports = {
     amountPaid:     "दिलेली रक्कम",
     balance:        "शिल्लक",
     status:         "स्थिती",
-    poweredBy:      "VoiceKhata द्वारे",
+    poweredBy:      "Srutik द्वारे",
     statusLabels: {
       paid:    "भरले",
       partial: "अंशतः भरले",
@@ -39,16 +39,16 @@ module.exports = {
 
   reminders: {
     friendly: {
-      normal:  "नमस्कार {name}! 🙏 एक छोटी आठवण — तुमची ₹{amount} बाकी आहे{due}। सोयीस्कर असेल तेव्हा द्या। — {shop}",
-      overdue: "नमस्कार {name}! तुमची ₹{amount} ची रक्कम{due} थोडी उशीरा झाली आहे.{partial} कधी येणार? — {shop}",
+      normal:  "नमस्कार {name}! 🙏 एक छोटी आठवण, तुमची ₹{amount} बाकी आहे{due}। सोयीस्कर असेल तेव्हा द्या। - {shop}",
+      overdue: "नमस्कार {name}! तुमची ₹{amount} ची रक्कम{due} थोडी उशीरा झाली आहे.{partial} कधी येणार? - {shop}",
     },
     normal: {
-      normal:  "{name}, तुमची ₹{amount} रक्कम अजून बाकी आहे{due}.{partial} पेमेंट करा. — {shop}",
-      overdue: "{name}, ₹{amount} चे पेमेंट{due} pending आहे.{partial} लवकरात लवकर द्या. — {shop}",
+      normal:  "{name}, तुमची ₹{amount} रक्कम अजून बाकी आहे{due}.{partial} पेमेंट करा. - {shop}",
+      overdue: "{name}, ₹{amount} चे पेमेंट{due} pending आहे.{partial} लवकरात लवकर द्या. - {shop}",
     },
     strict: {
-      normal:  "{name}, ₹{amount} चे पेमेंट{due} अजून झाले नाही.{partial} ताबडतोब करा. — {shop}",
-      overdue: "{name}, नोटीस: ₹{amount} थकीत आहे{due}.{partial} आज भरा, अन्यथा पुढील कारवाई होई. — {shop}",
+      normal:  "{name}, ₹{amount} चे पेमेंट{due} अजून झाले नाही.{partial} ताबडतोब करा. - {shop}",
+      overdue: "{name}, नोटीस: ₹{amount} थकीत आहे{due}.{partial} आज भरा, अन्यथा पुढील कारवाई होई. - {shop}",
     },
     partialNote: " तुम्ही आधी काही दिले होते, बाकी ₹{amount} अजून pending आहे.",
     dueOn:       " (देय: {date})",

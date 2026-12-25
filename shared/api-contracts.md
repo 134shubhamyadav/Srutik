@@ -1,4 +1,4 @@
-# VoiceKhata — API Contracts
+# Srutik — API Contracts
 
 **Version:** 1.0.0  
 **Status:** FROZEN — do not rename fields, routes, or envelope keys  

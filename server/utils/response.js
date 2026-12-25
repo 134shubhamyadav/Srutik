@@ -86,7 +86,7 @@ const sendError = (res, message, status = 400) =>
  *   - Everything else            → 500
  */
 const handleError = (err, res) => {
-  console.error(`[VoiceKhata] ${err.name || "Error"}: ${err.message}`);
+  console.error(`[Srutik] ${err.name || "Error"}: ${err.message}`);
 
   // Mongoose schema validation
   if (err.name === "ValidationError") {

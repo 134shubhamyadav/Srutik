@@ -3,645 +3,480 @@
 /**
  * voiceService.js
  *
- * Two-tier voice parsing pipeline:
+ * Truthful multi-tier voice transaction parser for Indian merchants:
+ *   1. Groq LLM (when GROQ_API_KEY is set) -> source: "groq"
+ *   2. Google Gemini LLM (when GEMINI_API_KEY is set) -> source: "gemini"
+ *   3. Deterministic rule-based parser (always available) -> source: "rule-based"
  *
- * Tier 1 — Gemini API (primary)
- *   Sends the raw transcript to Gemini with a structured extraction prompt.
- *   Handles Hindi, Hinglish, English, and mixed-language input natively.
- *   Returns: { customerName, amount, type, dueDate, note, confidence }
- *
- * Tier 2 — Rule-based fallback (secondary)
- *   Used when Gemini is unavailable (no API key, quota exceeded, network error).
- *   Keyword matching + number extraction covers common patterns.
+ * Key guarantees:
+ *   - Never invents an amount when extraction fails (returns amount: null + needsClarification: true).
+ *   - Distinguishes past-tense "kal" (yesterday -> transactionDate) from future-tense "kal" (tomorrow -> dueDate).
+ *   - Uses word-boundary matching to avoid substring collisions ("bill", "tea", "gela").
+ *   - Uses Asia/Kolkata (IST) dates exclusively.
+ *   - Accurately classifies contextual Hindi/Marathi/Hinglish verbs ("diya", "diye", "jama", "wapas", "udhaar", "advance").
  */
 
 const appConfig = require("../config/appConfig");
+const { toISTDateKey, addDaysIST } = require("../utils/istDate");
 
-// ─── Gemini Client Setup ────────────────────────────────────────────────────
+let groqClient = null;
+let geminiClient = null;
 
-let geminiModel = null;
-
-(async () => {
+if (appConfig.groqApiKey) {
   try {
-    if (appConfig.geminiApiKey) {
-      const Groq = require("groq-sdk");
-      geminiModel = new Groq({ apiKey: appConfig.geminiApiKey });
-      console.log("[VoiceService] Gemini AI initialized successfully.");
-    } else {
-      console.warn("[VoiceService] GEMINI_API_KEY not set. Using rule-based fallback parser.");
-    }
+    const Groq = require("groq-sdk");
+    groqClient = new Groq({ apiKey: appConfig.groqApiKey });
+    console.log(`[VoiceService] Groq client initialized (model: ${appConfig.groqModel}).`);
+  } catch (err) {
+    console.warn("[VoiceService] Groq initialization failed:", err.message);
+  }
+}
+
+if (appConfig.geminiApiKey) {
+  try {
+    const { GoogleGenerativeAI } = require("@google/generative-ai");
+    geminiClient = new GoogleGenerativeAI(appConfig.geminiApiKey);
+    console.log(`[VoiceService] Gemini client initialized (model: ${appConfig.geminiModel}).`);
   } catch (err) {
     console.warn("[VoiceService] Gemini initialization failed:", err.message);
   }
-})();
-
-// ─── Gemini Prompt ──────────────────────────────────────────────────────────
-
-const GEMINI_PROMPT = (text) => `
-You are a financial assistant for Indian merchants who track credit (udhaar) and payments (vasuli).
-Analyse the following voice transcript and extract the transaction details.
-
-The merchant may speak in Hindi (both Devnagari script and Hinglish), English, Marathi, Gujarati, or Bhojpuri.
-
-Common patterns:
-- "mene Yash ko 5000 udhar diye hai vah kal vapas karega" → credit, amount=5000, customer=Yash, dueDate=tomorrow
-- "Suresh ne 1000 diya" → payment received, amount=1000, customer=Suresh
-- "शुभम में 5 रुपए दिए" → payment received, amount=5, customer=Shubham, dueDate=${new Date().toISOString().split("T")[0]}
-- "सतीश को 800 का उधार" → credit, amount=800, customer=Satish
-- "Ramesh ka udhaar 500" → credit
-- "2000 chai ke liye kharch kiya" → cashbook_out, amount=2000, note=Chai
-- "aaj 3000 sales hui" → cashbook_in, amount=3000
-- "Priya ko 700 kal tak dena hai" → credit, dueDate=tomorrow
-- "maine Anil ko 50 diya, parso lautaega" → credit, amount=50, customer=Anil, dueDate=2 days from today
-- "मैंने अनिल को 50 दिया, परसों लौटाएगा" → credit, amount=50, customer=Anil, dueDate=2 days from today
-- "Ramesh la 500 udhar dile" → credit, amount=500, customer=Ramesh
-- "Suresh kadun 200 aale" → payment, amount=200, customer=Suresh
-- "रमेशने दोन हजार रुपये उधार घेतले" → credit, amount=2000, customer=रमेश (Remove suffix 'ने')
-- "पाचशे रुपये दिले" → credit, amount=500
-- "रमेशने दोन हजार रुपयांचा आधार घेतला आहे तीन दिवस नंतर देणार आहे" → credit, amount=2000, customer=रमेश, dueDate=3 days from today
-- "Ramesh took credit of 3000 and will give me back after 3 days" → credit, amount=3000, customer=Ramesh, dueDate=3 days from today
-- "उमेश ने 2000 का उधार लिया है तीन दिन बाद वापस करेगा" → credit, amount=2000, customer=उमेश, dueDate=3 days from today
-
-ENGLISH SENTENCE PATTERNS (very important):
-- "I give Ramesh 5000" → credit, customer=Ramesh, amount=5000
-- "I gave Ramesh 5000 rupees" → credit, customer=Ramesh, amount=5000
-- "give Ramesh 500" → credit, customer=Ramesh, amount=500
-- "Ramesh took credit of 3000 and will give me back in X days" → credit, customer=Ramesh, amount=3000, dueDate=X days from today
-- "Ramesh owes me 2000" → credit, customer=Ramesh, amount=2000
-- "Priya paid me 1500" → payment, customer=Priya, amount=1500
-- "he will give me back in 30 days" → dueDate = 30 days from today
-- "give me back after 30 days" → dueDate = 30 days from today
-- "return in X days" → dueDate = X days from today
-
-CUSTOMER NAME EXTRACTION (critical):
-- Look for proper nouns (capitalized names) immediately after "give", "gave", "to", "from", "for", "ko", "ne", "la", "kadun"
-- "I give Ramesh" → Ramesh is the customer
-- "mene Yash ko" → Yash is the customer
-- "Suresh paid" → Suresh is the customer
-- "Ramesh took credit" → Ramesh is the customer
-- PRONOUNS ARE NOT NAMES. Ignore words like "maine", "mene", "I", "me", "wo", "usne", "vah", "tumne", "mi", "tumi", "tyane". Never return these as the customer name.
-- CRITICAL: Strip suffixes from the name! In Marathi/Hindi, names often have suffixes attached (e.g. "रमेशने" -> "रमेश", "Rameshne" -> "Ramesh", "Sureshla" -> "Suresh", "Priyako" -> "Priya"). ALWAYS return the clean base name without "ne", "la", "ko", "kadun".
-- "back" is NOT a customer name. If you see "give me back", the name must come before the verb not after "back".
-- If no clear person name found, set customerName to null (do NOT set "Unknown Customer")
-
-AMOUNT EXTRACTION (critical):
-- Convert regional number words to digits!
-- "दोन हजार" or "don hajar" = 2000
-- "पाचशे" or "pachshe" = 500
-- "शंभर" or "shambhar" = 100
-- "three thousand" = 3000
-- Must return a valid integer.
-
-DUE DATE EXTRACTION (FOR ALL LANGUAGES):
-- Always translate relative dates spoken in ANY language to YYYY-MM-DD.
-- Examples of "Tomorrow" (+1 day): 'kal' (Hindi), 'udya' / 'उद्या' (Marathi), 'kale' / 'કાલે' (Gujarati), 'naalai' / 'நாளை' (Tamil), 'bihaan' (Bhojpuri), 'tomorrow'.
-- Examples of "Day after tomorrow" (+2 days): 'parso' / 'परसों' (Hindi), 'parva' / 'परवा' (Marathi), 'param divase' / 'પરમ દિવસે' (Gujarati), 'day after tomorrow', 'terwa'.
-- "give back in X days" or "after X days" or "in X days" = X days from today
-- "X din baad vapas karega", "X din mein dega", "X divsanantr deil", "X divsat parat karel" = X days from today
-- "X tarikh", "X tareekh", "X तारीख", "X tarke la", "X tarakhela", "X तारखेला", "on the Xth", "date X", "X of this month" = The Xth day of the current month (or next month if that day has passed). Format as YYYY-MM-DD.
-- "teen din baad" = 3 days from today
-- "तीन दिन बाद" = 3 days from today
-- "तीन दिवस नंतर" = 3 days from today
-- "three days" / "after 3 days" = 3 days from today
-- "agle hafte", "next week", "pudhchya aathavdyat" = 7 days from today
-- "agle mahine", "next month", "pudhchya mahinyat" = 30 days from today
-- Payment type: if no date mentioned, use today as dueDate
-
-Transaction type rules:
-- CREDIT (given/taken udhaar): "diya", "denge", "dile", "udhaar diya", "udhar le", "udhaar liya", "credit", "liya", "ghetle", "baki", "baaki", "give", "gave", "I give", "borrow", "lent", "owes me", "unpaid", "due", "usne", "usane", "karja", "thakbaki", "dena baki hai", "udhar khatyame", "took credit", "will give back", "will return", "pay back" → type = "credit"
-- PAYMENT (received from customer): "aaya", "mila", "aale", "jama", "payment mili", "vasuli", "bhugtaan", "bhugtan le", "chuka diya", "collected", "ne diya", "ne diye", "paid", "received from", "settled", "cleared", "returned", "got back", "vasul", "mile", "jama kiya", "wapas kiya", "vapas aaya", "return kiya", "chukta kiya", "mil gaya", "prapt hua", "milale", "jama zale", "parat dile", "fitale", "chukte kele", "phitle", "bharpai" → type = "payment"
-- EXPENSE (money out): "kharch", "expense", "chai", "petrol", "rent", "salary", "spent", "bought", "paid for", "cost", "bill", "kharcha", "lag gaya", "de diye", "bhada", "pagar", "kiraaya", "gela", "bhade" → type = "cashbook_out"
-- INCOME (money in): "sales", "bikri", "aaj ki", "galla", "income", "revenue", "sold", "profit", "kamai", "aamdani", "becha", "vikri", "utpanna", "dhanda" → type = "cashbook_in"
-
-Today's date is: ${new Date().toISOString().split("T")[0]}
-
-Return ONLY valid JSON — no markdown, no explanation:
-{
-  "customerName": "<proper name string, e.g. 'Ramesh', or null if not found>",
-  "amount": <number in rupees, integer, required>,
-  "type": "<credit | payment | cashbook_out | cashbook_in>",
-  "dueDate": "<YYYY-MM-DD or null>",
-  "note": "<brief English description or null>",
-  "confidence": <0.0 to 1.0>
 }
 
-Transcript: "${text}"
+const buildLlmPrompt = (text) => `
+You are a structured transaction extractor for an Indian kirana merchant digital ledger (Khata).
+Today's IST date is: ${toISTDateKey()}
+Extract JSON ONLY (no markdown):
+{
+  "customerName": "<clean base name without ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
+  "amount": <positive number in rupees or null if not stated>,
+  "type": "<credit | payment | cashbook_in | cashbook_out>",
+  "transactionDate": "<YYYY-MM-DD in IST or null>",
+  "dueDate": "<YYYY-MM-DD in IST or null>",
+  "note": "<brief factual description or null>",
+  "isAdvance": <boolean>,
+  "needsClarification": <boolean>,
+  "confidence": <0.0 to 1.0>
+}
+Rules:
+- Never guess or invent an amount. If missing, return null and needsClarification: true.
+- "X ne Y diya/diye/wapas kiye/jama kiye" -> payment received from X.
+- "Aaj X ko Y diye/udhaar diya" or "X ne Y ka udhaar liya" or "X se Y lene hain" -> credit given to X.
+- "Kal" with past verb (liya/diya/diye/gaye) -> transactionDate = yesterday (${addDaysIST(-1)}).
+- "Kal" with future verb (milenge/dega/dunga/vapas karega) -> dueDate = tomorrow (${addDaysIST(1)}).
+- Shop expenses (chai, doodh cash mein, kiraya, petrol, rent, salary, kharcha) -> cashbook_out.
+- Daily counter sales/income -> cashbook_in.
+- "advance diye" -> payment with isAdvance: true.
+
+Transcript: "${String(text).replace(/"/g, '\\"')}"
 `;
 
-// ─── Gemini Parser ──────────────────────────────────────────────────────────
+const normalizeLlmOutput = (parsed, rawText, source) => {
+  if (!parsed || typeof parsed !== "object") return null;
+  const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
+  const type = validTypes.includes(parsed.type) ? parsed.type : null;
+  let amount = parsed.amount;
+  if (typeof amount === "string") amount = parseFloat(amount.replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) amount = null;
 
-const parseWithGemini = async (text) => {
-  if (!geminiModel) return null;
+  return {
+    customerName: parsed.customerName ? String(parsed.customerName).trim() : null,
+    amount: amount ? Math.round(amount * 100) / 100 : null,
+    type,
+    transactionDate: parsed.transactionDate || toISTDateKey(),
+    dueDate: parsed.dueDate || null,
+    note: parsed.note ? String(parsed.note).trim() : null,
+    isAdvance: Boolean(parsed.isAdvance),
+    needsClarification: Boolean(parsed.needsClarification || amount === null || !type),
+    confidence:
+      typeof parsed.confidence === "number"
+        ? Math.min(1, Math.max(0, parsed.confidence))
+        : amount && type
+        ? 0.82
+        : 0.35,
+    source,
+    raw: rawText,
+  };
+};
 
+const parseWithGroq = async (text) => {
+  if (!groqClient) return null;
   try {
-    const chatCompletion = await geminiModel.chat.completions.create({
-      messages: [{ role: 'system', content: GEMINI_PROMPT(text) }],
-      model: 'llama-3.1-8b-instant',
+    const completion = await groqClient.chat.completions.create({
+      messages: [{ role: "system", content: buildLlmPrompt(text) }],
+      model: appConfig.groqModel,
       temperature: 0,
-      response_format: { type: "json_object" }
+      response_format: { type: "json_object" },
     });
-    
-    const raw = chatCompletion.choices[0].message.content;
-
-    // Strip markdown code fences if Gemini returns them
+    const raw = completion.choices?.[0]?.message?.content || "";
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-
-    const parsed = JSON.parse(json);
-
-    // Validate required fields
-    let amountVal = parsed.amount;
-    if (typeof amountVal === "string") {
-      amountVal = parseFloat(amountVal.replace(/,/g, ""));
-    }
-    if (!amountVal || isNaN(amountVal) || amountVal <= 0) {
-      return null;
-    }
-    if (!["credit", "payment", "cashbook_out", "cashbook_in"].includes(parsed.type)) {
-      return null;
-    }
-
-    return {
-      customerName: parsed.customerName || null,
-      amount:       Math.round(Math.abs(amountVal)),
-      type:         parsed.type,
-      dueDate:      parsed.dueDate || null,
-      note:         parsed.note    || null,
-      confidence:   Math.min(1, Math.max(0, parsed.confidence || 0.85)),
-      source:       "gemini",
-      raw:          text,
-    };
+    return normalizeLlmOutput(JSON.parse(json), text, "groq");
   } catch (err) {
-    console.warn("[VoiceService] Gemini parse error:", err.message);
+    console.warn("[VoiceService] Groq parse failed:", err.message);
     return null;
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// ─── Rule-Based Fallback ─────────────────────────────────────────────────────
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// ─── Number Dictionaries ─────────────────────────────────────────────────────
-
-const HINDI_NUMBERS = {
-  ek: 1, do: 2, teen: 3, char: 4, paanch: 5, chhe: 6, chhah: 6, saat: 7, aath: 8, nau: 9,
-  das: 10, gyarah: 11, barah: 12, terah: 13, chaudah: 14, pandrah: 15, solah: 16,
-  satrah: 17, atharah: 18, unnis: 19, bees: 20, ikkees: 21, baees: 22, tees: 30,
-  chalis: 40, pachaas: 50, saath: 60, sattar: 70, assi: 80, nabbe: 90,
-  sau: 100, hazaar: 1000, hazar: 1000, lakh: 100000, crore: 10000000,
-};
-const HINDI_MULTIPLIERS = { sau: 100, hazaar: 1000, hazar: 1000, lakh: 100000, crore: 10000000 };
-
-const ENGLISH_NUMBERS = {
-  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
-  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40,
-  fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-  hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, crore: 10000000, crores: 10000000,
-};
-const ENGLISH_MULTIPLIERS = { hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, crore: 10000000, crores: 10000000 };
-
-const MARATHI_NUMBERS = {
-  ek: 1, don: 2, teen: 3, char: 4, pach: 5, saha: 6, saat: 7, aath: 8, nau: 9,
-  daha: 10, akra: 11, bara: 12, tera: 13, chaudha: 14, pandhra: 15, sola: 16,
-  satra: 17, athara: 18, ekonis: 19, vis: 20, ekvis: 21, tis: 30,
-  chalis: 40, pannas: 50, saath: 60, sattar: 70, ashi: 80, navvad: 90,
-  shambhar: 100, she: 100, hajar: 1000, lakh: 100000,
-};
-const MARATHI_MULTIPLIERS = { shambhar: 100, she: 100, hajar: 1000, lakh: 100000 };
-
-const DEVNAGARI_NUMBERS = {
-  "एक": 1, "दोन": 2, "दो": 2, "तीन": 3, "चार": 4,
-  "पाच": 5, "पांच": 5, "सहा": 6, "छह": 6, "सात": 7, "आठ": 8, "नऊ": 9, "नौ": 9,
-  "दहा": 10, "दस": 10, "अकरा": 11, "ग्यारह": 11, "बारा": 12, "बारह": 12,
-  "तेरा": 13, "तेरह": 13, "चौदा": 14, "चौदह": 14, "पंधरा": 15, "पंद्रह": 15,
-  "सोळा": 16, "सोलह": 16, "सतरा": 17, "सत्रह": 17, "अठरा": 18, "अट्ठारह": 18,
-  "एकोणीस": 19, "उन्नीस": 19, "वीस": 20, "बीस": 20,
-  "तीस": 30, "चाळीस": 40, "चालीस": 40, "पन्नास": 50, "पचास": 50,
-  "साठ": 60, "सत्तर": 70, "ऐंशी": 80, "अस्सी": 80, "नव्वद": 90, "नब्बे": 90,
-  "शंभर": 100, "सौ": 100, "हजार": 1000, "लाख": 100000,
-};
-const DEVNAGARI_MULTIPLIERS = { "शंभर": 100, "सौ": 100, "हजार": 1000, "लाख": 100000 };
-
-// Compound number words that appear as one joined word
-const COMPOUND_NUMBER_MAP = {
-  // Marathi "she" (hundred) compounds
-  "pachshe": 500, "panchshe": 500, "donshe": 200, "donashe": 200,
-  "teenshe": 300, "charshe": 400, "sahasha": 600, "saatsha": 700,
-  "aathshe": 800, "naushe": 900,
-  // Devnagari compounds
-  "पाचशे": 500, "दोनशे": 200, "तीनशे": 300, "चारशे": 400,
-  "सहाशे": 600, "सातशे": 700, "आठशे": 800, "नऊशे": 900,
-  "पाचहजार": 5000, "दहाहजार": 10000,
-};
-
-// ─── Transaction Type Keywords ────────────────────────────────────────────────
-
-const CASHBOOK_OUT_WORDS = [
-  "expense", "spent", "bought", "paid for", "cost", "bill",
-  "kharch", "kharch kiya", "kharcha", "lag gaya", "kharchale",
-  "chai", "tea", "petrol", "fuel", "diesel", "rent", "bhada", "kiraaya", "bhade",
-  "salary", "pagar", "wages", "electricity", "light bill",
-  "samosa", "snack", "food", "transport", "maintenance",
-  "kharcha zala", "gela",
-];
-
-const CASHBOOK_IN_WORDS = [
-  "sales", "income", "revenue", "sold", "profit",
-  "bikri", "galla", "aaj ki kamai", "kamai", "aamdani", "becha",
-  "vikri", "utpanna", "dhanda", "milale",
-  "settlement", "daily sales", "collection",
-];
-
-// Future-return phrases → ALWAYS credit (highest priority check)
-const FUTURE_RETURN_PHRASES = [
-  "will give me back", "will give back", "will return", "give me back",
-  "will pay back", "pay me back", "pay back",
-  "vapas karega", "wapas karega", "lautaega", "lautayega", "lotaega",
-  "vapas dega", "wapas dega", "phir dega",
-  "parat karel", "deil", "parat deil", "nantar deil",
-  "वापस करेगा", "लौटाएगा", "देगा", "वापस देगा",
-  "परत करेल", "देईल", "परत देईल",
-];
-
-const CREDIT_PHRASES = [
-  "udhaar", "udhar", "credit", "baki", "baaki",
-  "ka udhaar", "ko udhaar", "liya", "le gaya", "le liya",
-  "ghetle", "gheto", "diya", "diye", "de diya", "dile",
-  "borrow", "lent", "gave", "give", "owes", "unpaid", "due",
-  "karja", "thakbaki", "dena baki", "khatyame",
-  "took credit", "took loan",
-  "aadhar gheta", "adhaar gheta",
-  "उधार", "उधार दिया", "उधार लिया", "उधार दिए", "बाकी", "लिया", "दिए", "दिया", "दिले", "घेतले",
-];
-
-// Completed-payment phrases (past tense; must NOT include future-return words)
-const PAYMENT_PATTERNS = [
-  /\b(?:mila|aaya|vasuli|vasul|mile|bharpai)\b/,
-  /\b(?:ne\s+diya|ne\s+diye|ne\s+bheja)\b/,
-  /\b(?:jama\s+kiya|jama\s+hua|chuka\s+diya|chukta\s+kiya|pay\s+kiya)\b/,
-  /\b(?:settled|received|cleared|collected|recovered|refunded)\b/,
-  /\b(?:paid\s+me|paid\s+back|paid\s+us)\b/,
-  /मिला|आया|वसूली|आले|कडून|परत\s+दिले|परत\s+आले|भुगतान/,
-  /\b(?:parat\s+dile|parat\s+aale|fitale|chukte\s+kele|phitle)\b/,
-  /\b(?:jama\s+zale|kadun\s+aale)\b/,
-];
-
-// ─── Preprocessing ───────────────────────────────────────────────────────────
-
-const preProcessText = (text) => {
-  let out = text;
-
-  // 1. Replace compound Devnagari/Marathi number words (e.g. "पाचशे" → "500")
-  for (const [word, val] of Object.entries(COMPOUND_NUMBER_MAP)) {
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp(`(?:^|\\s)${escaped}(?=\\s|$)`, "gi"), ` ${val} `);
+const parseWithGemini = async (text) => {
+  if (!geminiClient) return null;
+  try {
+    const model = geminiClient.getGenerativeModel({ model: appConfig.geminiModel });
+    const result = await model.generateContent(buildLlmPrompt(text));
+    const raw = result.response.text() || "";
+    const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    return normalizeLlmOutput(JSON.parse(json), text, "gemini");
+  } catch (err) {
+    console.warn("[VoiceService] Gemini parse failed:", err.message);
+    return null;
   }
-
-  // 2. "N hazaar/lakh/thousand" → numeric (e.g. "2 hazaar" → "2000")
-  const scaleMap = {
-    hazaar: 1000, hazar: 1000, thousand: 1000, thousands: 1000,
-    lakh: 100000, lakhs: 100000, crore: 10000000, crores: 10000000,
-    sau: 100, hundred: 100, hundreds: 100,
-  };
-  const scaleRegex = /(\d+(?:\.\d+)?)\s*(hazaar|hazar|thousand|thousands|lakh|lakhs|crore|crores|sau|hundred|hundreds)\b/gi;
-  out = out.replace(scaleRegex, (_, numStr, scaleWord) => {
-    return (parseFloat(numStr) * scaleMap[scaleWord.toLowerCase()]).toString();
-  });
-
-  return out;
 };
 
-// ─── Amount Extraction ───────────────────────────────────────────────────────
+// ─── Rule-Based Parser ───────────────────────────────────────────────────────
 
-const extractAmount = (text) => {
-  // 1. Numeric match: ₹2000, Rs 500, "2000 rupees", plain "3000"
-  const numMatch =
-    text.match(/(?:₹|rs\.?\s*|inr\s*)(\d[\d,]*(?:\.\d+)?)/i) ||
-    text.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:₹|rs\.?|inr|rupees?|rupe|रुपए|रुपये|रुपया|रु\.?)/i) ||
-    text.match(/(\d[\d,]*(?:\.\d+)?)/);
-
-  if (numMatch) {
-    const val = parseFloat(numMatch[1].replace(/,/g, ""));
-    if (val > 0) return Math.round(val);
-  }
-
-  // 2. Word numbers — try each language, stop accumulation at first non-number word
-  const cleanText = text.toLowerCase().replace(/[^\u0900-\u097Fa-z\s]/g, "");
-  const words = cleanText.split(/\s+/);
-
-  const tryWordNumbers = (dict, multipliers) => {
-    let total = 0, current = 0, found = false;
-    for (const word of words) {
-      if (dict[word] !== undefined) {
-        found = true;
-        const val = dict[word];
-        if (multipliers[word]) {
-          current = current === 0 ? val : current * val;
-          total += current;
-          current = 0;
-        } else {
-          current += val;
-        }
-      } else if (found) {
-        break; // CRITICAL: stop at first non-number word (prevents dates polluting amount)
-      }
-    }
-    return found ? total + current : 0;
-  };
-
-  const engVal = tryWordNumbers(ENGLISH_NUMBERS, ENGLISH_MULTIPLIERS);
-  if (engVal > 0) return engVal;
-
-  const hindiVal = tryWordNumbers(HINDI_NUMBERS, HINDI_MULTIPLIERS);
-  if (hindiVal > 0) return hindiVal;
-
-  const marathiVal = tryWordNumbers(MARATHI_NUMBERS, MARATHI_MULTIPLIERS);
-  if (marathiVal > 0) return marathiVal;
-
-  const devVal = tryWordNumbers(DEVNAGARI_NUMBERS, DEVNAGARI_MULTIPLIERS);
-  if (devVal > 0) return devVal;
-
-  return null;
-};
-
-// ─── Customer Name Extraction ────────────────────────────────────────────────
-
-// Words that should NEVER be returned as a customer name
-const NAME_STOPWORDS = new Set([
+const NUMBER_WORDS = {
   // English
-  "i", "me", "my", "he", "she", "we", "they", "you", "him", "her", "us",
-  "back", "rupees", "rupee", "rs", "inr", "bucks", "money", "cash",
-  "credit", "payment", "udhar", "udhaar", "aadhar", "loan",
-  "din", "days", "day", "week", "month", "ago", "later", "after",
-  "of", "on", "at", "in", "to", "for", "from", "by", "and", "the", "a",
-  "took", "takes", "take", "give", "gave", "paid", "got", "will", "has",
-  "have", "is", "are", "was", "were",
-  "expense", "income", "sales", "return",
-  // Hindi/Marathi pronouns
-  "main", "maine", "mene", "mujhe", "mujhse", "mera", "meri",
-  "vah", "vo", "wo", "usne", "uska", "unka", "unhe",
-  "mi", "tumi", "tyane", "tila", "aami", "amhi", "aaple",
-  "yah", "ye",
-  // Common verbs at sentence start
-  "aaya", "aale", "diya", "diye", "mila",
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  hundred: 100, thousand: 1000, lakh: 100000,
+  // Hindi / Marathi (Romanized)
+  ek: 1, do: 2, don: 2, teen: 3, char: 4, paanch: 5, pach: 5, chhe: 6, saha: 6, saat: 7, aath: 8, nau: 9,
+  das: 10, daha: 10, pandrah: 15, bees: 20, vis: 20, tees: 30, tis: 30, chalis: 40, pachaas: 50, pannas: 50,
+  sau: 100, shambhar: 100, hazaar: 1000, hazar: 1000,
+  pachshe: 500, panchshe: 500, donshe: 200, teenshe: 300, charshe: 400,
+  // Devanagari
+  "एक": 1, "दो": 2, "दोन": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाच": 5, "छह": 6, "सहा": 6,
+  "सात": 7, "आठ": 8, "नौ": 9, "नऊ": 9, "दस": 10, "दहा": 10,
+  "पचास": 50, "पन्नास": 50, "सौ": 100, "शंभर": 100, "हजार": 1000, "लाख": 100000,
+  "पाचशे": 500, "दोनशे": 200, "तीनशे": 300, "चारशे": 400,
+};
+
+const MULTIPLIERS = new Set(["sau", "hundred", "shambhar", "hazaar", "hazar", "thousand", "lakh", "सौ", "शंभर", "हजार", "लाख"]);
+
+const NAME_STOPWORDS = new Set([
+  "aaj", "today", "kal", "tomorrow", "yesterday", "parso", "pichle", "agle",
+  "maine", "mene", "main", "mi", "tyane", "usne", "wo", "vo", "vah", "i", "me", "my", "he", "she", "we", "you",
+  "rupaye", "rupees", "rupee", "rs", "inr", "cash", "credit", "payment", "udhaar", "udhar", "advance",
+  "doodh", "milk", "chai", "tea", "nashta", "chawal", "rice", "kiraya", "rent", "petrol", "kharcha", "expense",
+  "hafta", "hafte", "hisaab", "hisab", "tarikh", "tareekh", "purana", "kilo", "kg", "g", "ltr", "liter", "bill",
+  "bikri", "sales", "galla", "income", "kamai", "aaj", "din", "days", "day", "week", "month", "ji", "bhai",
+  "आज", "कल", "परसों", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
 ]);
 
-const stripDevnagariSuffixes = (name) => {
-  const suffixes = ["ने", "ला", "कडून", "को", "का", "के", "की", "से", "में"];
-  for (const suf of suffixes) {
-    if (name.endsWith(suf) && name.length > suf.length + 1) {
-      return name.slice(0, name.length - suf.length);
+function stripHonorificsAndSuffixes(raw) {
+  let name = String(raw || "").trim();
+  name = name.replace(/\s+(?:ji|bhai|saheb|sir)$/i, "");
+  name = name.replace(/(?:ने|ला|कडून|को|का|के|की|से|में)$/u, "");
+  name = name.replace(/(?:ne|ko|ka|ke|ki|la|kadun)$/i, "");
+  return name.trim();
+}
+
+function preProcessText(text) {
+  let out = String(text || "").trim();
+  // Replace "2 hazaar" -> "2000", "5 sau" -> "500"
+  out = out.replace(
+    /(\d+(?:\.\d+)?)\s*(hazaar|hazar|thousand|lakh|sau|hundred|हजार|सौ|लाख)\b/gi,
+    (_, num, unit) => {
+      const m = { hazaar: 1000, hazar: 1000, thousand: 1000, lakh: 100000, sau: 100, hundred: 100, "हजार": 1000, "सौ": 100, "लाख": 100000 };
+      return String(Math.round(parseFloat(num) * (m[unit.toLowerCase()] || m[unit] || 1)));
+    }
+  );
+  // Replace standalone Devanagari compounds
+  out = out.replace(/(?:^|\s)(पाचशे|दोनशे|तीनशे|चारशे)(?=\s|$)/g, (m, w) => ` ${NUMBER_WORDS[w]} `);
+  return out;
+}
+
+function extractAmount(text) {
+  const s = String(text || "");
+  // Priority 1: explicit currency marker (₹500, Rs 500, 500 rupaye, 500 ka)
+  const currencyMatch =
+    s.match(/(?:₹|rs\.?\s*|inr\s*)(\d[\d,]*(?:\.\d{1,2})?)/i) ||
+    s.match(/(\d[\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?|rupaye|rupe|रुपए|रुपये|रुपया|रु\.?)/i);
+  if (currencyMatch) {
+    const val = parseFloat(currencyMatch[1].replace(/,/g, ""));
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
+  }
+
+  // Priority 2: strip known non-amount numbers (dates like "5 tarikh", quantities like "5 kilo chawal")
+  const stripped = s
+    .replace(/\b\d{1,2}\s*(?:tarikh|tareekh|tariq|तारीख|tarke|tarakhela)\b/gi, " ")
+    .replace(/\b\d+(?:\.\d+)?\s*(?:kilo|kg|gm|gram|g|ltr|liter|litre|pkt|packet|box|pcs|din|days?|divas|hafte|weeks?)\b/gi, " ")
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
+
+  const numeric = stripped.match(/(\d[\d,]*(?:\.\d{1,2})?)/);
+  if (numeric) {
+    const val = parseFloat(numeric[1].replace(/,/g, ""));
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
+  }
+
+  // Priority 3: word numbers
+  const words = stripped.toLowerCase().replace(/[^\u0900-\u097Fa-z\s]/g, " ").split(/\s+/).filter(Boolean);
+  let total = 0;
+  let current = 0;
+  let found = false;
+  for (const w of words) {
+    const val = NUMBER_WORDS[w];
+    if (val !== undefined) {
+      found = true;
+      if (MULTIPLIERS.has(w)) {
+        current = current === 0 ? val : current * val;
+        total += current;
+        current = 0;
+      } else {
+        current += val;
+      }
+    } else if (found) {
+      break;
     }
   }
-  return name;
-};
+  const wordVal = total + current;
+  return found && wordVal > 0 ? wordVal : null;
+}
 
-const stripLatinSuffixes = (name) => {
-  return name.replace(/(?:ne|la|ko|ke|ka|ki|kadun)$/i, "");
-};
+function extractCustomerName(text) {
+  const t = String(text || "").trim();
 
-const extractCustomerName = (text) => {
-  const t = text.trim();
+  // Pattern 1: "[Name] (ji) ne/ko/ka/se/la/kadun" anywhere (handles "Aaj Ramesh ko 500 diye" & "Sharma ji ne 2000 diye")
+  const latinMarker = t.match(/\b([A-Za-z][a-zA-Z]{2,})(?:\s+(?:ji|bhai|saheb))?\s+(?:ne|ko|ka|ke|ki|se|la|kadun)\b/i);
+  if (latinMarker) {
+    const candidate = stripHonorificsAndSuffixes(latinMarker[1]);
+    if (candidate.length >= 2 && !NAME_STOPWORDS.has(candidate.toLowerCase())) {
+      return candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
+    }
+  }
 
-  // Pattern 1: Devnagari — suffix attached "रमेशने" or "रमेश ने"
-  const devAttached = t.match(/^([\u0900-\u097F]+?)(?:ने|ला|कडून|को|का|के)(?:\s|$)/);
+  // Pattern 2: Devanagari "[Name] (जी) ने/को/का/से/ला/कडून"
+  const devMarker = t.match(/([\u0900-\u097F]{2,})(?:\s+जी)?\s+(?:ने|को|का|के|की|से|ला|कडून)/u);
+  if (devMarker) {
+    const candidate = stripHonorificsAndSuffixes(devMarker[1]);
+    if (candidate.length >= 2 && !NAME_STOPWORDS.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  // Pattern 3: Devanagari attached suffix "रमेशने"
+  const devAttached = t.match(/^([\u0900-\u097F]{2,}?)(?:ने|ला|कडून|को)(?:\s|$)/u);
   if (devAttached) {
-    const name = stripDevnagariSuffixes(devAttached[1]);
-    if (name.length > 1 && !NAME_STOPWORDS.has(name)) return name;
-  }
-
-  const devSep = t.match(/^([\u0900-\u097F]+)\s+(?:ने|को|का|के|की|ला|कडून)\b/);
-  if (devSep) {
-    const name = devSep[1];
-    if (!NAME_STOPWORDS.has(name)) return name;
-  }
-
-  // Pattern 2: Devnagari name after "को/से/कडून"
-  const devAfter = t.match(/\b(?:को|से|के|कडून)\s+([\u0900-\u097F]+)\b/);
-  if (devAfter) {
-    const name = devAfter[1];
-    if (!NAME_STOPWORDS.has(name)) return name;
-  }
-
-  // Pattern 3: English/Hinglish — "[Name] ne/ko/la/kadun"
-  const latinBefore = t.match(/^([A-Za-z][a-zA-Z]*)(?:\s+|\b)(?:ne|ko|ka|ke|la|kadun)\b/i);
-  if (latinBefore) {
-    const name = stripLatinSuffixes(latinBefore[1].trim());
-    if (name.length > 2 && !NAME_STOPWORDS.has(name.toLowerCase())) {
-      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    const candidate = stripHonorificsAndSuffixes(devAttached[1]);
+    if (candidate.length >= 2 && !NAME_STOPWORDS.has(candidate)) {
+      return candidate;
     }
   }
 
-  // Pattern 4: English — "[Name] took/paid/gave/owes..." (name is subject)
-  const nameSubject = t.match(/^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:took|paid|gave|owes|borrowed|returned|has)\b/);
-  if (nameSubject) {
-    const name = nameSubject[1];
-    if (!NAME_STOPWORDS.has(name.toLowerCase())) return name;
-  }
-
-  // Pattern 5: English — "give/gave/paid/lent [Name]"
-  const afterVerb = t.match(/\b(?:give|gave|paid|given|lent|credited)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
-  if (afterVerb) {
-    const name = afterVerb[1];
-    if (!NAME_STOPWORDS.has(name.toLowerCase())) return name;
-  }
-
-  // Pattern 6: Hinglish suffix attached "Rameshne" → "Ramesh"
-  const latinSuffix = t.match(/^([A-Za-z]{3,}?)(?:ne|la|ko)(?:\s|$)/i);
-  if (latinSuffix) {
-    const name = latinSuffix[1];
-    if (name.length > 2 && !NAME_STOPWORDS.has(name.toLowerCase())) {
-      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-    }
-  }
-
-  // Pattern 7: Devnagari first word fallback
-  const firstDev = t.match(/^([\u0900-\u097F]+)/);
-  if (firstDev) {
-    const name = stripDevnagariSuffixes(firstDev[1]);
-    if (name.length > 1 && !NAME_STOPWORDS.has(name)) return name;
-  }
-
-  // Pattern 8: First capitalized English word (last resort)
-  const firstCap = t.match(/\b([A-Z][a-z]{2,})\b/);
-  if (firstCap) {
-    const name = firstCap[1];
-    if (!NAME_STOPWORDS.has(name.toLowerCase())) return name;
+  // Pattern 4: English subject/object ("Ramesh took credit", "give Ramesh 500", "Ramesh paid me 500")
+  const engVerb =
+    t.match(/\b([A-Z][a-z]{2,})\s+(?:took|paid|gave|owes|borrowed|returned)\b/) ||
+    t.match(/\b(?:give|gave|paid|lent|from|to)\s+([A-Z][a-z]{2,})\b/);
+  if (engVerb) {
+    const candidate = engVerb[1].trim();
+    if (!NAME_STOPWORDS.has(candidate.toLowerCase())) return candidate;
   }
 
   return null;
-};
+}
 
-// ─── Due Date Extraction ─────────────────────────────────────────────────────
+function extractDatesIST(text, baseDate = new Date()) {
+  const lower = String(text || "").toLowerCase();
+  const todayKey = toISTDateKey(baseDate);
+  let transactionDate = todayKey;
+  let dueDate = null;
 
-const extractDueDate = (text) => {
-  const today = new Date();
-  const todayISO = today.toISOString().split("T")[0];
-  const addDays = (d) => {
-    const dt = new Date(today);
-    dt.setDate(dt.getDate() + d);
-    return dt.toISOString().split("T")[0];
-  };
-
-  let t = text.toLowerCase();
-
-  // Step 1: Replace word-numbers with digits (for date context only)
-  const numWords = {
-    // English
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-    "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
-    // Hindi/Hinglish
-    "ek": 1, "do": 2, "teen": 3, "char": 4, "paanch": 5,
-    "chhe": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
-    "gyarah": 11, "barah": 12, "pandrah": 15, "bees": 20, "tees": 30,
-    // Marathi romanised
-    "don": 2, "pach": 5, "saha": 6, "daha": 10, "vis": 20, "tis": 30,
-    "bara": 12, "pandhra": 15,
-    // Hindi Devnagari
-    "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5,
-    "छह": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10,
-    "पंद्रह": 15, "बीस": 20, "तीस": 30,
-    // Marathi Devnagari
-    "दोन": 2, "पाच": 5, "सहा": 6, "दहा": 10, "वीस": 20,
-    "नऊ": 9, "अकरा": 11, "बारा": 12, "पंधरा": 15,
-  };
-  for (const [word, digit] of Object.entries(numWords)) {
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t.replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"), `$1${digit}`);
+  // Explicit ISO date
+  const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (iso) {
+    return { transactionDate: iso[1], dueDate: iso[1] };
   }
 
-  // Step 2: Absolute relative keywords
-  if (/\b(?:aaj|today|aaja|aaje)\b|आज/.test(t)) return todayISO;
-  if (/\b(?:kal|tomorrow|udya|kale|bihaan)\b|कल|उद्या|बिहान/.test(t)) return addDays(1);
-  if (/\b(?:parso|parson|parsoo|day\s*after|terwa|parva)\b|परसों|परसो|परवा/.test(t)) return addDays(2);
-  if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|हफ्ते|सप्ताह|आठवड/.test(t)) return addDays(7);
-  if (/\b(?:next\s*month|agle\s*mahine|mahine\s*mein|pudhchya\s*mahinyat)\b|महीने|महीना|महिन्यात/.test(t)) return addDays(30);
-
-  // Step 3: "X din/days baad/mein/later/nantar"
-  const daysAfter = t.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|sat|बाद|में|नंतर)/);
-  if (daysAfter) return addDays(parseInt(daysAfter[1]));
-
-  // Step 4: "after X days" / "in X days"
-  const daysPrefix = t.match(/(?:after|in)\s+(\d+)\s+(?:days?|din|divas)/);
-  if (daysPrefix) return addDays(parseInt(daysPrefix[1]));
-
-  // Step 5: Marathi compound "3 divsanantr" / "3 divsat parat"
-  const marathiSuffix = t.match(/(\d+)\s*(?:divsanantr|divsat\s*parat)/);
-  if (marathiSuffix) return addDays(parseInt(marathiSuffix[1]));
-
-  // Step 6: Generic fallback "X days"
-  const daysFallback = t.match(/(\d+)\s+days?/);
-  if (daysFallback) return addDays(parseInt(daysFallback[1]));
-
-  // Step 6.5: "X tarikh" or "date X" or "X tarke la"
-  const tarikhMatch = t.match(/(?:on the\s+|date\s+)(\d+)\b|(\d+)\s+(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)/);
-  if (tarikhMatch) {
-    const day = parseInt(tarikhMatch[1] || tarikhMatch[2]);
-    const today = new Date();
-    let m = today.getMonth();
-    let y = today.getFullYear();
-    if (day < today.getDate()) {
-      m++;
-      if (m > 11) { m = 0; y++; }
+  // "5 tarikh ko" -> day of current month (or previous month if in past payment context, next month if future)
+  const tarikh = lower.match(/\b(\d{1,2})\s*(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)\b/);
+  if (tarikh) {
+    const day = parseInt(tarikh[1], 10);
+    if (day >= 1 && day <= 31) {
+      const [y, m, d] = todayKey.split("-").map(Number);
+      const isFuture = /\b(dega|dunga|milenge|milega|vapas\s*karega|wapas\s*karega|will\s+pay|will\s+return|dena\s*hai)\b/.test(lower);
+      let year = y;
+      let month = m;
+      if (isFuture && day < d) {
+        month += 1;
+        if (month > 12) { month = 1; year += 1; }
+      }
+      const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      if (isFuture) dueDate = dateStr;
+      else transactionDate = dateStr;
     }
-    const d = new Date(y, m, day);
-    // ensure local time formatting doesn't shift the day
-    return `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
 
-  // Step 7: ISO date in text
-  const iso = text.match(/(\d{4}-\d{2}-\d{2})/);
-  if (iso) return iso[1];
+  // Contextual "kal" disambiguation (past vs future!)
+  const hasKal = /\b(?:kal|कल)\b/u.test(lower);
+  if (hasKal) {
+    const isFutureKal = /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return)\b|मिलेगा|मिलेंगे|देगा|दूँगा|वापस\s*करेगा|लौटाएगा/u.test(lower);
+    const isPastKal = /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile)\b|लिया|दिया|दिए|आया|मिला|जमा|खर्च|हुआ/u.test(lower);
 
-  return null;
-};
-
-// ─── Transaction Type Detection ──────────────────────────────────────────────
-
-const detectType = (text) => {
-  const t = text.toLowerCase();
-
-  // Priority 1: Expense
-  if (CASHBOOK_OUT_WORDS.some((w) => t.includes(w))
-    || /खर्च|सैलरी|किराया|पेट्रोल|भाडे/.test(t)) {
-    return "cashbook_out";
+    if (isFutureKal && !isPastKal) {
+      dueDate = addDaysIST(1, baseDate);
+    } else if (isPastKal && !isFutureKal) {
+      transactionDate = addDaysIST(-1, baseDate);
+    } else if (isFutureKal && isPastKal) {
+      // e.g. "Aaj Ramesh ko 500 udhaar diya, kal vapas karega" -> due tomorrow
+      dueDate = addDaysIST(1, baseDate);
+    } else {
+      dueDate = addDaysIST(1, baseDate);
+    }
+  } else if (/\b(?:tomorrow|udya|kale|bihaan)\b|उद्या/u.test(lower)) {
+    dueDate = addDaysIST(1, baseDate);
+  } else if (/\b(?:yesterday|kaal)\b/u.test(lower)) {
+    transactionDate = addDaysIST(-1, baseDate);
   }
 
-  // Priority 2: Income
-  if (CASHBOOK_IN_WORDS.some((w) => t.includes(w))
-    || /बिक्री|कमाई|गल्ला|उत्पन्न/.test(t)) {
-    return "cashbook_in";
+  // "parso"
+  if (/\b(?:parso|parson|parva|day\s*after\s*tomorrow)\b|परसों|परवा/u.test(lower)) {
+    dueDate = addDaysIST(2, baseDate);
   }
 
-  // Priority 3: Future-return = CREDIT (must check BEFORE payment words)
-  //   "vapas karega", "will give back", "parat karel" etc.
-  if (FUTURE_RETURN_PHRASES.some((p) => t.includes(p))) {
-    return "credit";
+  // "X din baad / after X days / in X days"
+  const daysMatch = lower.match(/\b(\d+)\s*(?:din|days?|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|बाद|में|नंतर)\b/) ||
+    lower.match(/\b(?:after|in)\s+(\d+)\s*(?:days?|din|divas)\b/);
+  if (daysMatch) {
+    dueDate = addDaysIST(parseInt(daysMatch[1], 10), baseDate);
   }
 
-  // Priority 4: Explicit credit keywords (udhaar, liya, give, borrow)
-  if (CREDIT_PHRASES.some((p) => t.includes(p))
-    || /उधार|लिया|बाकी|दिले|घेतले|आधार घेतला/.test(t)) {
-    return "credit";
+  // "agle hafte / next week"
+  if (/\b(?:next\s*week|agle\s*hafte|pudhchya\s*aathavdyat)\b/u.test(lower)) {
+    dueDate = addDaysIST(7, baseDate);
+  }
+  // "pichle hafte"
+  if (/\b(?:pichle\s*hafte|last\s*week)\b/u.test(lower)) {
+    transactionDate = addDaysIST(-7, baseDate);
   }
 
-  // Priority 5: Completed payment (past tense)
-  if (PAYMENT_PATTERNS.some((re) => re.test(t))) {
-    return "payment";
+  return { transactionDate, dueDate };
+}
+
+function classifyType(text, customerName) {
+  const lower = String(text || "").toLowerCase();
+
+  const isAdvance = /\b(?:advance|अग्रिम|एडवांस)\b/u.test(lower);
+  const isCashbookOut =
+    /\b(?:kharcha|kharch|expense|spent|bought|petrol|diesel|fuel|rent|kiraya|kiraaya|salary|pagar|wages|electricity|chai|tea|nashta|samosa|snack|transport|maintenance|bhada|bhade|doodh\s+ke.*cash|cash\s+mein\s+diye)\b/u.test(lower) ||
+    /खर्च|खर्चा|किराया|पेट्रोल|सैलरी|भाडे|चाय|नाश्ता/u.test(lower);
+  const isCashbookIn =
+    /\b(?:sales|bikri|income|revenue|kamai|aamdani|galla|vikri|utpanna|profit|dhanda)\b/u.test(lower) ||
+    /बिक्री|कमाई|गल्ला|उत्पन्न/u.test(lower);
+
+  // Explicit shop cash expenses (no customer udhaar intent)
+  const hasExplicitUdhaar = /\b(?:udhaar|udhar|credit|baaki|baki|lene\s+hain|lena\s+hai|owes|borrow|lent|took\s+credit|udhaar\s+likho)\b|उधार|बाकी/u.test(lower);
+  if (isCashbookOut && !hasExplicitUdhaar) {
+    return { type: "cashbook_out", isAdvance: false, isCashbook: true, ambiguous: false };
+  }
+  if (isCashbookIn && !hasExplicitUdhaar) {
+    return { type: "cashbook_in", isAdvance: false, isCashbook: true, ambiguous: false };
   }
 
-  // Priority 6: Default = credit
-  return "credit";
-};
-
-// ─── Main Rule-Based Parser ──────────────────────────────────────────────────
-
-const ruleBasedParse = (text) => {
-  const processedText = preProcessText(text);
-
-  const amount       = extractAmount(processedText);
-  const customerName = extractCustomerName(processedText);
-  const type         = detectType(processedText);
-  let   dueDate      = extractDueDate(processedText);
-
-  // Payment with no date → default to today
-  if (type === "payment" && !dueDate) {
-    dueDate = new Date().toISOString().split("T")[0];
+  // Advance payment from customer
+  if (isAdvance && /\b(?:diya|diye|mila|aaya|paid|jama|received)\b/u.test(lower)) {
+    return { type: "payment", isAdvance: true, isCashbook: false, ambiguous: false };
   }
 
-  let confidence = 0.60;
-  if (amount)       confidence += 0.15;
-  if (customerName) confidence += 0.10;
-  if (dueDate)      confidence += 0.05;
+  // Future promise / receivable ("Kal 500 milenge", "vapas karega", "will pay back")
+  const hasFuturePromise = /\b(?:milenge|milega|vapas\s*karega|wapas\s*karega|lautaega|lautayega|will\s+give\s+(?:me\s+)?back|will\s+return|will\s+pay\s+back|parat\s*karel|deil)\b|मिलेंगे|मिलेगा|वापस\s*करेगा|लौटाएगा/u.test(lower);
+  if (hasFuturePromise && !/\b(?:ne\s+diya|ne\s+diye|jama\s+kiye?|wapas\s+kiye?)\b/.test(lower)) {
+    return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
+  }
+
+  // Explicit payment RECEIVED from customer ("Suresh ne 1000 diya", "Ramesh ne 500 wapas kiye", "500 jama kiye", "adjust kar do", "settle kar do")
+  const hasPaymentReceived =
+    /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
+    /जमा|वापस\s*कि|वसूली|मिला|आया|चुका\s*दिया|आले/u.test(lower) ||
+    /\b(?:ne|जी\s+ने|ने)\s+(?:[\d₹rs.,\s]+\s+)?(?:diya|diye|bheja|दिया|दिए)\b/u.test(lower);
+
+  // Explicit credit GIVEN to customer ("Ramesh ko 500 diye", "Ramesh ne udhaar liya", "Ramesh se 1000 lene hain", "chawal 300 ka diya")
+  const hasCreditGiven =
+    hasExplicitUdhaar ||
+    /\b(?:ko\s+(?:[\d₹rs.,\s\w]+\s+)?(?:diya|diye|de\s+diya)|diya|dile|ghetle|liya|le\s+gaya|le\s+liya|lene\s+hain|lena\s+hai|owes|gave|give|borrowed|lent)\b/u.test(lower) ||
+    /उधार|लिया|दे\s+दिया|लेने\s+हैं/u.test(lower);
+
+  // Priority: "X ne ... diya/diye/wapas kiye/adjust" -> payment
+  if (hasPaymentReceived && !/\b(?:udhaar\s+(?:liya|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/i.test(lower)) {
+    return { type: "payment", isAdvance, isCashbook: false, ambiguous: false };
+  }
+
+  // If "Suresh ko 200 aur udhaar diya" or "Ramesh ne kal 500 ka udhaar liya" -> credit
+  if (hasCreditGiven) {
+    return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
+  }
+
+  // Settle/adjust without amount or clear customer -> ambiguous confirmation
+  return {
+    type: customerName ? "credit" : null,
+    isAdvance: false,
+    isCashbook: false,
+    ambiguous: true,
+  };
+}
+
+function ruleBasedParse(text, baseDate = new Date()) {
+  const raw = String(text || "").trim();
+  const processed = preProcessText(raw);
+
+  const amount = extractAmount(processed);
+  const customerName = extractCustomerName(processed);
+  const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
+  const cls = classifyType(processed, customerName);
+
+  const resolvedType = cls.type;
+  const needsClarification =
+    amount === null ||
+    !resolvedType ||
+    cls.ambiguous ||
+    (!cls.isCashbook && !customerName);
+
+  let confidence = 0.25;
+  if (amount !== null) confidence += 0.30;
+  if (resolvedType && !cls.ambiguous) confidence += 0.25;
+  if (cls.isCashbook || customerName) confidence += 0.15;
+  if (dueDate) confidence += 0.05;
+  confidence = Math.min(0.95, parseFloat(confidence.toFixed(2)));
+
+  let note = raw;
+  if (cls.isAdvance) {
+    note = `Advance payment: ${raw}`;
+  } else if (/\badjust\b/i.test(raw)) {
+    note = `Adjustment against old udhaar: ${raw}`;
+  }
 
   return {
-    customerName: customerName || null,
-    amount:       amount       || 0,
-    type,
-    dueDate:      dueDate      || null,
-    note:         null,
-    confidence:   Math.min(0.90, confidence),
-    source:       "rule-based",
-    raw:          text,
+    customerName: cls.isCashbook ? null : customerName,
+    amount,
+    type: resolvedType,
+    isCashbook: cls.isCashbook,
+    isAdvance: cls.isAdvance,
+    transactionDate,
+    dueDate: resolvedType === "payment" ? null : dueDate,
+    note: note.slice(0, 500),
+    needsClarification,
+    confidence,
+    source: "rule-based",
+    raw,
   };
-};
-
-// ─── Public API ──────────────────────────────────────────────────────────────
+}
 
 /**
  * processVoiceInput(text)
- *
- * Tries Gemini first; falls back to rule-based parser.
- * Always returns a valid result object.
+ * Tries configured LLM providers truthfully (Groq -> Gemini), falling back to rule-based parser.
  */
 const processVoiceInput = async (text) => {
-  // Tier 1: Gemini
+  const groqResult = await parseWithGroq(text);
+  if (groqResult) return groqResult;
+
   const geminiResult = await parseWithGemini(text);
   if (geminiResult) return geminiResult;
 
-  // Tier 2: Rule-based
   return ruleBasedParse(text);
 };
 
-module.exports = { processVoiceInput, ruleBasedParse };
+module.exports = {
+  processVoiceInput,
+  ruleBasedParse,
+  extractAmount,
+  extractCustomerName,
+  extractDatesIST,
+  classifyType,
+};

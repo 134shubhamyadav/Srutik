@@ -6,7 +6,7 @@ const Customer = require('./models/Customer');
 const { selfHealCustomerBalances } = require('./controllers/entryController');
 
 async function testScenario() {
-  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/voicekhata");
+  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/srutik");
   const userId = new mongoose.Types.ObjectId();
 
   // Create Person 1

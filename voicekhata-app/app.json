@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "VoiceKhata",
-    "slug": "voicekhata",
+    "name": "Srutik",
+    "slug": "srutik",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,7 +10,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.voicekhata.app",
+      "package": "com.srutik.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

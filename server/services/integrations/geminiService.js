@@ -1,43 +1,51 @@
 /**
  * geminiService.js
- * Scalable third-party Gemini AI / LLM extraction layer.
- * Used as a fallback parser when local regex-based voice pipeline is uncertain.
+ * Genuine Google Gemini integration via @google/generative-ai.
+ * Never returns fake confidence or regex results claiming to be Gemini.
  */
 
 "use strict";
 
+const appConfig = require("../../config/appConfig");
+
+let geminiClient = null;
+if (appConfig.geminiApiKey) {
+  try {
+    const { GoogleGenerativeAI } = require("@google/generative-ai");
+    geminiClient = new GoogleGenerativeAI(appConfig.geminiApiKey);
+  } catch (err) {
+    console.warn("[GeminiService] Failed to load @google/generative-ai:", err.message);
+  }
+}
+
 /**
- * Sends the utterance to Gemini LLM for structured slot filling.
- *
- * @param {string} text
- * @returns {Promise<{ customerName: string|null, amount: number|null, type: "credit"|"payment" }>}
+ * Returns null if GEMINI_API_KEY is not configured or the upstream call fails.
  */
 const parseWithGemini = async (text) => {
-  console.log(`[Gemini Integration] Invoking Gemini LLM fallback parser for: "${text}"`);
-  
-  // Production fallback NLP extraction rules
-  const lower = text.toLowerCase();
-  
-  // Extract amount
-  let amount = null;
-  const numMatch = lower.match(/\b(\d+)\b/);
-  if (numMatch) {
-    amount = parseInt(numMatch[1], 10);
-  }
+  if (!geminiClient || !text || !String(text).trim()) return null;
 
-  // Extract type
-  let type = "credit";
-  if (lower.includes("pay") || lower.includes("diya") || lower.includes("de diya") || lower.includes("wapas")) {
-    type = "payment";
+  try {
+    const model = geminiClient.getGenerativeModel({ model: appConfig.geminiModel });
+    const prompt = `Extract JSON only for this Indian shop ledger utterance. Return { "customerName": string|null, "amount": number|null, "type": "credit"|"payment"|"cashbook_in"|"cashbook_out"|null, "note": string|null }. Never guess an amount.\nUtterance: "${String(text).replace(/"/g, '\\"')}"`;
+    const result = await model.generateContent(prompt);
+    const raw = result.response.text() || "";
+    const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    const parsed = JSON.parse(json);
+    const amount = Number(parsed.amount);
+    return {
+      customerName: parsed.customerName ? String(parsed.customerName).trim() : null,
+      amount: Number.isFinite(amount) && amount > 0 ? amount : null,
+      type: ["credit", "payment", "cashbook_in", "cashbook_out"].includes(parsed.type)
+        ? parsed.type
+        : null,
+      note: parsed.note ? String(parsed.note).trim() : null,
+      model: appConfig.geminiModel,
+      source: "gemini",
+    };
+  } catch (err) {
+    console.warn("[GeminiService] Upstream Gemini call failed:", err.message);
+    return null;
   }
-
-  return {
-    customerName: null, // to be matched by caller against DB
-    amount,
-    type,
-    model: "gemini-pro-1.5",
-    confidence: 0.95
-  };
 };
 
 module.exports = { parseWithGemini };

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle, MessageCircle, Link, ArrowRight, Share2, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
+import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
 
 const successTranslations = {
   en: {
@@ -34,9 +35,9 @@ const successTranslations = {
     copy: "Copy",
     copied: "Copied ✓",
     shareReceipt: "Share Receipt on WhatsApp",
-    whatsappReminderTemplate: "*VoiceKhata Reminder*\n\n{customer}! 🙏 Your pending credit of ₹{amount} has been successfully recorded.\nNote: {note}\nDue Date: {dueDate}\n\nPay here: {link}\n\n*{shopName}*\nSupported by VoiceKhata",
-    whatsappReceiptTemplate: "*Payment Confirmation*\n\nHello! You have successfully paid ₹{amount} to {shopName}.\nDate: {date}\n\nThank you! 🙏\n\n*{shopName}*\nSupported by VoiceKhata",
-    whatsappReminderPreview: "\"{customer}! 🙏 Your pending credit of ₹{amount} has been recorded. Due date: {dueDate}. Pay here: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik Reminder*\n\n{customer}! 🙏 Your pending credit of ₹{amount} has been successfully recorded.\nNote: {note}\nDue Date: {dueDate}\n\nPay here: {link}\n\n*{shopName}*\nSupported by Srutik",
+    whatsappReceiptTemplate: "*Payment Confirmation*\n\nHello! You have successfully paid ₹{amount} to {shopName}.\nDate: {date}\n\nThank you! 🙏\n\n*{shopName}*\nSupported by Srutik",
+    whatsappReminderPreview: "\"{customer}! 🙏 Your pending credit of ₹{amount} has been recorded. Due date: {dueDate}.\"",
     whatsappReceiptPreview: "\"*Payment Confirmation* You have paid ₹{amount} to {shopName}. Date: {date}. Thank you! 🙏\"",
     cancelTransaction: "Cancel / Delete Transaction",
     cancelling: "Cancelling..."
@@ -68,9 +69,9 @@ const successTranslations = {
     copy: "कॉपी करें",
     copied: "कॉपी किया गया ✓",
     shareReceipt: "व्हाट्सएप पर रसीद साझा करें",
-    whatsappReminderTemplate: "*VoiceKhata Reminder*\n\n{customer} जी! 🙏 आपका ₹{amount} का लंबित उधार सफलतापूर्वक दर्ज कर लिया गया है।\nविवरण: {note}\nदेय तिथि: {dueDate}\n\nयहाँ भुगतान करें: {link}\n\n*{shopName}*\nVoiceKhata द्वारा समर्थित",
-    whatsappReceiptTemplate: "*भुगतान पुष्टि*\n\nआपने {shopName} को ₹{amount} का भुगतान सफलतापूर्वक किया है।\nदिनांक: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nVoiceKhata द्वारा समर्थित",
-    whatsappReminderPreview: "\"{customer} जी! 🙏 आपका ₹{amount} का लंबित उधार दर्ज हो गया है। देय तिथि: {dueDate}। भुगतान लिंक: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik Reminder*\n\n{customer} जी! 🙏 आपका ₹{amount} का लंबित उधार सफलतापूर्वक दर्ज कर लिया गया है।\nविवरण: {note}\nदेय तिथि: {dueDate}\n\nयहाँ भुगतान करें: {link}\n\n*{shopName}*\nSrutik द्वारा समर्थित",
+    whatsappReceiptTemplate: "*भुगतान पुष्टि*\n\nआपने {shopName} को ₹{amount} का भुगतान सफलतापूर्वक किया है।\nदिनांक: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nSrutik द्वारा समर्थित",
+    whatsappReminderPreview: "\"{customer} जी! 🙏 आपका ₹{amount} का लंबित उधार दर्ज हो गया है। देय तिथि: {dueDate}।\"",
     whatsappReceiptPreview: "\"*भुगतान पुष्टि* आपने {shopName} को ₹{amount} का भुगतान किया है। दिनांक: {date}। धन्यवाद! 🙏\"",
     cancelTransaction: "लेन-देन रद्द / हटाएं",
     cancelling: "रद्द किया जा रहा है..."
@@ -102,9 +103,9 @@ const successTranslations = {
     copy: "நகலெடு",
     copied: "நகலெடுக்கப்பட்டது ✓",
     shareReceipt: "வாட்ஸ்அப்பில் ரசீதைப் பகிரவும்",
-    whatsappReminderTemplate: "*VoiceKhata நினைவூட்டல்*\n\n{customer} அவர்களே! 🙏 உங்கள் ₹{amount} நிலுவையில் உள்ள கடன் வெற்றிகரமாகப் பதிவு செய்யப்பட்டது.\nகுறிப்பு: {note}\nதேதி வரம்பு: {dueDate}\n\nஇங்கே செலுத்தவும்: {link}\n\n*{shopName}*\nVoiceKhata உதவியுடன்",
-    whatsappReceiptTemplate: "*பணம் செலுத்தியதற்கான உறுதிப்படுத்தல்*\n\n{shopName} க்கு நீங்கள் வெற்றிகரமாக ₹{amount} செலுத்தியுள்ளீர்கள்.\nதேதி: {date}\n\nநன்றி! 🙏\n\n*{shopName}*\nVoiceKhata உதவியுடன்",
-    whatsappReminderPreview: "\"{customer} அவர்களே! 🙏 உங்கள் ₹{amount} நிலுவைக் கடன் பதிவு செய்யப்பட்டது. தேதி: {dueDate}. இங்கே செலுத்தவும்: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik நினைவூட்டல்*\n\n{customer} அவர்களே! 🙏 உங்கள் ₹{amount} நிலுவையில் உள்ள கடன் வெற்றிகரமாகப் பதிவு செய்யப்பட்டது.\nகுறிப்பு: {note}\nதேதி வரம்பு: {dueDate}\n\nஇங்கே செலுத்தவும்: {link}\n\n*{shopName}*\nSrutik உதவியுடன்",
+    whatsappReceiptTemplate: "*பணம் செலுத்தியதற்கான உறுதிப்படுத்தல்*\n\n{shopName} க்கு நீங்கள் வெற்றிகரமாக ₹{amount} செலுத்தியுள்ளீர்கள்.\nதேதி: {date}\n\nநன்றி! 🙏\n\n*{shopName}*\nSrutik உதவியுடன்",
+    whatsappReminderPreview: "\"{customer} அவர்களே! 🙏 உங்கள் ₹{amount} நிலுவைக் கடன் பதிவு செய்யப்பட்டது. தேதி: {dueDate}.\"",
     whatsappReceiptPreview: "\"*பணம் உறுதிப்படுத்தல்* {shopName} க்கு நீங்கள் ₹{amount} செலுத்தியுள்ளீர்கள். தேதி: {date}. நன்றி! 🙏\""
   },
   mr: {
@@ -134,9 +135,9 @@ const successTranslations = {
     copy: "कॉपी करा",
     copied: "कॉपी केले ✓",
     shareReceipt: "व्हॉट्सॲपवर रसीद शेअर करा",
-    whatsappReminderTemplate: "*VoiceKhata स्मरणपत्र*\n\n{customer} जी! 🙏 आपले ₹{amount} चे प्रलंबित उधार यशस्वीरित्या नोंदवले गेले आहे.\nटीप: {note}\nदेय तारीख: {dueDate}\n\nयेथे पेमेंट करा: {link}\n\n*{shopName}*\nVoiceKhata द्वारे समर्थित",
-    whatsappReceiptTemplate: "*पेमेंट पावती*\n\nआपण {shopName} ला ₹{amount} चे पेमेंट यशस्वीरित्या केले आहे.\nतारीख: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nVoiceKhata द्वारे समर्थित",
-    whatsappReminderPreview: "\"{customer} जी! 🙏 आपले ₹{amount} चे प्रलंबित उधार नोंदवले गेले आहे. देय तारीख: {dueDate}. येथे पेमेंट करा: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik स्मरणपत्र*\n\n{customer} जी! 🙏 आपले ₹{amount} चे प्रलंबित उधार यशस्वीरित्या नोंदवले गेले आहे.\nटीप: {note}\nदेय तारीख: {dueDate}\n\nयेथे पेमेंट करा: {link}\n\n*{shopName}*\nSrutik द्वारे समर्थित",
+    whatsappReceiptTemplate: "*पेमेंट पावती*\n\nआपण {shopName} ला ₹{amount} चे पेमेंट यशस्वीरित्या केले आहे.\nतारीख: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nSrutik द्वारे समर्थित",
+    whatsappReminderPreview: "\"{customer} जी! 🙏 आपले ₹{amount} चे प्रलंबित उधार नोंदवले गेले आहे. देय तारीख: {dueDate}.\"",
     whatsappReceiptPreview: "\"*पेमेंट पावती* आपण {shopName} ला ₹{amount} पेमेंट केले आहे. तारीख: {date}. धन्यवाद! 🙏\""
   },
   gu: {
@@ -166,9 +167,9 @@ const successTranslations = {
     copy: "કોપી કરો",
     copied: "કોપી થયેલ ✓",
     shareReceipt: "વોટ્સએપ પર રસીદ શેર કરો",
-    whatsappReminderTemplate: "*VoiceKhata રીમાઇન્ડર*\n\n{customer} જી! 🙏 તમારું ₹{amount} નું બાકી ઉધાર સફળતાપૂર્વક નોંધવામાં આવ્યું છે.\nનોંધ: {note}\nદેય તારીખ: {dueDate}\n\nઅહીં ચુકવણી કરો: {link}\n\n*{shopName}*\nVoiceKhata દ્વારા સમર્થિત",
-    whatsappReceiptTemplate: "*ચુકવણી પુષ્ટિકરણ*\n\nતમે {shopName} ને ₹{amount} ની ચુકવણી સફળતાપૂર્વક કરી છે.\nતારીખ: {date}\n\nઆભાર! 🙏\n\n*{shopName}*\nVoiceKhata દ્વારા સમર્થિત",
-    whatsappReminderPreview: "\"{customer} જી! 🙏 તમારું ₹{amount} નું બાકી ઉધાર નોંધવામાં આવ્યું છે. દેય તારીખ: {dueDate}. અહીં ચુકવણી કરો: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik રીમાઇન્ડર*\n\n{customer} જી! 🙏 તમારું ₹{amount} નું બાકી ઉધાર સફળતાપૂર્વક નોંધવામાં આવ્યું છે.\nનોંધ: {note}\nદેય તારીખ: {dueDate}\n\nઅહીં ચુકવણી કરો: {link}\n\n*{shopName}*\nSrutik દ્વારા સમર્થિત",
+    whatsappReceiptTemplate: "*ચુકવણી પુષ્ટિકરણ*\n\nતમે {shopName} ને ₹{amount} ની ચુકવણી સફળતાપૂર્વક કરી છે.\nતારીખ: {date}\n\nઆભાર! 🙏\n\n*{shopName}*\nSrutik દ્વારા સમર્થિત",
+    whatsappReminderPreview: "\"{customer} જી! 🙏 તમારું ₹{amount} નું બાકી ઉધાર નોંધવામાં આવ્યું છે. દેય તારીખ: {dueDate}.\"",
     whatsappReceiptPreview: "\"*ચુકવણી પુષ્ટિ* તમે {shopName} ને ₹{amount} ચૂકવ્યા છે. તારીખ: {date}. આભાર! 🙏\""
   },
   bho: {
@@ -198,10 +199,42 @@ const successTranslations = {
     copy: "कॉपी करीं",
     copied: "कॉपी भइल ✓",
     shareReceipt: "व्हाट्सएप पर रसीद साझा करीं",
-    whatsappReminderTemplate: "*VoiceKhata रिमाइंडर*\n\n{customer} जी! 🙏 रउआ ₹{amount} के उधार सफलतापूर्वक दर्ज कइल गइल बा।\nविवरण: {note}\nदेय तिथि: {dueDate}\n\nइहाँ भुगतान करीं: {link}\n\n*{shopName}*\nVoiceKhata द्वारा समर्थित",
-    whatsappReceiptTemplate: "*भुगतान पुष्टि*\n\nरउआ {shopName} के ₹{amount} के भुगतान सफलतापूर्वक कइले बानी।\nतारीख: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nVoiceKhata द्वारा समर्थित",
-    whatsappReminderPreview: "\"{customer} जी! 🙏 रउआ ₹{amount} के लंबित उधार दर्ज हो गइल बा। देय तिथि: {dueDate}। भुगतान लिंक: pay.voicekhata.in/txn\"",
+    whatsappReminderTemplate: "*Srutik रिमाइंडर*\n\n{customer} जी! 🙏 रउआ ₹{amount} के उधार सफलतापूर्वक दर्ज कइल गइल बा।\nविवरण: {note}\nदेय तिथि: {dueDate}\n\nइहाँ भुगतान करीं: {link}\n\n*{shopName}*\nSrutik द्वारा समर्थित",
+    whatsappReceiptTemplate: "*भुगतान पुष्टि*\n\nरउआ {shopName} के ₹{amount} के भुगतान सफलतापूर्वक कइले बानी।\nतारीख: {date}\n\nधन्यवाद! 🙏\n\n*{shopName}*\nSrutik द्वारा समर्थित",
+    whatsappReminderPreview: "\"{customer} जी! 🙏 रउआ ₹{amount} के लंबित उधार दर्ज हो गइल बा। देय तिथि: {dueDate}।\"",
     whatsappReceiptPreview: "\"*भुगतान पुष्टि* रउआ {shopName} के ₹{amount} के भुगतान कइले बानी। तारीख: {date}। धन्यवाद! 🙏\""
+  },
+  or: {
+    creditAdded: "ଉଧାର ସଫଳତାର ସହ ଯୋଡ଼ାଗଲା",
+    expenseRecorded: "ଖର୍ଚ୍ଚ ସଫଳତାର ସହ ଲେଖାଗଲା",
+    salesRecorded: "ଆୟ ସଫଳତାର ସହ ଲେଖାଗଲା",
+    paymentRecorded: "ପେମେଣ୍ଟ ସଫଳତାର ସହ ଲେଖାଗଲା",
+    successCreditMsg: "ଖାତାରେ {customer} ଙ୍କ ପାଇଁ ₹{amount} ସଫଳତାର ସହ ଲେଖାଗଲା।",
+    successCashbookMsg: "କ୍ୟାଶବୁକରେ {customer} ଙ୍କ ପାଇଁ ₹{amount} ସଫଳତାର ସହ ଲେଖାଗଲା।",
+    transactionCode: "ଲେଣଦେଣ କୋଡ୍",
+    categoryNote: "କ୍ୟାଶବୁକ୍ ବିବରଣୀ / ବର୍ଗ",
+    customer: "ଗ୍ରାହକଙ୍କ ନାମ",
+    amount: "ରାଶି",
+    type: "ପ୍ରକାର",
+    dueDate: "ଦେୟ ତାରିଖ",
+    recordedOn: "ଲେଖା ତାରିଖ",
+    note: "ନୋଟ୍",
+    typeCredit: "ଉଧାର ଦିଆଗଲା (Credit)",
+    typePayment: "ଟଙ୍କା ମିଳିଲା (Debit)",
+    typeExpense: "ଖର୍ଚ୍ଚ (Cash Out)",
+    typeSales: "ଆୟ (Cash In)",
+    recordMore: "ଆଉ ଏଣ୍ଟ୍ରି କରନ୍ତୁ",
+    goToDashboard: "ଡ୍ୟାଶବୋର୍ଡକୁ ଯାଆନ୍ତୁ",
+    whatsappReminder: "WhatsApp ରିମାଇଣ୍ଡର ଫର୍ମାଟ୍",
+    whatsappReceipt: "WhatsApp ରସିଦ ଫର୍ମାଟ୍",
+    paymentLink: "ପେମେଣ୍ଟ ଲିଙ୍କ୍",
+    copy: "କପି କରନ୍ତୁ",
+    copied: "କପି ହେଲା ✓",
+    shareReceipt: "WhatsApp ରେ ରସିଦ ସେୟାର କରନ୍ତୁ",
+    whatsappReminderTemplate: "*Srutik ରିମାଇଣ୍ଡର*\n\n{customer} ଜୀ! 🙏 ଆପଣଙ୍କ ₹{amount} ଉଧାର ସଫଳତାର ସହ ଲେଖାଗଲା।\nବିବରଣୀ: {note}\nଦେୟ ତାରିଖ: {dueDate}\n\nଏଠାରେ ପେମେଣ୍ଟ କରନ୍ତୁ: {link}\n\n*{shopName}*\nSrutik ଦ୍ୱାରା ସମର୍ଥିତ",
+    whatsappReceiptTemplate: "*ପେମେଣ୍ଟ ନିଶ୍ଚିତକରଣ*\n\nଆପଣ {shopName} କୁ ₹{amount} ସଫଳତାର ସହ ପୈଠ କରିଛନ୍ତି।\nତାରିଖ: {date}\n\nଧନ୍ୟବାଦ! 🙏\n\n*{shopName}*\nSrutik ଦ୍ୱାରା ସମର୍ଥିତ",
+    whatsappReminderPreview: "\"{customer} ଜୀ! 🙏 ଆପଣଙ୍କ ₹{amount} ବାକି ଉଧାର ଲେଖାଗଲା। ଦେୟ ତାରିଖ: {dueDate}।\"",
+    whatsappReceiptPreview: "\"*ପେମେଣ୍ଟ ନିଶ୍ଚିତ* ଆପଣ {shopName} କୁ ₹{amount} ଦେଇଛନ୍ତି। ତାରିଖ: {date}। ଧନ୍ୟବାଦ! 🙏\""
   }
 };
 
@@ -209,19 +242,20 @@ export default function SuccessPage() {
   const router = useRouter();
   const { user } = useAuth();
   const [txData, setTxData] = useState({
-    customer: "Ramesh Yadav",
-    amount: 2000,
+    customer: "",
+    amount: 0,
     type: "credit",
-    dueDate: "26 Jan 2025",
-    note: "Kirana items",
-    raw: "Ramesh ne aaj 2000 rupaye ka udhaar kiya kirana ke liye"
+    dueDate: "None",
+    note: "",
+    raw: "",
+    queuedOffline: false,
   });
   const [copied, setCopied] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
 
   // Load language settings dynamically from merchant configuration
-  const userLang = user?.language || "en";
+  const userLang = normalizeLangCode(user?.language || "en");
   const t = successTranslations[userLang] || successTranslations.en;
 
   useEffect(() => {
@@ -238,25 +272,12 @@ export default function SuccessPage() {
 
   const handleCancel = async () => {
     if (!txData.id) return;
-    
-    const confirmCancel = window.confirm(
-      userLang === "hi" 
-        ? "क्या आप निश्चित रूप से इस लेन-देन को रद्द करना चाहते हैं?" 
-        : "Are you sure you want to cancel and delete this transaction?"
-    );
-    if (!confirmCancel) return;
-
     setIsCancelling(true);
     setCancelError("");
 
     try {
       await apiClient.deleteEntry(txData.id);
-      localStorage.removeItem('recent_transaction');
-      alert(
-        userLang === "hi"
-          ? "लेन-देन सफलतापूर्वक रद्द कर दिया गया।"
-          : "Transaction cancelled and deleted successfully."
-      );
+      localStorage.removeItem("recent_transaction");
       router.push("/dashboard");
     } catch (err) {
       console.error("Failed to cancel transaction:", err);
@@ -271,10 +292,11 @@ export default function SuccessPage() {
   };
 
   const handleCopy = () => {
-    const upiId = user?.upiId || "voicekhata@ybl";
-    const shopName = user?.shopName || "VoiceKhata Merchant";
+    if (!user?.upiId) return;
+    const upiId = user.upiId;
+    const shopName = user?.shopName || "Srutik Store";
     const amountStr = txData.amount ? `&am=${txData.amount}` : "";
-    const linkText = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(shopName)}${amountStr}&cu=INR`;
+    const linkText = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${amountStr}&cu=INR`;
     navigator.clipboard.writeText(linkText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -282,32 +304,40 @@ export default function SuccessPage() {
 
   const handleShareWhatsApp = () => {
     let whatsappMsg = "";
-    let shopName = "Yaksh Kirana Store";
-    
-    if (typeof window !== 'undefined') {
+    let shopName = user?.shopName || "Srutik Store";
+
+    if (typeof window !== 'undefined' && !user?.shopName) {
       const saved = localStorage.getItem('merchant_profile');
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           if (parsed.shopName) shopName = parsed.shopName;
-        } catch (e) {}
+        } catch {
+          // ignore
+        }
       }
     }
 
-    const formattedAmount = txData.amount.toLocaleString();
-    const linkText = `pay.voicekhata.in/txn-${Math.floor(1000 + Math.random() * 9000)}`;
-    const dateText = txData.dueDate || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const formattedAmount = Number(txData.amount || 0).toLocaleString("en-IN");
+    const linkText = user?.upiId
+      ? `upi://pay?pa=${encodeURIComponent(user.upiId)}&pn=${encodeURIComponent(shopName)}&am=${Number(txData.amount || 0)}&cu=INR`
+      : (txData.receiptId ? `Ref: ${txData.receiptId}` : "Contact shop to settle");
+    const dateText = txData.dueDate || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' });
     const noteText = txData.note || "None";
-    
+
     if (txData.type === 'credit') {
-      whatsappMsg = formatText(t.whatsappReminderTemplate, {
-        customer: txData.customer,
-        amount: formattedAmount,
-        note: noteText,
-        dueDate: txData.dueDate || 'None',
-        link: linkText,
-        shopName: shopName
-      });
+      if (!successTranslations[userLang]) {
+        whatsappMsg = getMultilingualReminder(userLang, txData.customer, txData.amount, shopName, "polite");
+      } else {
+        whatsappMsg = formatText(t.whatsappReminderTemplate, {
+          customer: txData.customer,
+          amount: formattedAmount,
+          note: noteText,
+          dueDate: txData.dueDate || 'None',
+          link: linkText,
+          shopName: shopName
+        });
+      }
     } else {
       whatsappMsg = formatText(t.whatsappReceiptTemplate, {
         amount: formattedAmount,
@@ -325,26 +355,20 @@ export default function SuccessPage() {
   const isCashbookIn = txData.type === 'cashbook_in';
   const isCashbook = isCashbookOut || isCashbookIn;
 
-  let themeColorClass = "text-[#4285F4] dark:text-[#4285F4] bg-[#4285F4]/5 dark:bg-indigo-950/20 border-[#4285F4]/10 dark:border-indigo-900/30";
+  let themeColorClass = "text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/40";
   if (isCashbookOut) {
-    themeColorClass = "text-rose-600 dark:text-rose-400 bg-rose-500/5 dark:bg-rose-950/20 border-rose-500/10 dark:border-rose-900/30";
+    themeColorClass = "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/40";
   } else if (isCashbookIn || txData.type === 'payment') {
-    themeColorClass = "text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 dark:bg-emerald-950/20 border-emerald-500/10 dark:border-emerald-900/30";
+    themeColorClass = "text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40";
   }
 
-  // Helper to resolve localized text strings with params
   const formatText = (template = "", vars = {}) => {
     return template.replace(/\{(\w+)\}/g, (_, key) => vars[key] ?? `{${key}}`);
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] flex flex-col items-center justify-between px-5 pt-16 pb-12 relative overflow-hidden transition-colors duration-200">
-      {/* Precision ambient background orbs */}
-      <div className={`absolute w-64 h-64 ${isCredit ? "bg-[#4285F4]/5" : isCashbookOut ? "bg-rose-500/5" : "bg-emerald-500/5"} rounded-full blur-[80px] -top-20 left-1/2 -translate-x-1/2 pointer-events-none`} />
-
+    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex flex-col items-center justify-between px-5 pt-14 pb-12 relative overflow-hidden transition-colors duration-200">
       <div className="flex-1 flex flex-col items-center justify-center text-center w-full max-w-sm">
-        
-        {/* Sleek verification checkmark badge */}
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -357,73 +381,71 @@ export default function SuccessPage() {
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <h1 className="text-xl font-black text-slate-800 dark:text-slate-800 dark:text-slate-800 dark:text-white tracking-tight font-display mb-1.5">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight font-display mb-1.5">
             {isCredit ? t.creditAdded : isCashbookOut ? t.expenseRecorded : isCashbookIn ? t.salesRecorded : t.paymentRecorded}
           </h1>
-          <p className="text-xs text-slate-400 dark:text-slate-500 leading-relaxed px-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-4">
             {isCashbook 
-              ? formatText(t.successCashbookMsg, { amount: txData.amount.toLocaleString(), customer: txData.customer })
-              : formatText(t.successCreditMsg, { amount: txData.amount.toLocaleString(), customer: txData.customer })}
+              ? formatText(t.successCashbookMsg, { amount: txData.amount.toLocaleString("en-IN"), customer: txData.customer })
+              : formatText(t.successCreditMsg, { amount: txData.amount.toLocaleString("en-IN"), customer: txData.customer })}
           </p>
         </motion.div>
 
-        {/* Clean Ledger Receipt Outline Box */}
+        {/* Ledger Receipt Box */}
         <motion.div 
           initial={{ opacity: 0, y: 12 }} 
           animate={{ opacity: 1, y: 0 }} 
           transition={{ delay: 0.15 }}
-          className="w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-100 dark:border-slate-850 p-4.5 mt-6 text-left shadow-[0_1px_2px_rgba(0,0,0,0.01)]"
+          className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 mt-6 text-left"
         >
-          <div className="flex items-center justify-between mb-4 border-b border-slate-100 dark:border-slate-850 pb-3">
+          <div className="flex items-center justify-between mb-4 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
-              <p className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">{t.transactionCode}</p>
-              <p className="text-xs font-extrabold text-slate-700 dark:text-slate-350 mt-0.5">TXN-00{Math.floor(100 + Math.random() * 900)}</p>
+              <p className="text-[10px] font-bold text-slate-400 tracking-normal">{t.transactionCode}</p>
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-0.5">{txData.receiptId || (txData.id ? `REF-${String(txData.id).slice(-6).toUpperCase()}` : (txData.queuedOffline ? "OFFLINE" : "N/A"))}</p>
             </div>
-            <div className={`w-7 h-7 ${isCredit ? "bg-[#4285F4]/5 text-[#4285F4]" : isCashbookOut ? "bg-rose-500/5 text-rose-500" : "bg-emerald-500/5 text-emerald-500"} rounded-lg flex items-center justify-center border border-slate-100 dark:border-slate-800`}>
+            <div className={`w-7 h-7 ${isCredit ? "bg-blue-50 text-[#1D4ED8]" : isCashbookOut ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-700"} rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-800`}>
               <CheckCircle size={14} />
             </div>
           </div>
           
           {[
             [isCashbook ? t.categoryNote : t.customer, txData.customer],
-            [t.amount, `₹${txData.amount.toLocaleString()}`],
+            [t.amount, `₹${Number(txData.amount || 0).toLocaleString("en-IN")}`],
             [t.type, isCredit ? t.typeCredit : isCashbookOut ? t.typeExpense : isCashbookIn ? t.typeSales : t.typePayment],
             [isCredit ? t.dueDate : t.recordedOn, txData.dueDate || 'None'],
             [t.note, txData.note || 'None']
           ].map(([k, v]) => (
-            <div key={k} className="flex justify-between py-2 border-b border-slate-50 dark:border-slate-855/40 last:border-0">
-              <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">{k}</span>
-              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">{v}</span>
+            <div key={k} className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
+              <span className="text-[10px] font-semibold text-slate-500 tracking-normal">{k}</span>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{v}</span>
             </div>
           ))}
         </motion.div>
 
-        {/* Clean Receipt Notification Box */}
         {!isCashbook && (
           <motion.div 
             initial={{ opacity: 0 }} 
             animate={{ opacity: 1 }} 
             transition={{ delay: 0.2 }}
-            className="w-full mt-4.5"
+            className="w-full mt-4"
           >
-            <div className={`border rounded-xl p-4 text-left ${isCredit ? "bg-[#4285F4]/5 border-[#4285F4]/10" : "bg-emerald-500/5 border-emerald-500/10"}`}>
+            <div className={`border rounded-2xl p-4 text-left ${isCredit ? "bg-blue-50/70 border-blue-200 dark:bg-blue-950/20 dark:border-blue-900/40" : "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-900/40"}`}>
               <div className="flex items-center gap-2 mb-2">
-                <MessageCircle size={13} className={isCredit ? "text-[#4285F4] dark:text-[#4285F4]" : "text-emerald-600 dark:text-emerald-400"} />
-                <span className={`text-[10px] font-bold uppercase tracking-wider ${isCredit ? "text-[#3367D6] dark:text-indigo-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+                <MessageCircle size={13} className={isCredit ? "text-[#1D4ED8] dark:text-blue-400" : "text-emerald-700 dark:text-emerald-400"} />
+                <span className={`text-[10px] font-bold tracking-normal ${isCredit ? "text-[#1D4ED8] dark:text-blue-300" : "text-emerald-700 dark:text-emerald-300"}`}>
                   {isCredit ? t.whatsappReminder : t.whatsappReceipt}
                 </span>
               </div>
-              <p className={`text-xs leading-relaxed font-semibold ${isCredit ? "text-indigo-650 dark:text-indigo-350" : "text-emerald-650 dark:text-emerald-350"}`}>
+              <p className={`text-xs leading-relaxed font-semibold ${isCredit ? "text-blue-800 dark:text-blue-200" : "text-emerald-800 dark:text-emerald-200"}`}>
                 {isCredit
-                  ? formatText(t.whatsappReminderPreview, { customer: txData.customer, amount: txData.amount.toLocaleString(), dueDate: txData.dueDate || 'None' })
-                  : formatText(t.whatsappReceiptPreview, { amount: txData.amount.toLocaleString(), shopName: user?.shopName || 'Store', date: txData.dueDate || new Date().toLocaleDateString('en-IN') })
+                  ? formatText(t.whatsappReminderPreview, { customer: txData.customer, amount: Number(txData.amount || 0).toLocaleString("en-IN"), dueDate: txData.dueDate || 'None' })
+                  : formatText(t.whatsappReceiptPreview, { amount: Number(txData.amount || 0).toLocaleString("en-IN"), shopName: user?.shopName || 'Store', date: txData.dueDate || new Date().toLocaleDateString('en-IN') })
                 }
               </p>
             </div>
           </motion.div>
         )}
 
-        {/* Payment link & WhatsApp Share action button */}
         {!isCashbook && (
           <motion.div 
             initial={{ opacity: 0 }} 
@@ -432,32 +454,38 @@ export default function SuccessPage() {
             className="w-full mt-4 flex flex-col gap-2.5"
           >
             {isCredit && (
-              <div className="flex items-center gap-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-3 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-                <Link size={14} className="text-slate-400 dark:text-slate-500 flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">UPI Payment Link</p>
-                  <p className="text-xs font-extrabold text-[#4285F4] dark:text-[#4285F4] truncate mt-0.5">{user?.upiId || "voicekhata@ybl"}</p>
+              <div className="flex items-center gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                <Link size={14} className="text-slate-400 flex-shrink-0" />
+                <div className="flex-1 min-w-0 text-left">
+                  <p className="text-[10px] font-bold text-slate-400 tracking-normal">UPI Payment Link</p>
+                  {user?.upiId ? (
+                    <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 truncate mt-0.5">{user.upiId}</p>
+                  ) : (
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">Add your UPI ID in Settings to share payment links.</p>
+                  )}
                 </div>
-                <button 
-                  onClick={handleCopy} 
-                  className="text-[10px] bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-white px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer outline-none focus:outline-none"
-                >
-                  {copied ? t.copied : t.copy}
-                </button>
+                {user?.upiId && (
+                  <button
+                    onClick={handleCopy}
+                    className="text-[11px] bg-[#F6F8FB] hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-white px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer"
+                  >
+                    {copied ? t.copied : t.copy}
+                  </button>
+                )}
               </div>
             )}
 
             <button 
               onClick={handleShareWhatsApp} 
-              className="w-full py-3 bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-[13px] rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer outline-none focus:outline-none"
+              className="w-full py-3 bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <Share2 size={13} /> {t.shareReceipt}
+              <Share2 size={14} /> {t.shareReceipt}
             </button>
           </motion.div>
         )}
       </div>
 
-      {/* Primary bottom routing controls */}
+      {/* Bottom Controls */}
       <motion.div 
         initial={{ opacity: 0, y: 10 }} 
         animate={{ opacity: 1, y: 0 }} 
@@ -466,19 +494,19 @@ export default function SuccessPage() {
       >
         <button 
           onClick={() => router.push("/voice")}
-          className="w-full py-3.5 bg-[#4285F4] hover:bg-[#3367D6] text-slate-800 dark:text-slate-800 dark:text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer outline-none focus:outline-none transition-colors"
+          className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
           {t.recordMore} <ArrowRight size={14} />
         </button>
         <button 
           onClick={() => router.push("/dashboard")}
-          className="w-full py-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-855 text-slate-650 dark:text-slate-400 font-bold text-xs rounded-xl shadow-sm cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-850 transition-all outline-none focus:outline-none"
+          className="w-full py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
         >
           {t.goToDashboard}
         </button>
 
         {cancelError && (
-          <div className="bg-red-500/5 border border-red-500/10 text-red-500 text-[10px] font-bold uppercase tracking-wider p-2.5 rounded-xl text-center">
+          <div className="bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold p-2.5 rounded-xl text-center">
             {cancelError}
           </div>
         )}
@@ -487,10 +515,10 @@ export default function SuccessPage() {
           <button 
             onClick={handleCancel}
             disabled={isCancelling}
-            className="w-full py-3 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/20 dark:hover:bg-rose-950/30 border border-rose-100/50 dark:border-rose-950/40 text-rose-550 font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors outline-none focus:outline-none border-0"
+            className="w-full py-3 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/20 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-950/40 text-rose-600 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             {isCancelling ? (
-              <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-3.5 h-3.5 border-2 border-rose-500/20 border-t-rose-550 rounded-full" />
+              <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-3.5 h-3.5 border-2 border-rose-500/20 border-t-rose-500 rounded-full" />
             ) : (
               <><Trash2 size={13} /> {t.cancelTransaction}</>
             )}

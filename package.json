@@ -1,7 +1,7 @@
 {
-  "name": "voicekhata-workspace",
+  "name": "srutik-workspace",
   "version": "1.0.0",
-  "description": "VoiceKhata — voice-first bookkeeping for Indian shopkeepers",
+  "description": "Srutik — voice-first bookkeeping for Indian shopkeepers",
   "private": true,
   "workspaces": [
     "client"

@@ -7,6 +7,7 @@ import {
   userPayload,
   seedMerchantData,
   selfHealCustomerBalances,
+  selfHealSupplierBalances,
   calculateRisk,
   populateEntry,
   populateReminder,
@@ -16,18 +17,138 @@ import {
   getRelativeTimeString,
   isDuplicateEntry,
   parseVoiceTranscript,
+  parseVoiceBatchTranscript,
+  hashSecret,
+  verifySecret,
+  generatePassbookToken,
+  maskPhone,
 } from "@/lib/mockBackend";
+import { buildMLOverview } from "@/lib/mlEngine";
+import { runSrutikAI } from "@/lib/srutikSlm";
+import { toISTDateKey, addDaysIST } from "@/lib/istDate";
+import { normalizeIndianPhone10 } from "@/lib/phone";
+import { rupeesToPaise } from "@/lib/money";
 
 const json = (data, status = 200) => NextResponse.json(data, { status });
 
-function getAuthUser(request) {
+const BACKEND_API_URL = (process.env.BACKEND_API_URL || "").replace(/\/+$/, "");
+const IS_PROD = process.env.NODE_ENV === "production";
+const DEV_DEMO_ENABLED = !IS_PROD || process.env.DEMO_MODE === "true";
+
+// Simple per-instance sliding-window rate limiter for /api/tts
+const ttsBuckets = new Map();
+function checkTtsRateLimit(key, limit = 30, windowMs = 60_000) {
+  const now = Date.now();
+  const list = (ttsBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= limit) return false;
+  list.push(now);
+  ttsBuckets.set(key, list);
+  return true;
+}
+
+async function proxyToCanonicalBackend(request, segments) {
+  const url = new URL(request.url);
+  const targetUrl = `${BACKEND_API_URL}/api/${segments.join("/")}${url.search}`;
+  const headers = new Headers();
+  const forwardHeaders = ["authorization", "content-type", "idempotency-key", "x-requested-with", "cookie", "accept"];
+  for (const h of forwardHeaders) {
+    const val = request.headers.get(h);
+    if (val) headers.set(h, val);
+  }
+  const method = request.method.toUpperCase();
+  const init = { method, headers, redirect: "manual" };
+  if (method !== "GET" && method !== "HEAD") {
+    init.body = await request.arrayBuffer();
+  }
+  try {
+    const upstream = await fetch(targetUrl, init);
+    const body = await upstream.arrayBuffer();
+    const resHeaders = new Headers();
+    for (const h of ["content-type", "set-cookie", "cache-control", "x-request-id"]) {
+      const val = upstream.headers.get(h);
+      if (val) resHeaders.set(h, val);
+    }
+    return new Response(body, { status: upstream.status, headers: resHeaders });
+  } catch {
+    return json({ success: false, message: "Backend API is unreachable." }, 502);
+  }
+}
+
+function getBearerToken(request) {
   const authHeader = request.headers.get("authorization") || "";
-  if (!authHeader.startsWith("Bearer ")) return null;
-  const decoded = verifySessionToken(authHeader.slice(7));
+  if (authHeader.startsWith("Bearer ")) return authHeader.slice(7).trim();
+  const cookieHeader = request.headers.get("cookie") || "";
+  const match = cookieHeader.match(/(?:^|;\s*)srutik_session=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function getDecodedAuth(request) {
+  const token = getBearerToken(request);
+  if (!token) return null;
+  const decoded = verifySessionToken(token);
   if (!decoded?.id) return null;
+  return decoded;
+}
+
+function getActorFromAuth(decoded) {
+  return {
+    name: decoded?.actorName || (decoded?.role === "munim" ? "Counter Staff" : "Owner Desk"),
+    role: decoded?.role === "munim" ? "munim" : "owner",
+    staffId: decoded?.staffId || null,
+  };
+}
+
+function buildTokenForUser(user, actorOverrides = {}) {
+  return signSessionToken({
+    id: user._id,
+    firebaseUid: user.firebaseUid,
+    name: user.name || null,
+    email: user.email || null,
+    phone: user.phone || null,
+    shopName: user.shopName || null,
+    businessType: user.businessType || null,
+    language: user.language || "en",
+    upiId: user.upiId || null,
+    role: actorOverrides.role || "owner",
+    staffId: actorOverrides.staffId || null,
+    actorName: actorOverrides.actorName || "Owner Desk",
+    onboardingIncomplete: Boolean(user.onboardingIncomplete),
+  });
+}
+
+function getAuthContext(request) {
+  const decoded = getDecodedAuth(request);
+  if (!decoded) return null;
   const store = getStore();
-  const user = store.users.find((u) => u._id === decoded.id);
-  return user || null;
+  let user = store.users.find((u) => u._id === decoded.id);
+  if (!user) {
+    if (IS_PROD && process.env.DEMO_MODE !== "true") return null;
+    // Rehydrate verified JWT user cleanly if the dev in-memory store restarted
+    const isDemoUid = typeof decoded.firebaseUid === "string" && decoded.firebaseUid.startsWith("demo-uid-");
+    user = {
+      _id: decoded.id,
+      firebaseUid: decoded.firebaseUid || `uid-${decoded.id}`,
+      name: decoded.name || (isDemoUid ? "Demo Merchant" : "Merchant"),
+      email: decoded.email || null,
+      phone: decoded.phone || null,
+      shopName: decoded.shopName || null,
+      businessType: decoded.businessType || null,
+      language: decoded.language || "en",
+      profilePhoto: null,
+      upiId: decoded.upiId || null,
+      ownerPinHash: null,
+      onboardingIncomplete: Boolean(decoded.onboardingIncomplete),
+      createdAt: new Date().toISOString(),
+    };
+    store.users.push(user);
+    seedMerchantData(user._id);
+  }
+  return { user, decoded, actor: getActorFromAuth(decoded) };
+}
+
+function getAuthUser(request) {
+  const ctx = getAuthContext(request);
+  return ctx ? ctx.user : null;
 }
 
 async function readBody(request) {
@@ -38,39 +159,222 @@ async function readBody(request) {
   }
 }
 
+const TTS_LANG_MAP = {
+  en: "en-IN",
+  hi: "hi",
+  mr: "mr",
+  gu: "gu",
+  bn: "bn",
+  te: "te",
+  ta: "ta",
+  kn: "kn",
+  pa: "pa",
+  ml: "ml",
+  bho: "hi",
+  or: "or",
+};
+
+function chunkTtsText(text, maxLen = 175) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const sentences = clean.split(/(?<=[.!?।])\s+/);
+  const chunks = [];
+  let current = "";
+  for (const s of sentences) {
+    if (!s) continue;
+    if ((current + " " + s).trim().length <= maxLen) {
+      current = (current + " " + s).trim();
+    } else {
+      if (current) chunks.push(current);
+      if (s.length <= maxLen) {
+        current = s;
+      } else {
+        const words = s.split(" ");
+        let part = "";
+        for (const w of words) {
+          if ((part + " " + w).trim().length <= maxLen) {
+            part = (part + " " + w).trim();
+          } else {
+            if (part) chunks.push(part);
+            part = w.slice(0, maxLen);
+          }
+        }
+        current = part;
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 6);
+}
+
 async function handle(request, { params }) {
   const segments = params?.path || [];
   const method = request.method.toUpperCase();
   const url = new URL(request.url);
+
+  // ── GET/POST /api/tts (Natural 12-Language Indian Voice Stream) ────────
+  if (segments.length === 1 && segments[0] === "tts" && (method === "GET" || method === "POST")) {
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    if (!checkTtsRateLimit(ip, 30, 60_000)) {
+      return json({ success: false, message: "Rate limit exceeded for TTS." }, 429);
+    }
+    let text = url.searchParams.get("text") || "";
+    let lang = url.searchParams.get("lang") || "en";
+    if (method === "POST") {
+      const body = await readBody(request);
+      text = body.text || text;
+      lang = body.lang || body.language || lang;
+    }
+    const cleanText = String(text || "").trim().slice(0, 600);
+    if (!cleanText) {
+      return json({ success: false, message: "text is required for TTS." }, 400);
+    }
+    const tl = TTS_LANG_MAP[String(lang).toLowerCase()] || "en-IN";
+    const chunks = chunkTtsText(cleanText, 175);
+    try {
+      const buffers = await Promise.all(
+        chunks.map(async (chunk) => {
+          const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
+          const res = await fetch(ttsUrl, {
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+          });
+          if (!res.ok) throw new Error(`TTS upstream ${res.status}`);
+          const arr = await res.arrayBuffer();
+          return Buffer.from(arr);
+        })
+      );
+      const merged = Buffer.concat(buffers);
+      return new Response(merged, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Content-Length": String(merged.byteLength),
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    } catch (err) {
+      return json({ success: false, message: err.message || "TTS unavailable" }, 502);
+    }
+  }
+
+  // Proxy all API traffic to canonical Express backend when configured
+  if (BACKEND_API_URL) {
+    return proxyToCanonicalBackend(request, segments);
+  }
+
+  // Fail closed in production when canonical backend is not configured
+  if (IS_PROD && process.env.DEMO_MODE !== "true") {
+    if (segments.length === 1 && segments[0] === "health" && method === "GET") {
+      return json({ success: false, data: { status: "degraded", reason: "BACKEND_API_URL not configured" } }, 503);
+    }
+    return json(
+      { success: false, message: "Backend API is not configured. Set BACKEND_API_URL to the canonical Srutik server." },
+      503
+    );
+  }
+
   const store = getStore();
 
   // ── GET /api/health ────────────────────────────────────────────────────
   if (segments.length === 1 && segments[0] === "health" && method === "GET") {
-    return json({ success: true, data: { status: "VoiceKhata API is running (in-memory mode)" } });
+    return json({ success: true, data: { status: "ok", mode: "dev-inmemory" } });
+  }
+
+  // ── Public Customer Live Passbook (no auth required) ────────────────────
+  if (segments[0] === "passbook" && segments[1] && method === "GET") {
+    const token = segments[1];
+    const cust = store.customers.find(
+      (c) => c.passbookToken === token && c.isActive !== false && !c.passbookRevoked
+    );
+    if (!cust) {
+      return json({ success: false, message: "Passbook link not found or revoked." }, 404);
+    }
+    if (cust.passbookExpiresAt && new Date(cust.passbookExpiresAt).getTime() < Date.now()) {
+      return json({ success: false, message: "Passbook link has expired." }, 410);
+    }
+    cust.totalOwed = selfHealCustomerBalances(cust._id);
+    const owner = store.users.find((u) => u._id === cust.userId);
+    const tx = store.entries
+      .filter((e) => e.customerId === cust._id && !e.deletedAt)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map((e) => ({
+        _id: e._id,
+        type: e.type,
+        amount: e.amount,
+        remainingAmount: e.remainingAmount ?? 0,
+        status: e.status,
+        paymentMode: e.paymentMode || null,
+        note: e.note || null,
+        dueDate: e.dueDate || null,
+        createdAt: e.createdAt,
+      }));
+    const upiId = owner?.upiId || null;
+    const shopName = owner?.shopName || "Srutik Store";
+    const upiPayLink =
+      upiId && cust.totalOwed > 0
+        ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}&am=${cust.totalOwed}&cu=INR&tn=${encodeURIComponent(`Khata settlement for ${cust.name}`)}`
+        : null;
+    return json({
+      success: true,
+      data: {
+        customer: {
+          _id: cust._id,
+          name: cust.name,
+          phoneMasked: maskPhone(cust.phone),
+          totalOwed: cust.totalOwed,
+          advanceBalance: cust.advanceBalance || 0,
+          creditLimit: cust.creditLimit || 10000,
+          promiseDate: cust.promiseDate || null,
+          promiseNote: cust.promiseNote || null,
+        },
+        shop: {
+          shopName,
+          ownerName: owner?.name || "Merchant",
+          upiId,
+        },
+        entries: tx,
+        upiPayLink,
+      },
+    });
   }
 
   // ── /api/auth/* ────────────────────────────────────────────────────────
   if (segments[0] === "auth") {
+    if (segments[1] === "logout" && method === "POST") {
+      const res = json({ success: true, message: "Signed out." });
+      res.cookies.set("srutik_session", "", { httpOnly: true, path: "/", maxAge: 0 });
+      return res;
+    }
+
     if (segments[1] === "verify-token" && method === "POST") {
       const { idToken } = await readBody(request);
-      if (!idToken) return json({ success: false, message: "idToken is required." }, 400);
+      if (!idToken || typeof idToken !== "string") {
+        return json({ success: false, message: "idToken is required." }, 400);
+      }
 
-      let uid = `uid-${idToken.slice(0, 16)}`;
+      const isDemo = idToken.startsWith("demo-");
+      if (!isDemo) {
+        return json(
+          { success: false, message: "Firebase Admin token verification requires BACKEND_API_URL." },
+          401
+        );
+      }
+      if (!DEV_DEMO_ENABLED) {
+        return json({ success: false, message: "Demo login is disabled in production." }, 403);
+      }
+
+      let uid;
       let email = null;
       let phone = null;
       let name = "Demo Merchant";
-      let isDemo = idToken.startsWith("demo-");
 
-      if (isDemo) {
-        if (idToken.includes("@")) {
-          email = idToken.replace("demo-", "").toLowerCase().trim();
-          uid = `demo-uid-${email}`;
-        } else {
-          phone = idToken.replace("demo-", "+91");
-          uid = `demo-uid-${phone}`;
-        }
+      if (idToken.includes("@")) {
+        email = idToken.replace("demo-", "").toLowerCase().trim();
+        uid = `demo-uid-${email}`;
       } else {
-        email = "merchant@voicekhata.local";
+        phone = normalizeIndianPhone10(idToken.replace("demo-", ""));
+        uid = `demo-uid-${phone || idToken.slice(5)}`;
       }
 
       let user = store.users.find(
@@ -86,54 +390,104 @@ async function handle(request, { params }) {
           name,
           email,
           phone,
-          shopName: isDemo ? "VoiceKhata Demo Store" : null,
-          businessType: isDemo ? "Kirana" : null,
+          shopName: "Srutik Store",
+          businessType: "Kirana",
           language: "en",
           profilePhoto: null,
-          upiId: isDemo ? "demo@upi" : null,
-          onboardingIncomplete: !isDemo,
+          upiId: null,
+          ownerPinHash: null,
+          onboardingIncomplete: false,
           createdAt: new Date().toISOString(),
         };
         store.users.push(user);
         seedMerchantData(user._id);
       }
 
-      const token = signSessionToken({ id: user._id, firebaseUid: user.firebaseUid });
-      return json({ success: true, data: { token, user: userPayload(user), isNewUser } });
+      const token = buildTokenForUser(user);
+      const res = json({ success: true, data: { token, user: userPayload(user), isNewUser } });
+      res.cookies.set("srutik_session", token, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      return res;
     }
 
-    const user = getAuthUser(request);
-    if (!user) return json({ success: false, message: "Access denied: invalid or missing token." }, 401);
+    const auth = getAuthContext(request);
+    if (!auth) return json({ success: false, message: "Access denied: invalid or missing token." }, 401);
+    const { user, actor } = auth;
 
     if (segments[1] === "me" && method === "GET") {
-      return json({ success: true, data: { user: userPayload(user) } });
+      return json({
+        success: true,
+        data: {
+          user: {
+            ...userPayload(user),
+            role: actor.role,
+            activeStaffName: actor.name,
+          },
+        },
+      });
+    }
+
+    if (segments[1] === "switch-actor" && method === "POST") {
+      const { staffId, role, pin } = await readBody(request);
+      if (role === "owner" || !staffId) {
+        if (user.ownerPinHash && !verifySecret(pin || "", user.ownerPinHash)) {
+          return json({ success: false, message: "Invalid owner PIN." }, 403);
+        }
+        const token = buildTokenForUser(user, { role: "owner", staffId: null, actorName: "Owner Desk" });
+        return json({ success: true, data: { token, actor: { name: "Owner Desk", role: "owner" } } });
+      }
+      const member = store.staffMembers.find((s) => s._id === staffId && s.userId === user._id && s.active !== false);
+      if (!member) return json({ success: false, message: "Staff member not found." }, 404);
+      if (member.pinHash && !verifySecret(pin || "", member.pinHash)) {
+        return json({ success: false, message: "Invalid staff PIN." }, 403);
+      }
+      const nextActor = { name: member.name, role: member.role === "owner" ? "owner" : "munim", staffId: member._id };
+      const token = buildTokenForUser(user, {
+        role: nextActor.role,
+        staffId: member._id,
+        actorName: member.name,
+      });
+      return json({ success: true, data: { token, actor: nextActor } });
     }
 
     if (segments[1] === "complete-onboarding" && method === "POST") {
       const body = await readBody(request);
-      if (body.name !== undefined) user.name = body.name ? body.name.trim() : null;
-      if (body.shopName !== undefined) user.shopName = body.shopName ? body.shopName.trim() : null;
-      if (body.language !== undefined) user.language = body.language;
+      if (body.name !== undefined) user.name = body.name ? String(body.name).trim() : null;
+      if (body.shopName !== undefined) user.shopName = body.shopName ? String(body.shopName).trim() : null;
+      if (body.language !== undefined) {
+        const validLangs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+        if (validLangs.includes(body.language)) user.language = body.language;
+      }
       if (body.businessType !== undefined) user.businessType = body.businessType;
-      if (body.phone !== undefined) user.phone = body.phone ? body.phone.trim() : null;
-      if (body.email !== undefined) user.email = body.email ? body.email.trim() : null;
+      if (body.phone !== undefined) user.phone = body.phone ? normalizeIndianPhone10(body.phone) || String(body.phone).trim() : null;
+      if (body.email !== undefined) user.email = body.email ? String(body.email).trim() : null;
       if (body.profilePhoto !== undefined) user.profilePhoto = body.profilePhoto;
-      if (body.upiId !== undefined) user.upiId = body.upiId ? body.upiId.trim() : null;
+      if (body.upiId !== undefined) user.upiId = body.upiId ? String(body.upiId).trim() : null;
+      if (body.ownerPin && /^\d{4,6}$/.test(String(body.ownerPin))) {
+        user.ownerPinHash = hashSecret(String(body.ownerPin));
+      }
       if (user.shopName) user.onboardingIncomplete = false;
       seedMerchantData(user._id);
-      return json({ success: true, data: { user: userPayload(user) } });
+      const token = buildTokenForUser(user, { role: actor.role, staffId: actor.staffId, actorName: actor.name });
+      return json({ success: true, data: { token, user: userPayload(user) } });
     }
   }
 
   // ── Auth guard for all remaining routes ────────────────────────────────
-  const user = getAuthUser(request);
-  if (!user) {
-    return json({ success: false, message: "Access denied: no Bearer token provided." }, 401);
+  const auth = getAuthContext(request);
+  if (!auth) {
+    return json({ success: false, message: "Access denied: no valid session token provided." }, 401);
   }
+  const { user, actor } = auth;
+  const getActor = () => actor;
   const userId = user._id;
   seedMerchantData(userId);
 
-  // ── /api/voice/parse ───────────────────────────────────────────────────
+  // ── /api/voice/parse & /api/voice/parse-batch ──────────────────────────
   if (segments[0] === "voice" && segments[1] === "parse" && method === "POST") {
     const { text } = await readBody(request);
     if (!text || typeof text !== "string" || !text.trim()) {
@@ -142,23 +496,30 @@ async function handle(request, { params }) {
     if (text.length > 500) {
       return json({ success: false, message: "text cannot exceed 500 characters." }, 400);
     }
-    return json({ success: true, data: parseVoiceTranscript(text.trim()) });
+    return json({ success: true, data: parseVoiceTranscript(text.trim(), userId) });
+  }
+
+  if (segments[0] === "voice" && segments[1] === "parse-batch" && method === "POST") {
+    const { text } = await readBody(request);
+    if (!text || typeof text !== "string" || !text.trim()) {
+      return json({ success: false, message: "text is required." }, 400);
+    }
+    if (text.length > 1500) {
+      return json({ success: false, message: "text cannot exceed 1500 characters." }, 400);
+    }
+    return json({ success: true, data: parseVoiceBatchTranscript(text.trim()) });
   }
 
   // ── /api/customers ─────────────────────────────────────────────────────
   if (segments[0] === "customers") {
-    // GET /api/customers
+    // GET /api/customers (no N+1 recalculation on read; balances maintained on writes)
     if (segments.length === 1 && method === "GET") {
       const sort = url.searchParams.get("sort");
       let items = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
-      for (const c of items) {
-        c.totalOwed = selfHealCustomerBalances(c._id);
-        calculateRisk(c._id);
-      }
-      if (sort === "highDue") items.sort((a, b) => b.totalOwed - a.totalOwed);
+      if (sort === "highDue") items.sort((a, b) => (b.totalOwed || 0) - (a.totalOwed || 0));
       else if (sort === "recentActivity") items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
       else if (sort === "createdAt") items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-      else items.sort((a, b) => a.name.localeCompare(b.name));
+      else items.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.name.localeCompare(b.name));
 
       return json({
         success: true,
@@ -171,15 +532,23 @@ async function handle(request, { params }) {
 
     // POST /api/customers
     if (segments.length === 1 && method === "POST") {
-      const { name, phone } = await readBody(request);
+      const { name, phone, creditLimit } = await readBody(request);
       if (!name || !name.trim()) return json({ success: false, message: "name is required" }, 400);
       const now = new Date().toISOString();
+      const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
       const customer = {
         _id: makeId(),
         userId,
         name: name.trim(),
-        phone: phone || null,
+        phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
         totalOwed: 0,
+        totalOwedPaise: 0,
+        advanceBalance: 0,
+        advancePaise: 0,
+        creditLimit: Number(creditLimit) > 0 ? Number(creditLimit) : 10000,
+        passbookToken: generatePassbookToken(),
+        passbookExpiresAt: new Date(Date.now() + expiryDays * 86400000).toISOString(),
+        passbookRevoked: false,
         riskScore: "low",
         isActive: true,
         createdAt: now,
@@ -193,12 +562,94 @@ async function handle(request, { params }) {
     const customer = store.customers.find((c) => c._id === id && c.userId === userId);
     if (!customer) return json({ success: false, message: "Customer not found or access denied." }, 404);
 
+    // GET /api/customers/:id/installments
+    if (segments.length === 3 && segments[2] === "installments" && method === "GET") {
+      const list = store.installments
+        .filter((i) => i.customerId === id && i.userId === userId)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      return json({ success: true, data: { items: list } });
+    }
+
+    // POST /api/customers/:id/installments
+    if (segments.length === 3 && segments[2] === "installments" && method === "POST") {
+      const { totalAmount, parts = 3, frequencyDays = 7, title } = await readBody(request);
+      const numTotal = Number(totalAmount || customer.totalOwed || 0);
+      const numParts = Math.max(2, Math.min(12, Number(parts) || 3));
+      const freq = Math.max(1, Number(frequencyDays) || 7);
+      if (numTotal <= 0) {
+        return json({ success: false, message: "totalAmount must be greater than 0." }, 400);
+      }
+      const perPart = Math.floor(numTotal / numParts);
+      const remainder = numTotal - perPart * numParts;
+      const partList = [];
+      for (let i = 0; i < numParts; i++) {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + i * freq);
+        partList.push({
+          index: i + 1,
+          dueDate: dt.toISOString().split("T")[0],
+          amount: i === numParts - 1 ? perPart + remainder : perPart,
+          status: "pending",
+          paidAt: null,
+        });
+      }
+      const plan = {
+        _id: makeId(),
+        userId,
+        customerId: id,
+        title: (title && String(title).trim()) || `${numParts}-Part Split Plan`,
+        totalAmount: numTotal,
+        parts: partList,
+        createdAt: new Date().toISOString(),
+      };
+      store.installments.push(plan);
+      return json({ success: true, data: plan }, 201);
+    }
+
+    // POST /api/customers/:id/installments/:planId/pay-part
+    if (segments.length === 5 && segments[2] === "installments" && segments[4] === "pay-part" && method === "POST") {
+      const plan = store.installments.find((p) => p._id === segments[3] && p.customerId === id && p.userId === userId);
+      if (!plan) return json({ success: false, message: "Installment plan not found." }, 404);
+      const { partIndex, paymentMode = "cash" } = await readBody(request);
+      const part = plan.parts.find((pt) => pt.index === Number(partIndex));
+      if (!part) return json({ success: false, message: "Installment part not found." }, 404);
+      if (part.status === "paid") return json({ success: false, message: "Part already settled." }, 400);
+
+      const now = new Date().toISOString();
+      const actor = getActor(request);
+      part.status = "paid";
+      part.paidAt = now;
+
+      const payEntry = {
+        _id: makeId(),
+        userId,
+        customerId: id,
+        amount: part.amount,
+        remainingAmount: 0,
+        type: "payment",
+        paymentMode: ["cash", "upi", "bank"].includes(paymentMode) ? paymentMode : "cash",
+        status: "paid",
+        dueDate: null,
+        note: `${plan.title} · Part ${part.index}/${plan.parts.length}`,
+        recordedBy: actor.name,
+        deletedAt: null,
+        history: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.entries.push(payEntry);
+      customer.totalOwed = selfHealCustomerBalances(id);
+      calculateRisk(id);
+
+      return json({ success: true, data: { plan, customer, entry: populateEntry(payEntry) } });
+    }
+
     // GET /api/customers/:id/details
     if (segments.length === 3 && segments[2] === "details" && method === "GET") {
       customer.totalOwed = selfHealCustomerBalances(id);
       calculateRisk(id);
       const entries = store.entries
-        .filter((e) => e.customerId === id)
+        .filter((e) => e.customerId === id && !e.deletedAt)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       const totalTaken = entries.filter((e) => e.type === "credit").reduce((s, e) => s + e.amount, 0);
       const totalPaid = entries.filter((e) => e.type === "payment").reduce((s, e) => s + e.amount, 0);
@@ -221,6 +672,13 @@ async function handle(request, { params }) {
       if (body.name !== undefined) customer.name = String(body.name).trim();
       if (body.phone !== undefined) customer.phone = body.phone || null;
       if (body.isActive !== undefined) customer.isActive = Boolean(body.isActive);
+      if (body.pinned !== undefined) customer.pinned = Boolean(body.pinned);
+      if (body.creditLimit !== undefined) {
+        const lim = Number(body.creditLimit);
+        if (!isNaN(lim) && lim >= 0) customer.creditLimit = lim;
+      }
+      if (body.promiseDate !== undefined) customer.promiseDate = body.promiseDate || null;
+      if (body.promiseNote !== undefined) customer.promiseNote = body.promiseNote ? String(body.promiseNote).trim() : null;
       customer.updatedAt = new Date().toISOString();
       return json({ success: true, data: customer });
     }
@@ -228,11 +686,115 @@ async function handle(request, { params }) {
 
   // ── /api/entries ───────────────────────────────────────────────────────
   if (segments[0] === "entries") {
+    // GET /api/entries/trash
+    if (segments[1] === "trash" && segments.length === 2 && method === "GET") {
+      const items = store.entries
+        .filter((e) => e.userId === userId && e.deletedAt)
+        .sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt))
+        .map(populateEntry);
+      return json({ success: true, data: { items, total: items.length } });
+    }
+
+    // POST /api/entries/batch
+    if (segments[1] === "batch" && segments.length === 2 && method === "POST") {
+      const { entries: batch } = await readBody(request);
+      if (!Array.isArray(batch) || batch.length === 0) {
+        return json({ success: false, message: "entries array is required." }, 400);
+      }
+      const created = [];
+      const now = new Date().toISOString();
+      for (const item of batch) {
+        const numAmount = Number(item.amount);
+        if (!numAmount || isNaN(numAmount) || numAmount <= 0) continue;
+        const type = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type)
+          ? item.type
+          : "credit";
+        const paymentMode = type === "credit" ? null : item.paymentMode || "cash";
+
+        if (type === "cashbook_in" || type === "cashbook_out") {
+          const entry = {
+            _id: makeId(),
+            userId,
+            customerId: null,
+            amount: numAmount,
+            remainingAmount: 0,
+            type,
+            paymentMode,
+            status: "paid",
+            dueDate: item.dueDate || null,
+            note: item.note || null,
+            voiceTranscript: item.voiceTranscript || null,
+            proofUrl: null,
+            deletedAt: null,
+            history: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+          store.entries.push(entry);
+          created.push(populateEntry(entry));
+          continue;
+        }
+
+        let customer = null;
+        if (item.customerId) {
+          customer = store.customers.find((c) => c._id === item.customerId && c.userId === userId);
+        }
+        if (!customer && item.customerName && String(item.customerName).trim()) {
+          const target = String(item.customerName).trim().toLowerCase();
+          customer = store.customers.find(
+            (c) => c.userId === userId && c.isActive !== false && c.name.toLowerCase() === target
+          );
+          if (!customer) {
+            customer = {
+              _id: makeId(),
+              userId,
+              name: String(item.customerName).trim(),
+              phone: item.phone || null,
+              totalOwed: 0,
+              riskScore: "low",
+              pinned: false,
+              promiseDate: null,
+              promiseNote: null,
+              isActive: true,
+              createdAt: now,
+              updatedAt: now,
+            };
+            store.customers.push(customer);
+          }
+        }
+        if (!customer) continue;
+
+        const entry = {
+          _id: makeId(),
+          userId,
+          customerId: customer._id,
+          amount: numAmount,
+          remainingAmount: type === "credit" ? numAmount : 0,
+          type,
+          paymentMode,
+          status: type === "credit" ? "pending" : "paid",
+          dueDate: item.dueDate || null,
+          note: item.note || (type === "credit" ? "Voice batch credit" : `Payment via ${paymentMode}`),
+          voiceTranscript: item.voiceTranscript || null,
+          proofUrl: null,
+          deletedAt: null,
+          history: [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        store.entries.push(entry);
+        selfHealCustomerBalances(customer._id);
+        calculateRisk(customer._id);
+        created.push(populateEntry(entry));
+      }
+      return json({ success: true, data: { items: created, count: created.length } }, 201);
+    }
+
     // GET /api/entries/customer/:customerId
     if (segments[1] === "customer" && segments[2] && method === "GET") {
       const customerId = segments[2];
       const entries = store.entries
-        .filter((e) => e.userId === userId && e.customerId === customerId)
+        .filter((e) => e.userId === userId && e.customerId === customerId && !e.deletedAt)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       return json({ success: true, data: entries });
     }
@@ -242,14 +804,16 @@ async function handle(request, { params }) {
       const customerId = url.searchParams.get("customerId");
       const type = url.searchParams.get("type");
       const status = url.searchParams.get("status");
+      const includeEdited = url.searchParams.get("hasHistory") === "true";
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 20);
       const sort = url.searchParams.get("sort") || "-createdAt";
 
-      let items = store.entries.filter((e) => e.userId === userId);
+      let items = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
       if (customerId) items = items.filter((e) => e.customerId === customerId);
       if (type) items = items.filter((e) => e.type === type);
       if (status) items = items.filter((e) => e.status === status);
+      if (includeEdited) items = items.filter((e) => Array.isArray(e.history) && e.history.length > 0);
 
       const desc = sort.startsWith("-");
       const key = desc ? sort.slice(1) : sort;
@@ -275,7 +839,7 @@ async function handle(request, { params }) {
     // POST /api/entries
     if (segments.length === 1 && method === "POST") {
       const body = await readBody(request);
-      const { customerId, customerName, amount, type, status: rawStatus, dueDate, note, voiceTranscript, proofUrl, phone } = body;
+      const { customerId, customerName, amount, type, status: rawStatus, dueDate, note, voiceTranscript, proofUrl, phone, paymentMode: rawMode } = body;
       const numAmount = Number(amount);
 
       if (!amount || isNaN(numAmount) || numAmount <= 0) {
@@ -285,6 +849,20 @@ async function handle(request, { params }) {
         return json({ success: false, message: "type must be credit, payment, cashbook_in, or cashbook_out." }, 400);
       }
 
+      const idemKey = request.headers.get("idempotency-key") || body.idempotencyKey;
+      if (idemKey) {
+        const scopedKey = `${userId}:${idemKey}`;
+        const existingId = store.idempotencyMap[scopedKey];
+        if (existingId) {
+          const existing = store.entries.find((e) => e._id === existingId);
+          if (existing) {
+            return json({ success: true, data: { entry: populateEntry(existing), idempotentReplay: true } }, 200);
+          }
+        }
+      }
+
+      const paymentMode =
+        type === "credit" ? null : ["cash", "upi", "bank"].includes(rawMode) ? rawMode : "cash";
       const now = new Date().toISOString();
       if (type === "cashbook_in" || type === "cashbook_out") {
         const entry = {
@@ -292,17 +870,24 @@ async function handle(request, { params }) {
           userId,
           customerId: null,
           amount: numAmount,
+          amountPaise: rupeesToPaise(numAmount),
           remainingAmount: 0,
+          remainingPaise: 0,
           type,
+          paymentMode,
           status: "paid",
           dueDate: dueDate || null,
           note: note || null,
           voiceTranscript: voiceTranscript || null,
           proofUrl: proofUrl || null,
+          recordedBy: actor.name,
+          deletedAt: null,
+          history: [],
           createdAt: now,
           updatedAt: now,
         };
         store.entries.push(entry);
+        if (idemKey) store.idempotencyMap[`${userId}:${idemKey}`] = entry._id;
         return json({ success: true, data: { entry } }, 201);
       }
 
@@ -324,13 +909,24 @@ async function handle(request, { params }) {
         customer = store.customers.find((c) => c.userId === userId && c.isActive !== false && c.name.toLowerCase() === target);
         if (!customer) {
           isNew = true;
+          const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
           customer = {
             _id: makeId(),
             userId,
             name: customerName.trim(),
-            phone: phone || null,
+            phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
             totalOwed: 0,
+            totalOwedPaise: 0,
+            advanceBalance: 0,
+            advancePaise: 0,
+            creditLimit: 10000,
+            passbookToken: generatePassbookToken(),
+            passbookExpiresAt: new Date(Date.now() + expiryDays * 86400000).toISOString(),
+            passbookRevoked: false,
             riskScore: "low",
+            pinned: false,
+            promiseDate: null,
+            promiseNote: null,
             isActive: true,
             createdAt: now,
             updatedAt: now,
@@ -344,16 +940,23 @@ async function handle(request, { params }) {
         userId,
         customerId: customer._id,
         amount: numAmount,
+        amountPaise: rupeesToPaise(numAmount),
         remainingAmount: type === "credit" ? numAmount : 0,
+        remainingPaise: type === "credit" ? rupeesToPaise(numAmount) : 0,
         type,
-        status: rawStatus || (type === "credit" ? "pending" : "paid"),
+        paymentMode,
+        status: type === "credit" ? "pending" : "paid",
         dueDate: dueDate || null,
         note: note || null,
         voiceTranscript: voiceTranscript || null,
         proofUrl: proofUrl || null,
+        recordedBy: actor.name,
+        deletedAt: null,
+        history: [],
         createdAt: now,
         updatedAt: now,
       };
+      if (idemKey) store.idempotencyMap[`${userId}:${idemKey}`] = entry._id;
       store.entries.push(entry);
       selfHealCustomerBalances(customer._id);
       calculateRisk(customer._id);
@@ -386,16 +989,70 @@ async function handle(request, { params }) {
       return json({ success: true, data: populateEntry(entry) });
     }
 
-    // DELETE /api/entries/:id
-    if (segments.length === 2 && method === "DELETE") {
+    // PATCH /api/entries/:id (edit entry with audit history)
+    if (segments.length === 2 && method === "PATCH") {
+      const body = await readBody(request);
+      const before = { amount: entry.amount, type: entry.type, note: entry.note, dueDate: entry.dueDate, paymentMode: entry.paymentMode || null };
+      const changes = [];
+      if (body.amount !== undefined) {
+        const num = Number(body.amount);
+        if (isNaN(num) || num <= 0) return json({ success: false, message: "amount must be positive." }, 400);
+        if (num !== entry.amount) { changes.push({ field: "amount", from: entry.amount, to: num }); entry.amount = num; }
+      }
+      if (body.note !== undefined && body.note !== entry.note) {
+        changes.push({ field: "note", from: entry.note || "", to: body.note || "" });
+        entry.note = body.note ? String(body.note).trim() : null;
+      }
+      if (body.dueDate !== undefined && body.dueDate !== entry.dueDate) {
+        changes.push({ field: "dueDate", from: entry.dueDate || "", to: body.dueDate || "" });
+        entry.dueDate = body.dueDate || null;
+      }
+      if (body.paymentMode !== undefined && body.paymentMode !== entry.paymentMode) {
+        const valid = ["cash", "upi", "bank"].includes(body.paymentMode) ? body.paymentMode : null;
+        changes.push({ field: "paymentMode", from: entry.paymentMode || "none", to: valid || "none" });
+        entry.paymentMode = valid;
+      }
+      if (body.type !== undefined && ["credit", "payment", "cashbook_in", "cashbook_out"].includes(body.type) && body.type !== entry.type) {
+        changes.push({ field: "type", from: entry.type, to: body.type });
+        entry.type = body.type;
+      }
+      const now = new Date().toISOString();
+      if (changes.length > 0) {
+        if (!Array.isArray(entry.history)) entry.history = [];
+        entry.history.push({ editedAt: now, changes, before });
+        entry.updatedAt = now;
+        if (entry.customerId) { selfHealCustomerBalances(entry.customerId); calculateRisk(entry.customerId); }
+      }
+      return json({ success: true, data: populateEntry(entry) });
+    }
+
+    // POST /api/entries/:id/restore
+    if (segments[2] === "restore" && method === "POST") {
+      entry.deletedAt = null;
+      entry.updatedAt = new Date().toISOString();
+      if (entry.customerId) { selfHealCustomerBalances(entry.customerId); calculateRisk(entry.customerId); }
+      return json({ success: true, data: populateEntry(entry) });
+    }
+
+    // DELETE /api/entries/:id/permanent
+    if (segments[2] === "permanent" && method === "DELETE") {
+      const actor = getActor(request);
+      if (actor.role === "munim") {
+        return json({ success: false, message: "Only Owner Desk can permanently delete ledger entries." }, 403);
+      }
       const idx = store.entries.findIndex((e) => e._id === id);
       const custId = entry.customerId;
       store.entries.splice(idx, 1);
-      if (custId) {
-        selfHealCustomerBalances(custId);
-        calculateRisk(custId);
-      }
-      return json({ success: true, message: "Transaction cancelled successfully." });
+      if (custId) { selfHealCustomerBalances(custId); calculateRisk(custId); }
+      return json({ success: true, message: "Entry permanently deleted." });
+    }
+
+    // DELETE /api/entries/:id (soft delete -> Trash)
+    if (segments.length === 2 && method === "DELETE") {
+      entry.deletedAt = new Date().toISOString();
+      entry.updatedAt = entry.deletedAt;
+      if (entry.customerId) { selfHealCustomerBalances(entry.customerId); calculateRisk(entry.customerId); }
+      return json({ success: true, message: "Moved to Trash.", data: { id: entry._id, deletedAt: entry.deletedAt } });
     }
 
     // PATCH /api/entries/:id/status
@@ -426,9 +1083,12 @@ async function handle(request, { params }) {
         amount: numPaid,
         remainingAmount: 0,
         type: "payment",
+        paymentMode: ["cash", "upi", "bank"].includes(paymentMethod) ? paymentMethod : "cash",
         status: "paid",
         dueDate: null,
         note: `Payment via ${paymentMethod}`,
+        deletedAt: null,
+        history: [],
         createdAt: now,
         updatedAt: now,
       };
@@ -464,7 +1124,7 @@ async function handle(request, { params }) {
   // ── /api/dashboard/* ───────────────────────────────────────────────────
   if (segments[0] === "dashboard") {
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
-    const entries = store.entries.filter((e) => e.userId === userId);
+    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
     for (const c of customers) {
       c.totalOwed = selfHealCustomerBalances(c._id);
       calculateRisk(c._id);
@@ -519,7 +1179,7 @@ async function handle(request, { params }) {
 
       const aiInsights = [
         `Collection rate is ${collectionRate}% of total credit issued.`,
-        "Send payment reminders on Tuesday mornings — merchants see 34% better response rates.",
+        "Send payment reminders on Tuesday mornings, merchants see 34% better response rates.",
         "Top 3 customers typically account for 60%+ of your outstanding balance.",
       ];
       if (oldestOverdue) {
@@ -527,7 +1187,7 @@ async function handle(request, { params }) {
         const days = Math.max(1, Math.round((Date.now() - new Date(oldestOverdue.dueDate || oldestOverdue.createdAt).getTime()) / (1000 * 60 * 60 * 24)));
         aiInsights.unshift(`${cust?.name || "A customer"} has been overdue for ${days} day${days !== 1 ? "s" : ""}. Follow up today.`);
       } else {
-        aiInsights.unshift("All customers are current — outstanding risk is low. Great work!");
+        aiInsights.unshift("All customers are current, outstanding risk is low. Great work!");
       }
 
       return json({
@@ -546,12 +1206,61 @@ async function handle(request, { params }) {
       const paymentsTotal = entries.filter((e) => e.type === "payment").reduce((s, e) => s + e.amount, 0);
       return json({
         success: true,
+        data: { todayCollection: paymentsTotal, weeklyCollection: paymentsTotal, monthlyCollection: paymentsTotal, pendingAmount: totalPending, collectionRate },
+      });
+    }
+
+    if (segments[1] === "galla-close" && segments[2] === "snapshot" && method === "POST") {
+      const body = await readBody(request);
+      const targetDate = body?.date || toISTDateKey(new Date());
+      const snapshot = {
+        _id: makeId(),
+        userId,
+        date: targetDate,
+        countedCash: Number(body?.countedCash || 0),
+        expectedDrawerCash: Number(body?.expectedDrawerCash || 0),
+        variance: Number(body?.countedCash || 0) - Number(body?.expectedDrawerCash || 0),
+        denominations: body?.denominations || {},
+        closedBy: actor.name,
+        closedAt: new Date().toISOString(),
+      };
+      const existingIdx = store.gallaSnapshots.findIndex((s) => s.userId === userId && s.date === targetDate);
+      if (existingIdx >= 0) store.gallaSnapshots[existingIdx] = snapshot;
+      else store.gallaSnapshots.push(snapshot);
+      return json({ success: true, data: snapshot }, 201);
+    }
+
+    if (segments[1] === "galla-close" && method === "GET") {
+      const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
+      const dayEntries = entries
+        .filter((e) => toISTDateKey(e.createdAt) === targetDate)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+      const sumBy = (fn) => dayEntries.filter(fn).reduce((s, e) => s + Number(e.amount || 0), 0);
+      const cashReceived = sumBy((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash");
+      const upiReceived = sumBy((e) => e.type === "payment" && e.paymentMode === "upi");
+      const bankReceived = sumBy((e) => e.type === "payment" && e.paymentMode === "bank");
+      const udhaarGiven = sumBy((e) => e.type === "credit");
+      const cashbookIn = sumBy((e) => e.type === "cashbook_in");
+      const cashbookOut = sumBy((e) => e.type === "cashbook_out");
+      const expectedDrawerCash = cashReceived + cashbookIn - cashbookOut;
+      const snapshot = store.gallaSnapshots.find((s) => s.userId === userId && s.date === targetDate) || null;
+
+      return json({
+        success: true,
         data: {
-          todayCollection: paymentsTotal,
-          weeklyCollection: paymentsTotal,
-          monthlyCollection: paymentsTotal,
-          pendingAmount: totalPending,
-          collectionRate,
+          date: targetDate,
+          cashReceived,
+          upiReceived,
+          bankReceived,
+          udhaarGiven,
+          cashbookIn,
+          cashbookOut,
+          expectedDrawerCash,
+          totalCollected: cashReceived + upiReceived + bankReceived,
+          count: dayEntries.length,
+          snapshot,
+          entries: dayEntries.map(populateEntry),
         },
       });
     }
@@ -583,17 +1292,18 @@ async function handle(request, { params }) {
     );
 
     if (segments[1] === "send" && method === "POST") {
-      const { customerId, entryId, tone = "friendly", message } = await readBody(request);
+      const { customerId, entryId, tone = "polite", language, message } = await readBody(request);
       const customer = store.customers.find((c) => c._id === customerId && c.userId === userId);
       if (!customer) return json({ success: false, message: "Customer not found or access denied." }, 404);
-      const entry = entryId ? store.entries.find((e) => e._id === entryId) : null;
+      const entry = entryId ? store.entries.find((e) => e._id === entryId && !e.deletedAt) : null;
       const finalMessage =
         message ||
         buildReminderMessage(
-          user.language || "en",
+          language || user.language || "en",
           customer.name,
           entry ? entry.remainingAmount ?? entry.amount : customer.totalOwed,
-          user.shopName || "VoiceKhata"
+          user.shopName || "Srutik",
+          tone
         );
       const whatsappLink = buildWhatsAppLink(customer.phone, finalMessage);
       const now = new Date().toISOString();
@@ -650,6 +1360,345 @@ async function handle(request, { params }) {
       store.reminders.splice(idx, 1);
       return json({ success: true, message: "Reminder deleted successfully" });
     }
+  }
+
+  // ── /api/suppliers (Vyapari / Wholesaler Khata) ────────────────────────
+  if (segments[0] === "suppliers") {
+    if (segments.length === 1 && method === "GET") {
+      const items = store.suppliers
+        .filter((s) => s.userId === userId && s.isActive !== false)
+        .map((s) => ({ ...s, totalPayable: selfHealSupplierBalances(s._id) }))
+        .sort((a, b) => b.totalPayable - a.totalPayable);
+      return json({ success: true, data: { items } });
+    }
+
+    if (segments.length === 1 && method === "POST") {
+      const { name, phone, category, dueDate } = await readBody(request);
+      if (!name || !String(name).trim()) return json({ success: false, message: "Supplier name is required." }, 400);
+      const now = new Date().toISOString();
+      const sup = {
+        _id: makeId(),
+        userId,
+        name: String(name).trim(),
+        phone: phone || null,
+        category: category || "Wholesale",
+        totalPayable: 0,
+        dueDate: dueDate || null,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.suppliers.push(sup);
+      return json({ success: true, data: sup }, 201);
+    }
+
+    const supId = segments[1];
+    const supplier = store.suppliers.find((s) => s._id === supId && s.userId === userId && s.isActive !== false);
+    if (!supplier) return json({ success: false, message: "Supplier not found." }, 404);
+
+    if (segments.length === 2 && method === "GET") {
+      supplier.totalPayable = selfHealSupplierBalances(supId);
+      const entries = store.supplierEntries
+        .filter((e) => e.supplierId === supId)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      return json({ success: true, data: { supplier, entries } });
+    }
+
+    if (segments.length === 3 && segments[2] === "entries" && method === "POST") {
+      const { type, amount, note, paymentMode, invoiceRef } = await readBody(request);
+      const num = Number(amount);
+      if (!["purchase", "payment"].includes(type)) {
+        return json({ success: false, message: "type must be purchase or payment." }, 400);
+      }
+      if (!num || isNaN(num) || num <= 0) {
+        return json({ success: false, message: "amount must be positive." }, 400);
+      }
+      const actor = getActor(request);
+      const now = new Date().toISOString();
+      const entry = {
+        _id: makeId(),
+        userId,
+        supplierId: supId,
+        type,
+        amount: num,
+        note: note || (type === "purchase" ? "Stock purchase bill" : "Supplier payment"),
+        paymentMode: type === "payment" ? paymentMode || "bank" : null,
+        invoiceRef: invoiceRef || null,
+        recordedBy: actor.name,
+        createdAt: now,
+      };
+      store.supplierEntries.push(entry);
+      supplier.totalPayable = selfHealSupplierBalances(supId);
+      return json({ success: true, data: { entry, supplier } }, 201);
+    }
+
+    if (segments.length === 2 && method === "DELETE") {
+      supplier.isActive = false;
+      return json({ success: true, message: "Supplier archived." });
+    }
+  }
+
+  // ── /api/catalog (Rate Book & Inventory) ───────────────────────────────
+  if (segments[0] === "catalog") {
+    if (segments.length === 1 && method === "GET") {
+      const items = store.catalog
+        .filter((i) => i.userId === userId)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return json({ success: true, data: { items } });
+    }
+    if (segments.length === 1 && method === "POST") {
+      const { name, rate, unit = "pcs", stockQty = 10, lowStockThreshold = 5, category = "General" } = await readBody(request);
+      if (!name || !String(name).trim() || !Number(rate)) {
+        return json({ success: false, message: "Item name and rate are required." }, 400);
+      }
+      const item = {
+        _id: makeId(),
+        userId,
+        name: String(name).trim(),
+        rate: Number(rate),
+        unit: String(unit).trim() || "pcs",
+        stockQty: Number(stockQty) || 0,
+        lowStockThreshold: Number(lowStockThreshold) || 5,
+        category: String(category).trim() || "General",
+        updatedAt: new Date().toISOString(),
+      };
+      store.catalog.push(item);
+      return json({ success: true, data: item }, 201);
+    }
+    const item = store.catalog.find((i) => i._id === segments[1] && i.userId === userId);
+    if (!item) return json({ success: false, message: "Catalog item not found." }, 404);
+    if (method === "PATCH") {
+      const body = await readBody(request);
+      if (body.name !== undefined) item.name = String(body.name).trim();
+      if (body.rate !== undefined) item.rate = Number(body.rate);
+      if (body.unit !== undefined) item.unit = String(body.unit).trim();
+      if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty));
+      if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta));
+      if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold));
+      item.updatedAt = new Date().toISOString();
+      return json({ success: true, data: item });
+    }
+    if (method === "DELETE") {
+      const idx = store.catalog.findIndex((i) => i._id === item._id);
+      if (idx !== -1) store.catalog.splice(idx, 1);
+      return json({ success: true, message: "Catalog item removed." });
+    }
+  }
+
+  // ── /api/subscriptions (Daily Milk / Water / Tiffin Passbooks) ─────────
+  if (segments[0] === "subscriptions") {
+    if (segments.length === 1 && method === "GET") {
+      const items = store.subscriptions.filter((s) => s.userId === userId);
+      return json({ success: true, data: { items } });
+    }
+    if (segments.length === 1 && method === "POST") {
+      const { customerId, customerName, itemName, dailyRate, unitLabel = "1 Unit" } = await readBody(request);
+      let cust = customerId ? store.customers.find((c) => c._id === customerId && c.userId === userId) : null;
+      if (!cust && customerName) {
+        cust = store.customers.find((c) => c.userId === userId && c.name.toLowerCase() === String(customerName).trim().toLowerCase());
+      }
+      if (!cust) return json({ success: false, message: "Valid customer required." }, 400);
+      if (!itemName || !Number(dailyRate)) return json({ success: false, message: "itemName and dailyRate required." }, 400);
+      const sub = {
+        _id: makeId(),
+        userId,
+        customerId: cust._id,
+        customerName: cust.name,
+        itemName: String(itemName).trim(),
+        dailyRate: Number(dailyRate),
+        unitLabel,
+        status: "active",
+        deliveryLog: {},
+        billedAmount: 0,
+        createdAt: new Date().toISOString(),
+      };
+      store.subscriptions.push(sub);
+      return json({ success: true, data: sub }, 201);
+    }
+
+    const sub = store.subscriptions.find((s) => s._id === segments[1] && s.userId === userId);
+    if (!sub) return json({ success: false, message: "Subscription passbook not found." }, 404);
+
+    if (segments[2] === "toggle-day" && method === "POST") {
+      const { date, state } = await readBody(request);
+      const dayKey = date || new Date().toISOString().split("T")[0];
+      const current = sub.deliveryLog[dayKey];
+      const nextState = state || (current === "delivered" ? "paused" : "delivered");
+      sub.deliveryLog[dayKey] = nextState;
+      return json({ success: true, data: sub });
+    }
+
+    if (segments[2] === "bill" && method === "POST") {
+      const deliveredDays = Object.values(sub.deliveryLog || {}).filter((v) => v === "delivered").length;
+      if (deliveredDays === 0) return json({ success: false, message: "No delivered days to bill yet." }, 400);
+      const billAmt = deliveredDays * Number(sub.dailyRate || 0);
+      const now = new Date().toISOString();
+      const actor = getActor(request);
+      const entry = {
+        _id: makeId(),
+        userId,
+        customerId: sub.customerId,
+        amount: billAmt,
+        remainingAmount: billAmt,
+        type: "credit",
+        paymentMode: null,
+        status: "pending",
+        dueDate: null,
+        note: `${sub.itemName} (${deliveredDays} days passbook bill)`,
+        recordedBy: actor.name,
+        deletedAt: null,
+        history: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.entries.push(entry);
+      selfHealCustomerBalances(sub.customerId);
+      calculateRisk(sub.customerId);
+      sub.billedAmount = Number(sub.billedAmount || 0) + billAmt;
+      sub.deliveryLog = {};
+      return json({ success: true, data: { subscription: sub, entry: populateEntry(entry), billedAmount: billAmt } });
+    }
+
+    if (segments.length === 2 && method === "DELETE") {
+      const idx = store.subscriptions.findIndex((s) => s._id === sub._id);
+      if (idx !== -1) store.subscriptions.splice(idx, 1);
+      return json({ success: true, message: "Subscription removed." });
+    }
+  }
+
+  // ── /api/staff (Munim / Counter Desk Mode) ──────────────────────────────
+  if (segments[0] === "staff") {
+    if (segments.length === 1 && method === "GET") {
+      const items = store.staffMembers
+        .filter((s) => s.userId === userId)
+        .map(({ pinHash, ...safe }) => safe);
+      return json({ success: true, data: { items } });
+    }
+    if (segments.length === 1 && method === "POST") {
+      if (actor.role !== "owner") {
+        return json({ success: false, message: "Only the shop owner can add staff members." }, 403);
+      }
+      const { name, role = "munim", pin } = await readBody(request);
+      if (!name || !String(name).trim()) return json({ success: false, message: "Staff name required." }, 400);
+      const pinStr = pin ? String(pin).trim() : null;
+      if (pinStr && !/^\d{4,6}$/.test(pinStr)) {
+        return json({ success: false, message: "Staff PIN must be 4 to 6 digits." }, 400);
+      }
+      const member = {
+        _id: makeId(),
+        userId,
+        name: String(name).trim(),
+        role: role === "owner" ? "owner" : "munim",
+        pinHash: pinStr ? hashSecret(pinStr) : null,
+        active: true,
+      };
+      store.staffMembers.push(member);
+      const { pinHash, ...safe } = member;
+      return json({ success: true, data: safe }, 201);
+    }
+    if (segments.length === 2 && method === "DELETE") {
+      if (actor.role !== "owner") {
+        return json({ success: false, message: "Only the shop owner can remove staff members." }, 403);
+      }
+      const idx = store.staffMembers.findIndex((s) => s._id === segments[1] && s.userId === userId && s.role !== "owner");
+      if (idx === -1) return json({ success: false, message: "Cannot delete primary owner or missing staff." }, 400);
+      store.staffMembers.splice(idx, 1);
+      return json({ success: true, message: "Staff removed." });
+    }
+  }
+
+  // ── /api/ml/overview ─────────────────────────────────────────────────────
+  if (segments[0] === "ml" && segments[1] === "overview" && method === "GET") {
+    const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+    for (const c of customers) {
+      c.totalOwed = selfHealCustomerBalances(c._id);
+      calculateRisk(c._id);
+    }
+    const overview = buildMLOverview({ customers, entries });
+    return json({ success: true, data: overview });
+  }
+
+  // ── /api/ai/chat & /api/slm/chat (Srutik AI Assistant) ───────────────────
+  if ((segments[0] === "ai" || segments[0] === "slm") && segments[1] === "chat" && method === "POST") {
+    const body = await readBody(request);
+    const queryText = body?.query || body?.message || body?.prompt || "";
+    const language = body?.language;
+    if (!String(queryText).trim()) {
+      return json({ success: false, message: "query is required." }, 400);
+    }
+    const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+    for (const c of customers) {
+      c.totalOwed = selfHealCustomerBalances(c._id);
+      calculateRisk(c._id);
+    }
+    const suppliers = store.suppliers.filter((s) => s.userId === userId && s.isActive !== false);
+    for (const s of suppliers) selfHealSupplierBalances(s._id);
+    const catalog = store.catalog.filter((i) => i.userId === userId);
+    const subscriptions = store.subscriptions.filter((s) => s.userId === userId);
+    const parsedVoice = parseVoiceTranscript(String(queryText).trim(), userId);
+
+    const response = runSrutikAI({
+      query: String(queryText).trim(),
+      parsedVoice,
+      preferredLang: language || user.language || "en",
+      storeContext: { user, customers, entries, suppliers, catalog, subscriptions },
+    });
+    return json({ success: true, data: response });
+  }
+
+  // ── /api/reports/eod-digest (One-Tap Evening Shop WhatsApp Summary) ──────
+  if (segments[0] === "reports" && segments[1] === "eod-digest" && method === "GET") {
+    const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
+    const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+    const suppliers = store.suppliers.filter((s) => s.userId === userId && s.isActive !== false);
+    for (const c of customers) selfHealCustomerBalances(c._id);
+    for (const s of suppliers) selfHealSupplierBalances(s._id);
+
+    const dayEntries = entries.filter((e) => toISTDateKey(e.createdAt) === targetDate);
+    const sum = (fn) => dayEntries.filter(fn).reduce((acc, e) => acc + Number(e.amount || 0), 0);
+    const cash = sum((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash");
+    const upi = sum((e) => e.type === "payment" && e.paymentMode === "upi");
+    const bank = sum((e) => e.type === "payment" && e.paymentMode === "bank");
+    const sales = sum((e) => e.type === "cashbook_in");
+    const expense = sum((e) => e.type === "cashbook_out");
+    const udhaar = sum((e) => e.type === "credit");
+    const totalPending = customers.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
+    const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
+    const tomorrow = addDaysIST(targetDate, 1);
+    const promises = customers.filter((c) => c.promiseDate === targetDate || c.promiseDate === tomorrow);
+    const ml = buildMLOverview({ customers, entries });
+
+    const digestText = [
+      `*${user.shopName || "Srutik Store"}: Evening Shop Report (${targetDate})*`,
+      `────────────────────`,
+      `Cash Collected: ₹${(cash + sales).toLocaleString("en-IN")}`,
+      `UPI + Bank: ₹${(upi + bank).toLocaleString("en-IN")}`,
+      `Shop Expenses: ₹${expense.toLocaleString("en-IN")}`,
+      `Udhaar Given Today: ₹${udhaar.toLocaleString("en-IN")}`,
+      ``,
+      `*Shop Balances*`,
+      `• To Collect (Customers): ₹${totalPending.toLocaleString("en-IN")}`,
+      `• To Pay (Suppliers): ₹${totalPayable.toLocaleString("en-IN")}`,
+      `• Expected Collection (Next 7 Days): ₹${ml.cashflow7d.predictedInflowTotal.toLocaleString("en-IN")}`,
+      promises.length ? `\n*Follow-ups Due*: ${promises.map((p) => `${p.name} (₹${Number(p.totalOwed || 0).toLocaleString("en-IN")})`).join(", ")}` : "",
+      `\nSent via Srutik Digital Khata`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return json({
+      success: true,
+      data: {
+        date: targetDate,
+        digestText,
+        message: digestText,
+        whatsappUrl: buildWhatsAppLink(user.phone, digestText),
+        stats: { cash, upi, bank, sales, expense, udhaar, totalPending, totalPayable, predicted7d: ml.cashflow7d.predictedInflowTotal },
+      },
+    });
   }
 
   return json({ success: false, message: "Route not found" }, 404);

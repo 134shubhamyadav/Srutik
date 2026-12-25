@@ -1,7 +1,7 @@
 /**
- * ta.js — Tamil (தமிழ்)
+ * ta.js, Tamil (தமிழ்)
  *
- * Tamil is a Dravidian language — structurally distinct from all other
+ * Tamil is a Dravidian language, structurally distinct from all other
  * supported locales.  No shared fallback with Hindi/Devanagari is appropriate,
  * so fallback is set to "en" for any future missing keys.
  *
@@ -22,7 +22,7 @@ module.exports = {
     code:     "ta",
     name:     "தமிழ்",
     script:   "Tamil",
-    fallback: "en",     // Dravidian — no meaningful overlap with Hindi
+    fallback: "en",     // Dravidian, no meaningful overlap with Hindi
     locale:   "ta-IN",
   },
 
@@ -39,7 +39,7 @@ module.exports = {
     amountPaid:     "செலுத்திய தொகை",
     balance:        "மீதி",
     status:         "நிலை",
-    poweredBy:      "VoiceKhata மூலம்",
+    poweredBy:      "Srutik மூலம்",
     statusLabels: {
       paid:    "செலுத்தப்பட்டது",
       partial: "பகுதியாக செலுத்தப்பட்டது",
@@ -54,16 +54,16 @@ module.exports = {
   // ── Reminders ─────────────────────────────────────────────────────────────
   reminders: {
     friendly: {
-      normal:  "வணக்கம் {name}! 🙏 ஒரு சிறிய நினைவூட்டல் — உங்களிடம் ₹{amount} நிலுவையில் உள்ளது{due}। வசதியான நேரத்தில் செலுத்துங்கள்। — {shop}",
-      overdue: "வணக்கம் {name}! உங்கள் ₹{amount} தொகை{due} கொஞ்சம் தாமதமாகிவிட்டது.{partial} எப்போது வருவீர்கள்? — {shop}",
+      normal:  "வணக்கம் {name}! 🙏 ஒரு சிறிய நினைவூட்டல், உங்களிடம் ₹{amount} நிலுவையில் உள்ளது{due}। வசதியான நேரத்தில் செலுத்துங்கள்। - {shop}",
+      overdue: "வணக்கம் {name}! உங்கள் ₹{amount} தொகை{due} கொஞ்சம் தாமதமாகிவிட்டது.{partial} எப்போது வருவீர்கள்? - {shop}",
     },
     normal: {
-      normal:  "{name}, ₹{amount} இன்னும் நிலுவையில் உள்ளது{due}.{partial} தயவுசெய்து செலுத்துங்கள். — {shop}",
-      overdue: "{name}, ₹{amount} தொகை{due} நிலுவையில் உள்ளது.{partial} விரைவில் தீர்க்கவும். — {shop}",
+      normal:  "{name}, ₹{amount} இன்னும் நிலுவையில் உள்ளது{due}.{partial} தயவுசெய்து செலுத்துங்கள். - {shop}",
+      overdue: "{name}, ₹{amount} தொகை{due} நிலுவையில் உள்ளது.{partial} விரைவில் தீர்க்கவும். - {shop}",
     },
     strict: {
-      normal:  "{name}, ₹{amount} தொகை{due} இன்னும் வரவில்லை.{partial} உடனே செலுத்துங்கள். — {shop}",
-      overdue: "{name}, அறிவிப்பு: ₹{amount} தாமதமாகிவிட்டது{due}.{partial} இன்றே செலுத்துங்கள், இல்லையெனில் நடவடிக்கை எடுக்கப்படும். — {shop}",
+      normal:  "{name}, ₹{amount} தொகை{due} இன்னும் வரவில்லை.{partial} உடனே செலுத்துங்கள். - {shop}",
+      overdue: "{name}, அறிவிப்பு: ₹{amount} தாமதமாகிவிட்டது{due}.{partial} இன்றே செலுத்துங்கள், இல்லையெனில் நடவடிக்கை எடுக்கப்படும். - {shop}",
     },
     partialNote: " நீங்கள் முன்பு சிறிது செலுத்தினீர்கள்; ₹{amount} இன்னும் மீதி உள்ளது.",
     dueOn:       " (செலுத்த வேண்டிய தேதி: {date})",

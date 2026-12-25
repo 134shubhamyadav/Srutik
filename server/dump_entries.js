@@ -2,7 +2,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 
 async function check() {
-  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/voicekhata");
+  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/srutik");
   
   const entries = await mongoose.connection.collection('entries').find().toArray();
   if (entries.length > 0) {

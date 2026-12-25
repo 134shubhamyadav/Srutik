@@ -5,7 +5,7 @@ const Customer = require('./models/Customer');
 const { getDashboardSummaryData } = require('./services/dashboardService');
 
 async function dump() {
-  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/voicekhata");
+  await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/srutik");
   
   // Find the first user or let's dump all entries that match the user's description
   // They said 3000 was outstanding from 2 person. Let's find entries with 3000 or 2000.

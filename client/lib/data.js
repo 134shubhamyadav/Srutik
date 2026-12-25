@@ -150,7 +150,7 @@ export const reminders = [
     customer: "Ramesh Yadav",
     avatar: "RY",
     amount: 4500,
-    message: "Ramesh bhai, aapka ₹4,500 baaki hai. Aaj payment kar dijiye. Payment link: pay.voicekhata.in/ram123",
+    message: "Ramesh bhai, aapka ₹4,500 baaki hai. Aaj payment kar dijiye.",
     channel: "WhatsApp",
     sentAt: "Today, 10:00 AM",
     status: "delivered",

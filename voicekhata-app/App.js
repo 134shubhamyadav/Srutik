@@ -3,7 +3,7 @@ import { SafeAreaView, StyleSheet, ActivityIndicator, View } from 'react-native'
 import { WebView } from 'react-native-webview';
 
 // Replace with your Vercel deployment URL
-const VERCEL_URL = 'https://voicekhata-frontend.onrender.com';
+const VERCEL_URL = 'https://srutik-frontend.onrender.com';
 
 export default function App() {
   const [loading, setLoading] = useState(true);

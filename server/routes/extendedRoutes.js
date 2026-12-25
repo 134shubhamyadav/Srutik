@@ -1,0 +1,633 @@
+"use strict";
+
+/**
+ * extendedRoutes.js
+ * Persistent MongoDB routes on the canonical Express backend for all features
+ * called by the frontend apiClient:
+ *   - /api/passbook/:token (public, high-entropy, expiring, revocable, masked phone)
+ *   - /api/suppliers (Vyapari Khata)
+ *   - /api/catalog (Rate List & Stock Book)
+ *   - /api/subscriptions (Daily Milk/Water/Tiffin Passbooks)
+ *   - /api/customers/:id/installments
+ *   - /api/staff (scrypt-hashed PINs, owner-only creation/removal)
+ *   - /api/ml/overview (honest insufficient_data when sample is small)
+ *   - /api/ai/chat & /api/slm/chat
+ *   - /api/reports/eod-digest
+ */
+
+const express = require("express");
+const mongoose = require("mongoose");
+const { authMiddleware, requireRole } = require("../middleware/authMiddleware");
+const { createRateLimiter } = require("../middleware/rateLimit");
+const asyncHandler = require("../middleware/asyncHandler");
+
+const Customer = require("../models/Customer");
+const Entry = require("../models/Entry");
+const User = require("../models/User");
+const Supplier = require("../models/Supplier");
+const SupplierEntry = require("../models/SupplierEntry");
+const CatalogItem = require("../models/CatalogItem");
+const Subscription = require("../models/Subscription");
+const InstallmentPlan = require("../models/InstallmentPlan");
+const StaffMember = require("../models/StaffMember");
+const GallaClose = require("../models/GallaClose");
+const { reconcileCustomerLedger } = require("../services/paymentService");
+const { calculateRisk } = require("../services/riskService");
+const { generateWhatsAppLink } = require("../services/reminderService");
+const { processVoiceInput } = require("../services/voiceService");
+const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../utils/money");
+const { normalizeIndianPhone10, maskPhone } = require("../utils/phone");
+const { hashSecret, isValidUpiId } = require("../utils/crypto");
+const { toISTDateKey, addDaysIST, getISTDayBounds } = require("../utils/istDate");
+
+const passbookLimiter = createRateLimiter({ name: "passbook", windowMs: 60_000, max: 30 });
+const aiLimiter = createRateLimiter({ name: "ai", windowMs: 60_000, max: 30 });
+
+const router = express.Router();
+
+// ─── Public Passbook (Rate-limited, High-Entropy, Expiring, Revocable, Masked PII) ───
+router.get(
+  "/passbook/:token",
+  passbookLimiter,
+  asyncHandler(async (req, res) => {
+    const token = String(req.params.token || "").trim();
+    if (!token || token.length < 16) {
+      return res.status(404).json({ success: false, message: "Passbook link not found or expired." });
+    }
+
+    const customer = await Customer.findOne({
+      passbookToken: token,
+      isActive: true,
+      passbookEnabled: { $ne: false },
+      passbookRevoked: { $ne: true },
+    });
+
+    if (!customer) {
+      return res.status(404).json({ success: false, message: "Passbook link not found or revoked." });
+    }
+
+    if (customer.passbookExpiresAt && new Date(customer.passbookExpiresAt).getTime() < Date.now()) {
+      return res.status(410).json({ success: false, message: "This passbook link has expired. Ask the shopkeeper for a fresh link." });
+    }
+
+    const [balances, owner, entries] = await Promise.all([
+      reconcileCustomerLedger(customer._id),
+      User.findById(customer.userId).select("shopName upiId").lean(),
+      Entry.find({ customerId: customer._id, userId: customer.userId, deletedAt: null })
+        .select("type amount amountPaise remainingAmount status paymentMethod note dueDate createdAt")
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+
+    const shopName = owner?.shopName || "Srutik Store";
+    const validUpi = owner?.upiId && isValidUpiId(owner.upiId) ? owner.upiId.trim() : null;
+    const upiPayLink =
+      validUpi && balances.totalOwed > 0
+        ? `upi://pay?pa=${encodeURIComponent(validUpi)}&pn=${encodeURIComponent(shopName)}&am=${balances.totalOwed.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Khata payment`)}`
+        : null;
+
+    return res.json({
+      success: true,
+      data: {
+        customer: {
+          name: customer.name,
+          phoneMasked: maskPhone(customer.phone),
+          totalOwed: balances.totalOwed,
+          advanceBalance: balances.advanceBalance,
+          promiseDate: customer.promiseDate || null,
+        },
+        shop: {
+          shopName,
+          upiId: validUpi,
+        },
+        entries: entries.map((e) => ({
+          _id: e._id,
+          type: e.type,
+          amount: e.amountPaise !== undefined ? paiseToRupees(e.amountPaise) : e.amount,
+          remainingAmount: e.remainingAmount ?? 0,
+          status: e.status,
+          paymentMethod: e.paymentMethod || null,
+          dueDate: e.dueDate || null,
+          createdAt: e.createdAt,
+        })),
+        upiPayLink,
+        expiresAt: customer.passbookExpiresAt || null,
+      },
+    });
+  })
+);
+
+// All remaining routes require authentication
+router.use(authMiddleware);
+
+// ─── Suppliers (Vyapari Khata) ────────────────────────────────────────────────
+const recalcSupplier = async (supplierId, userId) => {
+  const rows = await SupplierEntry.find({ supplierId, userId, deletedAt: null }).lean();
+  const purchased = rows.filter((r) => r.type === "purchase").reduce((s, r) => s + r.amountPaise, 0);
+  const paid = rows.filter((r) => r.type === "payment").reduce((s, r) => s + r.amountPaise, 0);
+  const payablePaise = Math.max(0, purchased - paid);
+  const totalPayable = paiseToRupees(payablePaise);
+  await Supplier.findOneAndUpdate({ _id: supplierId, userId }, { $set: { totalPayablePaise: payablePaise, totalPayable } });
+  return { payablePaise, totalPayable };
+};
+
+router.get("/suppliers", asyncHandler(async (req, res) => {
+  const items = await Supplier.find({ userId: req.user.id, isActive: true }).sort({ totalPayablePaise: -1 }).lean();
+  res.json({ success: true, data: { items } });
+}));
+
+router.post("/suppliers", asyncHandler(async (req, res) => {
+  const { name, phone, category, dueDate } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Supplier name is required." });
+  const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
+  if (phone && !normalizedPhone) return res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
+  const supplier = await Supplier.create({
+    userId: req.user.id,
+    name: String(name).trim().slice(0, 120),
+    phone: normalizedPhone,
+    category: category ? String(category).trim().slice(0, 60) : "Wholesale",
+    dueDate: dueDate || null,
+  });
+  res.status(201).json({ success: true, data: supplier });
+}));
+
+router.get("/suppliers/:id", asyncHandler(async (req, res) => {
+  const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
+  const entries = await SupplierEntry.find({ supplierId: supplier._id, userId: req.user.id, deletedAt: null }).sort({ createdAt: -1 }).lean();
+  res.json({ success: true, data: { supplier, entries } });
+}));
+
+router.post("/suppliers/:id/entries", asyncHandler(async (req, res) => {
+  const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
+  const { type, amount, note, paymentMode, invoiceRef } = req.body || {};
+  if (!["purchase", "payment"].includes(type)) return res.status(400).json({ success: false, message: "type must be purchase or payment." });
+  const amtCheck = validatePositiveRupees(amount);
+  if (!amtCheck.valid) return res.status(400).json({ success: false, message: amtCheck.message });
+  const entry = await SupplierEntry.create({
+    userId: req.user.id,
+    supplierId: supplier._id,
+    type,
+    amountPaise: amtCheck.amountPaise,
+    amount: amtCheck.amountRupees,
+    note: note ? String(note).trim().slice(0, 500) : null,
+    paymentMode: type === "payment" ? (["cash", "upi", "bank", "other"].includes(paymentMode) ? paymentMode : "bank") : null,
+    invoiceRef: invoiceRef ? String(invoiceRef).trim().slice(0, 100) : null,
+    recordedBy: req.user.actorName || "Owner Desk",
+  });
+  const bal = await recalcSupplier(supplier._id, req.user.id);
+  supplier.totalPayable = bal.totalPayable;
+  supplier.totalPayablePaise = bal.payablePaise;
+  res.status(201).json({ success: true, data: { entry, supplier } });
+}));
+
+router.delete("/suppliers/:id", asyncHandler(async (req, res) => {
+  const updated = await Supplier.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } }, { new: true });
+  if (!updated) return res.status(404).json({ success: false, message: "Supplier not found." });
+  res.json({ success: true, message: "Supplier archived." });
+}));
+
+// ─── Catalog & Stock Rate Book ────────────────────────────────────────────────
+router.get("/catalog", asyncHandler(async (req, res) => {
+  const items = await CatalogItem.find({ userId: req.user.id, isActive: true }).sort({ name: 1 }).lean();
+  res.json({ success: true, data: { items } });
+}));
+
+router.post("/catalog", asyncHandler(async (req, res) => {
+  const { name, rate, unit = "pcs", stockQty = 0, lowStockThreshold = 5, category = "General" } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Item name is required." });
+  const rateCheck = validatePositiveRupees(rate);
+  if (!rateCheck.valid) return res.status(400).json({ success: false, message: rateCheck.message });
+  const item = await CatalogItem.create({
+    userId: req.user.id,
+    name: String(name).trim().slice(0, 120),
+    ratePaise: rateCheck.amountPaise,
+    rate: rateCheck.amountRupees,
+    unit: String(unit).trim().slice(0, 24) || "pcs",
+    stockQty: Math.max(0, Number(stockQty) || 0),
+    lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 5),
+    category: String(category).trim().slice(0, 60) || "General",
+  });
+  res.status(201).json({ success: true, data: item });
+}));
+
+router.patch("/catalog/:id", asyncHandler(async (req, res) => {
+  const item = await CatalogItem.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!item) return res.status(404).json({ success: false, message: "Catalog item not found." });
+  const body = req.body || {};
+  if (body.name !== undefined) item.name = String(body.name).trim().slice(0, 120);
+  if (body.rate !== undefined) {
+    const check = validatePositiveRupees(body.rate);
+    if (!check.valid) return res.status(400).json({ success: false, message: check.message });
+    item.ratePaise = check.amountPaise;
+    item.rate = check.amountRupees;
+  }
+  if (body.unit !== undefined) item.unit = String(body.unit).trim().slice(0, 24);
+  if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty) || 0);
+  if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta || 0));
+  if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold) || 0);
+  await item.save();
+  res.json({ success: true, data: item });
+}));
+
+router.delete("/catalog/:id", asyncHandler(async (req, res) => {
+  const updated = await CatalogItem.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } });
+  if (!updated) return res.status(404).json({ success: false, message: "Catalog item not found." });
+  res.json({ success: true, message: "Catalog item removed." });
+}));
+
+// ─── Subscriptions (Daily Milk / Water / Tiffin Passbooks) ────────────────────
+router.get("/subscriptions", asyncHandler(async (req, res) => {
+  const items = await Subscription.find({ userId: req.user.id }).sort({ createdAt: -1 }).lean();
+  res.json({ success: true, data: { items } });
+}));
+
+router.post("/subscriptions", asyncHandler(async (req, res) => {
+  const { customerId, customerName, itemName, dailyRate, unitLabel = "1 Unit" } = req.body || {};
+  let cust = customerId && mongoose.Types.ObjectId.isValid(customerId)
+    ? await Customer.findOne({ _id: customerId, userId: req.user.id, isActive: true })
+    : null;
+  if (!cust && customerName) {
+    const clean = String(customerName).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cust = await Customer.findOne({ userId: req.user.id, isActive: true, name: new RegExp(`^${clean}$`, "i") });
+  }
+  if (!cust) return res.status(400).json({ success: false, message: "Valid customer is required." });
+  const rateCheck = validatePositiveRupees(dailyRate);
+  if (!itemName || !rateCheck.valid) return res.status(400).json({ success: false, message: "itemName and positive dailyRate required." });
+  const sub = await Subscription.create({
+    userId: req.user.id,
+    customerId: cust._id,
+    customerName: cust.name,
+    itemName: String(itemName).trim().slice(0, 120),
+    dailyRatePaise: rateCheck.amountPaise,
+    dailyRate: rateCheck.amountRupees,
+    unitLabel: String(unitLabel).trim().slice(0, 40) || "1 Unit",
+  });
+  res.status(201).json({ success: true, data: sub });
+}));
+
+router.post("/subscriptions/:id/toggle-day", asyncHandler(async (req, res) => {
+  const sub = await Subscription.findOne({ _id: req.params.id, userId: req.user.id });
+  if (!sub) return res.status(404).json({ success: false, message: "Subscription not found." });
+  const dayKey = req.body?.date || toISTDateKey();
+  const current = sub.deliveryLog.get(dayKey);
+  const nextState = req.body?.state || (current === "delivered" ? "paused" : "delivered");
+  sub.deliveryLog.set(dayKey, nextState);
+  await sub.save();
+  res.json({ success: true, data: sub });
+}));
+
+router.post("/subscriptions/:id/bill", asyncHandler(async (req, res) => {
+  const sub = await Subscription.findOne({ _id: req.params.id, userId: req.user.id });
+  if (!sub) return res.status(404).json({ success: false, message: "Subscription not found." });
+  const deliveredDays = Array.from(sub.deliveryLog.values()).filter((v) => v === "delivered").length;
+  if (deliveredDays === 0) return res.status(400).json({ success: false, message: "No delivered days to bill yet." });
+  const billPaise = deliveredDays * sub.dailyRatePaise;
+  const billRupees = paiseToRupees(billPaise);
+  const entry = await Entry.create({
+    userId: req.user.id,
+    customerId: sub.customerId,
+    amountPaise: billPaise,
+    amount: billRupees,
+    remainingPaise: billPaise,
+    remainingAmount: billRupees,
+    type: "credit",
+    status: "pending",
+    note: `${sub.itemName} (${deliveredDays} days passbook bill)`,
+    recordedBy: req.user.actorName || "Owner Desk",
+    recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+  });
+  await reconcileCustomerLedger(sub.customerId);
+  await calculateRisk(sub.customerId);
+  sub.billedAmountPaise += billPaise;
+  sub.billedAmount = paiseToRupees(sub.billedAmountPaise);
+  sub.deliveryLog = new Map();
+  await sub.save();
+  res.json({ success: true, data: { subscription: sub, entry, billedAmount: billRupees } });
+}));
+
+router.delete("/subscriptions/:id", asyncHandler(async (req, res) => {
+  const deleted = await Subscription.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+  if (!deleted) return res.status(404).json({ success: false, message: "Subscription not found." });
+  res.json({ success: true, message: "Subscription removed." });
+}));
+
+// ─── Installment Plans ────────────────────────────────────────────────────────
+router.get("/customers/:id/installments", asyncHandler(async (req, res) => {
+  const items = await InstallmentPlan.find({ customerId: req.params.id, userId: req.user.id }).sort({ createdAt: -1 }).lean();
+  res.json({ success: true, data: { items } });
+}));
+
+router.post("/customers/:id/installments", asyncHandler(async (req, res) => {
+  const customer = await Customer.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!customer) return res.status(404).json({ success: false, message: "Customer not found." });
+  const { totalAmount, parts = 3, frequencyDays = 7, title } = req.body || {};
+  const check = validatePositiveRupees(totalAmount ?? customer.totalOwed);
+  if (!check.valid) return res.status(400).json({ success: false, message: check.message });
+  const numParts = Math.max(2, Math.min(12, parseInt(parts, 10) || 3));
+  const freq = Math.max(1, parseInt(frequencyDays, 10) || 7);
+  const perPartPaise = Math.floor(check.amountPaise / numParts);
+  const remainderPaise = check.amountPaise - perPartPaise * numParts;
+  const partList = Array.from({ length: numParts }, (_, i) => {
+    const p = i === numParts - 1 ? perPartPaise + remainderPaise : perPartPaise;
+    return {
+      index: i + 1,
+      dueDate: addDaysIST(i * freq),
+      amountPaise: p,
+      amount: paiseToRupees(p),
+      status: "pending",
+      paidAt: null,
+    };
+  });
+  const plan = await InstallmentPlan.create({
+    userId: req.user.id,
+    customerId: customer._id,
+    title: (title && String(title).trim().slice(0, 120)) || `${numParts}-Part Split Plan`,
+    totalAmountPaise: check.amountPaise,
+    totalAmount: check.amountRupees,
+    parts: partList,
+  });
+  res.status(201).json({ success: true, data: plan });
+}));
+
+router.post("/customers/:id/installments/:planId/pay-part", asyncHandler(async (req, res) => {
+  const plan = await InstallmentPlan.findOne({ _id: req.params.planId, customerId: req.params.id, userId: req.user.id });
+  if (!plan) return res.status(404).json({ success: false, message: "Installment plan not found." });
+  const part = plan.parts.find((pt) => pt.index === Number(req.body?.partIndex));
+  if (!part) return res.status(404).json({ success: false, message: "Installment part not found." });
+  if (part.status === "paid") return res.status(400).json({ success: false, message: "Part already settled." });
+
+  part.status = "paid";
+  part.paidAt = new Date();
+  await plan.save();
+
+  const paymentMethod = ["cash", "upi", "bank", "other"].includes(req.body?.paymentMode) ? req.body.paymentMode : "cash";
+  const payEntry = await Entry.create({
+    userId: req.user.id,
+    customerId: req.params.id,
+    amountPaise: part.amountPaise,
+    amount: part.amount,
+    remainingPaise: 0,
+    remainingAmount: 0,
+    type: "payment",
+    paymentMethod,
+    status: "paid",
+    settledAt: new Date(),
+    note: `${plan.title} · Part ${part.index}/${plan.parts.length}`,
+    recordedBy: req.user.actorName || "Owner Desk",
+    recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+  });
+  await reconcileCustomerLedger(req.params.id);
+  await calculateRisk(req.params.id);
+  const customer = await Customer.findOne({ _id: req.params.id, userId: req.user.id });
+  res.json({ success: true, data: { plan, customer, entry: payEntry } });
+}));
+
+// ─── Staff / Munim Mode (Owner-only management, scrypt-hashed PINs) ──────────
+router.get("/staff", asyncHandler(async (req, res) => {
+  const items = await StaffMember.find({ userId: req.user.id, active: true }).select("-pinHash").sort({ createdAt: 1 });
+  res.json({ success: true, data: { items } });
+}));
+
+router.post("/staff", requireRole("owner"), asyncHandler(async (req, res) => {
+  const { name, role = "munim", pin } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Staff name is required." });
+  if (!pin || !/^\d{4,8}$/.test(String(pin).trim())) {
+    return res.status(400).json({ success: false, message: "A 4 to 8 digit numeric PIN is required." });
+  }
+  const member = await StaffMember.create({
+    userId: req.user.id,
+    name: String(name).trim().slice(0, 80),
+    role: role === "owner" ? "owner" : "munim",
+    pinHash: hashSecret(String(pin).trim()),
+  });
+  res.status(201).json({ success: true, data: member.toJSON() });
+}));
+
+router.delete("/staff/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  const member = await StaffMember.findOne({ _id: req.params.id, userId: req.user.id });
+  if (!member) return res.status(404).json({ success: false, message: "Staff member not found." });
+  if (member.role === "owner") return res.status(400).json({ success: false, message: "Cannot delete primary owner." });
+  await StaffMember.deleteOne({ _id: member._id, userId: req.user.id });
+  res.json({ success: true, message: "Staff removed." });
+}));
+
+// ─── Galla Close Snapshots (Persistent) ───────────────────────────────────────
+router.post("/dashboard/galla-close/snapshot", asyncHandler(async (req, res) => {
+  const dateKey = req.body?.date || toISTDateKey();
+  const { start, end } = getISTDayBounds(dateKey);
+  const dayEntries = await Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } }).lean();
+
+  const sumP = (fn) => dayEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const cashReceivedPaise = sumP((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash");
+  const upiReceivedPaise = sumP((e) => e.type === "payment" && e.paymentMethod === "upi");
+  const bankReceivedPaise = sumP((e) => e.type === "payment" && e.paymentMethod === "bank");
+  const udhaarGivenPaise = sumP((e) => e.type === "credit");
+  const cashbookInPaise = sumP((e) => e.type === "cashbook_in");
+  const cashbookOutPaise = sumP((e) => e.type === "cashbook_out");
+  const expectedDrawerCashPaise = cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
+
+  const countedRupees = Number(req.body?.countedDrawerCash ?? paiseToRupees(expectedDrawerCashPaise));
+  const countedDrawerCashPaise = Number.isFinite(countedRupees) ? Math.max(0, rupeesToPaise(countedRupees)) : expectedDrawerCashPaise;
+
+  const snapshot = await GallaClose.findOneAndUpdate(
+    { userId: req.user.id, dateKey },
+    {
+      $set: {
+        cashReceivedPaise,
+        upiReceivedPaise,
+        bankReceivedPaise,
+        udhaarGivenPaise,
+        cashbookInPaise,
+        cashbookOutPaise,
+        expectedDrawerCashPaise,
+        countedDrawerCashPaise,
+        variancePaise: countedDrawerCashPaise - expectedDrawerCashPaise,
+        denominations: req.body?.denominations || {},
+        note: req.body?.note ? String(req.body.note).trim().slice(0, 500) : null,
+        closedBy: req.user.actorName || "Owner Desk",
+        closedAt: new Date(),
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  res.status(201).json({ success: true, data: snapshot });
+}));
+
+// ─── Honest Analytics Overview (no fabricated floors or fake probabilities) ───
+router.get("/ml/overview", asyncHandler(async (req, res) => {
+  const [customers, entries] = await Promise.all([
+    Customer.find({ userId: req.user.id, isActive: true }).lean(),
+    Entry.find({ userId: req.user.id, deletedAt: null }).lean(),
+  ]);
+
+  const activeInflowEntries = entries.filter((e) => e.type === "payment" || e.type === "cashbook_in");
+  const distinctDays = new Set(activeInflowEntries.map((e) => toISTDateKey(e.createdAt)));
+  const hasEnoughHistory = distinctDays.size >= 5;
+
+  const totalInflow = activeInflowEntries.reduce((s, e) => s + paiseToRupees(e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const avgDailyInflow = distinctDays.size > 0 ? Math.round(totalInflow / distinctDays.size) : 0;
+
+  const customerScores = customers
+    .map((c) => {
+      const custEntries = entries.filter((e) => String(e.customerId) === String(c._id));
+      const credits = custEntries.filter((e) => e.type === "credit");
+      const payments = custEntries.filter((e) => e.type === "payment");
+      const totalCredit = credits.reduce((s, e) => s + paiseToRupees(e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+      const totalPaid = payments.reduce((s, e) => s + paiseToRupees(e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+      const paymentRatio = totalCredit > 0 ? Math.round((Math.min(totalCredit, totalPaid) / totalCredit) * 100) : null;
+      return {
+        customerId: String(c._id),
+        customerName: c.name,
+        totalOwed: c.totalOwed || 0,
+        creditLimit: c.creditLimit || 10000,
+        paymentRatioPct: paymentRatio,
+        riskTier: c.riskScore || "low",
+      };
+    })
+    .sort((a, b) => b.totalOwed - a.totalOwed);
+
+  res.json({
+    success: true,
+    data: {
+      status: hasEnoughHistory ? "ready" : "insufficient_data",
+      observedDays: distinctDays.size,
+      cashflow7d: {
+        status: hasEnoughHistory ? "ready" : "insufficient_data",
+        horizonDays: 7,
+        predictedInflowTotal: hasEnoughHistory ? avgDailyInflow * 7 : null,
+        basis: hasEnoughHistory
+          ? `Average of ${distinctDays.size} active collection days`
+          : "Need at least 5 active days of real collections to estimate cashflow.",
+        daily: [],
+      },
+      customerScores,
+      anomalies: [],
+      portfolioHealth: {
+        avgRepaymentProbability: null,
+        highRiskCustomers: customers.filter((c) => c.riskScore === "high").length,
+        anomalyCount: 0,
+      },
+    },
+  });
+}));
+
+// ─── AI Chat (Truthful Business-Only Query Assistant) ─────────────────────────
+const OFF_TOPIC_RE = [
+  /\b(garmi|sardi|thand|thandi|barish|barsaat|baarish|weather|temperature|temp|humidity|mausam|mosam|monsoon|sunny|cloudy|heatwave|raining|dhup|dhoop|fog|kohra)\b|मौसम|गर्मी|सर्दी|ठंड|बारिश|बरसात|तापमान|पाऊस|हवामान|હવામાન|ગરમી|ઠંડી|વરસાદ|আবহাওয়া|বৃষ্টি|వాతావరణం|వర్షం|வானிலை|மழை|ಹವಾಮಾನ|ಮಳೆ|ਮੌਸਮ|കാലാവസ്ഥ/i,
+  /\b(nearby|near\s+me|nearest|paas\s+me|paas\s+mein|aspaas|aas\s+paas|nazdeek|hospital|clinic|doctor|ambulance|pharmacy|school|schools|college|university|restaurant|hotel|cafe|dhaba|cinema|theatre|theater|mall|park|temple|mandir|masjid|mosque|church|petrol\s+pump|atm|metro|bus\s+stop|railway\s+station|airport|directions|route|distance\s+to|google\s+map|traffic|police\s+station)\b|अस्पताल|हॉस्पिटल|डॉक्टर|स्कूल|कॉलेज|आसपास|पास\s+में|नज़दीक|मंदिर|मस्जिद|शाळा|रुग्णालय|હૉસ્પિટલ|શાળા|হাসপাতাল|স্কুল|ఆసుపత్రి|స్కూల్|மருத்துவமனை|பள்ளி|ಆಸ್ಪತ್ರೆ|ಶಾಲೆ|ਹਸਪਤਾਲ|ਸਕੂਲ|ആശുപത്രി|സ്കൂൾ/i,
+  /\b(news|khabar|samachar|cricket|ipl|match\s+score|live\s+score|football|movie|film|song|gaana|music|youtube|instagram|joke|chutkula|story|kahani|poem|shayari|recipe|khana\s+banana|prime\s+minister|president|election|politics|homework|horoscope|rashifal|zodiac|capital\s+of|who\s+is|translate\s+to|write\s+code|python|javascript)\b|समाचार|खबर|क्रिकेट|गाना|चुटकुला|जोक|रेसिपी|कहानी|फिल्म|शायरी|राशिफल/i,
+];
+const STRONG_BUSINESS_RE =
+  /\b(udhaar|udhar|baaki|bakaya|baki|vasuli|khata|ledger|bill|invoice|receipt|galla|cashbook|cash|upi|bank|payment|paid|pay|jama|diya|diye|mila|mile|wapas|vapas|credit|debit|due|overdue|owe|owes|balance|passbook|gst|cgst|sgst|tax|stock|inventory|rate|price|catalog|supplier|vyapari|wholesaler|customer|grahak|bikri|sale|sales|kamai|kharcha|expense|profit|loss|emi|installment|hisab|hisaab|report|summary|collection|entry|likho|save|record)\b|₹|उधार|बाकी|बकाया|वसूली|खाता|बिल|गल्ला|बिक्री|कमाई|खर्च|व्यापारी|ग्राहक|जीएसटी|स्टॉक|हिसाब|पासबुक|जमा|रुपये/i;
+
+const chatHandler = asyncHandler(async (req, res) => {
+  const query = String(req.body?.query || req.body?.message || req.body?.prompt || "").trim();
+  if (!query) return res.status(400).json({ success: false, message: "query is required." });
+
+  const lang = req.body?.language || "en";
+  const hitsOffTopic = OFF_TOPIC_RE.some((re) => re.test(query));
+  const hitsNearbyOrWeather =
+    /\b(nearby|near\s+me|nearest|paas\s+me|paas\s+mein|aspaas|aas\s+paas|nazdeek|weather|garmi|sardi|barish|baarish|mausam|temperature|temp|traffic|directions|route|distance\s+to|news|cricket|ipl|score|joke|chutkula|recipe|movie|film|song|gaana|horoscope|rashifal|capital\s+of|who\s+is)\b|मौसम|गर्मी|सर्दी|बारिश|आसपास|पास\s+में|समाचार|क्रिकेट|जोक|रेसिपी|गाना|राशिफल/i.test(query);
+
+  if (hitsOffTopic && (hitsNearbyOrWeather || !STRONG_BUSINESS_RE.test(query))) {
+    return res.json({
+      success: true,
+      data: {
+        model: "Srutik AI",
+        intent: "off_topic",
+        offTopic: true,
+        language: lang,
+        answer:
+          lang === "hi"
+            ? "माफ़ कीजिए, मैं केवल आपकी दुकान और व्यापार से जुड़े सवालों में मदद कर सकता हूँ, जैसे ग्राहक उधार, भुगतान, आज का गल्ला, व्यापारी बिल, स्टॉक/रेट और जीएसटी।"
+            : "Sorry, I can only help with your shop and business, like customer credit, payments, today's cash drawer, supplier bills, stock rates, and GST. I can't answer weather, nearby places, news, or other general questions.",
+        highlights: [],
+        actions: [],
+      },
+    });
+  }
+
+  const [customers, suppliers, parsed] = await Promise.all([
+    Customer.find({ userId: req.user.id, isActive: true }).sort({ totalOwedPaise: -1 }).lean(),
+    Supplier.find({ userId: req.user.id, isActive: true }).sort({ totalPayablePaise: -1 }).lean(),
+    processVoiceInput(query),
+  ]);
+
+  const totalPending = customers.reduce((s, c) => s + (c.totalOwed || 0), 0);
+  const totalPayable = suppliers.reduce((s, sp) => s + (sp.totalPayable || 0), 0);
+  const topOwed = customers.slice(0, 3).map((c) => `${c.name} (₹${Number(c.totalOwed || 0).toLocaleString("en-IN")})`).join(", ");
+
+  const answer = parsed.amount
+    ? `Detected ${parsed.type || "entry"} of ₹${parsed.amount.toLocaleString("en-IN")}${parsed.customerName ? ` for ${parsed.customerName}` : ""}. Please review and confirm before saving.`
+    : customers.length === 0
+    ? `No customers recorded yet. Total receivable is ₹0 and supplier payable is ₹${totalPayable.toLocaleString("en-IN")}.`
+    : `Total receivable: ₹${totalPending.toLocaleString("en-IN")} across ${customers.length} customers. Supplier payable: ₹${totalPayable.toLocaleString("en-IN")}.${topOwed ? ` Top dues: ${topOwed}.` : ""}`;
+
+  res.json({
+    success: true,
+    data: {
+      answer,
+      language: req.body?.language || "en",
+      source: parsed.source,
+      parsedVoice: parsed,
+      highlights: [
+        { label: "Receivable", value: `₹${totalPending.toLocaleString("en-IN")}` },
+        { label: "Payable", value: `₹${totalPayable.toLocaleString("en-IN")}` },
+        { label: "Customers", value: String(customers.length) },
+      ],
+      actions: [],
+    },
+  });
+});
+
+router.post("/ai/chat", aiLimiter, chatHandler);
+router.post("/slm/chat", aiLimiter, chatHandler);
+
+// ─── Evening Shop Report Digest ───────────────────────────────────────────────
+router.get("/reports/eod-digest", asyncHandler(async (req, res) => {
+  const targetDate = req.query.date || toISTDateKey();
+  const { start, end } = getISTDayBounds(targetDate);
+  const [owner, customers, suppliers, dayEntries] = await Promise.all([
+    User.findById(req.user.id).select("shopName phone").lean(),
+    Customer.find({ userId: req.user.id, isActive: true }).lean(),
+    Supplier.find({ userId: req.user.id, isActive: true }).lean(),
+    Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } }).lean(),
+  ]);
+
+  const sumR = (fn) => paiseToRupees(dayEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0));
+  const cash = sumR((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash");
+  const upi = sumR((e) => e.type === "payment" && e.paymentMethod === "upi");
+  const bank = sumR((e) => e.type === "payment" && e.paymentMethod === "bank");
+  const sales = sumR((e) => e.type === "cashbook_in");
+  const expense = sumR((e) => e.type === "cashbook_out");
+  const udhaar = sumR((e) => e.type === "credit");
+  const totalPending = customers.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
+  const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
+
+  const digestText = [
+    `*${owner?.shopName || "Srutik Store"}: Day Close Report (${targetDate} IST)*`,
+    `Cash Collected: ₹${(cash + sales).toLocaleString("en-IN")}`,
+    `UPI + Bank: ₹${(upi + bank).toLocaleString("en-IN")}`,
+    `Expenses: ₹${expense.toLocaleString("en-IN")}`,
+    `Udhaar Given: ₹${udhaar.toLocaleString("en-IN")}`,
+    `Total Receivable: ₹${totalPending.toLocaleString("en-IN")}`,
+    `Total Payable: ₹${totalPayable.toLocaleString("en-IN")}`,
+  ].join("\n");
+
+  res.json({
+    success: true,
+    data: {
+      date: targetDate,
+      digestText,
+      message: digestText,
+      whatsappUrl: generateWhatsAppLink(owner?.phone, digestText),
+      stats: { cash, upi, bank, sales, expense, udhaar, totalPending, totalPayable },
+    },
+  });
+}));
+
+module.exports = router;

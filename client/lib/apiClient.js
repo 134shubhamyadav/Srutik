@@ -1,8 +1,11 @@
 /**
  * apiClient.js
  *
- * Fetch wrapper for all VoiceKhata backend API calls.
- * BASE_URL reads from NEXT_PUBLIC_API_URL env var — never hardcoded.
+ * Fetch wrapper for all Srutik backend API calls.
+ * Security & reliability guarantees:
+ *   - Never sends untrusted client-controlled role headers (x-srutik-actor removed).
+ *   - Preserves HTTP status and distinguishes genuine network errors from 4xx/5xx errors.
+ *   - Sends Idempotency-Key header when provided for safe offline sync retries.
  */
 
 const getApiUrl = () => {
@@ -15,35 +18,111 @@ const getApiUrl = () => {
 
 const BASE_URL = getApiUrl();
 
+const GET_CACHE_TTL_MS = 10_000;
+const responseCache = new Map();
+const inFlightGets = new Map();
+
+export function clearApiCache() {
+  responseCache.clear();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("srutik:ledger-updated", () => {
+    responseCache.clear();
+  });
+}
+
 async function request(endpoint, options = {}) {
+  const { silent = false, idempotencyKey = null, bypassCache = false, ...fetchOptions } = options;
+  const method = (fetchOptions.method || "GET").toUpperCase();
+  const isGet = method === "GET";
   const url = `${BASE_URL}${endpoint}`;
 
   let token = null;
   if (typeof window !== "undefined") {
-    token = localStorage.getItem("voicekhata_token");
+    token = localStorage.getItem("srutik_token") || localStorage.getItem("voicekhata_token");
+  }
+
+  // Mutations invalidate cached reads so UI always stays fresh after writes
+  if (!isGet) {
+    responseCache.clear();
+  }
+
+  const cacheKey = isGet ? `${token || "anon"}:${endpoint}` : null;
+  const canCache = isGet && !bypassCache && !endpoint.startsWith("/auth/") && !endpoint.startsWith("/health");
+
+  if (canCache) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < GET_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    if (inFlightGets.has(cacheKey)) {
+      return inFlightGets.get(cacheKey);
+    }
   }
 
   const headers = {
     "Content-Type": "application/json",
-    ...options.headers,
+    "X-Requested-With": "XMLHttpRequest",
+    ...fetchOptions.headers,
   };
 
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
+  if (idempotencyKey) {
+    headers["Idempotency-Key"] = idempotencyKey;
+  }
 
-  try {
-    const response = await fetch(url, { ...options, headers });
-    const result   = await response.json();
+  const exec = (async () => {
+    let response;
+    try {
+      response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
+    } catch (networkErr) {
+      const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
+      err.isNetworkError = true;
+      err.status = 0;
+      if (!silent) {
+        console.error(`[API network] ${endpoint} →`, err.message);
+      }
+      throw err;
+    }
+
+    let result = {};
+    try {
+      result = await response.json();
+    } catch {
+      result = {};
+    }
 
     if (!response.ok) {
-      throw new Error(result.message || `HTTP ${response.status}`);
+      const err = new Error(result.message || `Request failed (HTTP ${response.status})`);
+      err.status = response.status;
+      err.isNetworkError = false;
+      err.data = result;
+      if (response.status === 401) {
+        responseCache.clear();
+        if (typeof window !== "undefined" && !endpoint.startsWith("/auth/verify-token")) {
+          window.dispatchEvent(new CustomEvent("srutik:unauthorized"));
+        }
+      } else if (!silent) {
+        console.error(`[API ${response.status}] ${endpoint} →`, err.message);
+      }
+      throw err;
+    }
+
+    if (canCache && result?.success !== false) {
+      responseCache.set(cacheKey, { data: result, ts: Date.now() });
     }
     return result;
-  } catch (err) {
-    console.error(`[API] ${endpoint} →`, err.message);
-    throw err;
+  })();
+
+  if (canCache) {
+    inFlightGets.set(cacheKey, exec);
+    exec.finally(() => inFlightGets.delete(cacheKey));
   }
+
+  return exec;
 }
 
 export const apiClient = {
@@ -54,23 +133,27 @@ export const apiClient = {
   completeOnboarding: (profileData) =>
     request("/auth/complete-onboarding", { method: "POST", body: JSON.stringify(profileData) }),
 
-  getMe: () => request("/auth/me"),
+  switchActor: (staffId, pin) =>
+    request("/auth/switch-actor", { method: "POST", body: JSON.stringify({ staffId, pin }) }),
 
-  // Ping endpoint to wake up server
-  ping: () => request("/health").catch(() => {}),
+  logout: () =>
+    request("/auth/logout", { method: "POST", silent: true }).catch(() => {}),
+
+  getMe: () => request("/auth/me", { silent: true }),
+
+  ping: () => request("/health", { silent: true }).catch(() => {}),
 
   // ── Customers ──────────────────────────────────────────────────────────
-  getCustomers: (userId, sort) => {
+  getCustomers: (_userId, sort) => {
     const params = new URLSearchParams();
-    if (userId) params.set("userId", userId);
-    if (sort)   params.set("sort", sort);
+    if (sort) params.set("sort", sort);
     return request(`/customers?${params}`);
   },
 
-  createCustomer: (userId, name, phone) =>
+  createCustomer: (_userId, name, phone, creditLimit) =>
     request("/customers", {
       method: "POST",
-      body: JSON.stringify({ userId, name, phone: phone || undefined }),
+      body: JSON.stringify({ name, phone: phone || undefined, creditLimit }),
     }),
 
   getCustomerById: (id) => request(`/customers/${id}`),
@@ -86,38 +169,64 @@ export const apiClient = {
     return request(`/entries?${query}`);
   },
 
-  createEntry: (entryData) =>
-    request("/entries", { method: "POST", body: JSON.stringify(entryData) }),
+  createEntry: (entryData, options = {}) =>
+    request("/entries", {
+      method: "POST",
+      body: JSON.stringify(entryData),
+      idempotencyKey: options.idempotencyKey || entryData?.idempotencyKey || null,
+    }),
+
+  createEntriesBatch: (entries) =>
+    request("/entries/batch", { method: "POST", body: JSON.stringify({ entries }) }),
+
+  updateEntry: (id, data) =>
+    request(`/entries/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
 
   updateEntryStatus: (id, status) =>
     request(`/entries/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
 
-  payEntry: (id, paidAmount, paymentMethod = "cash") =>
+  payEntry: (id, paidAmount, paymentMethod = "cash", idempotencyKey = null) =>
     request(`/entries/${id}/pay`, {
       method: "POST",
-      body: JSON.stringify({ paidAmount, paymentMethod }),
+      body: JSON.stringify({ paidAmount, paymentMethod, idempotencyKey }),
+      idempotencyKey,
     }),
 
   getReceipt: (id) => request(`/entries/${id}/receipt`),
 
   deleteEntry: (id) => request(`/entries/${id}`, { method: "DELETE" }),
 
+  getTrashEntries: () => request("/entries/trash"),
+
+  restoreEntry: (id) => request(`/entries/${id}/restore`, { method: "POST" }),
+
+  deleteEntryPermanent: (id) => request(`/entries/${id}/permanent`, { method: "DELETE" }),
+
   // ── Voice ──────────────────────────────────────────────────────────────
-  parseVoice: (text) =>
-    request("/voice/parse", { method: "POST", body: JSON.stringify({ text }) }),
+  parseVoice: (text, language) =>
+    request("/voice/parse", { method: "POST", body: JSON.stringify({ text, language }) }),
+
+  parseVoiceBatch: (text, language) =>
+    request("/voice/parse-batch", { method: "POST", body: JSON.stringify({ text, language }) }),
 
   // ── Dashboard & Insights ───────────────────────────────────────────────
   getDashboardSummary: () => request("/dashboard/summary"),
 
   getDashboardInsights: () => request("/dashboard/insights"),
 
+  getGallaClose: (date) =>
+    request(`/dashboard/galla-close${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+
+  saveGallaSnapshot: (data) =>
+    request("/dashboard/galla-close/snapshot", { method: "POST", body: JSON.stringify(data) }),
+
   getInsights: () => request("/insights"),
 
   // ── Reminders ─────────────────────────────────────────────────────────
-  sendReminder: (customerId, entryId, tone = "friendly", message = null) =>
+  sendReminder: (customerId, entryId, tone = "polite", message = null, language = null) =>
     request("/reminders/send", {
       method: "POST",
-      body: JSON.stringify({ customerId, entryId, tone, message }),
+      body: JSON.stringify({ customerId, entryId, tone, message, language: language || undefined }),
     }),
 
   getReminders: (filters = {}) => {
@@ -130,4 +239,57 @@ export const apiClient = {
 
   deleteReminder: (id) =>
     request(`/reminders/${id}`, { method: "DELETE" }),
+
+  // ── Suppliers (Vyapari Khata) ──────────────────────────────────────────
+  getSuppliers: () => request("/suppliers"),
+  createSupplier: (data) =>
+    request("/suppliers", { method: "POST", body: JSON.stringify(data) }),
+  getSupplierDetails: (id) => request(`/suppliers/${id}`),
+  addSupplierEntry: (id, data) =>
+    request(`/suppliers/${id}/entries`, { method: "POST", body: JSON.stringify(data) }),
+  deleteSupplier: (id) => request(`/suppliers/${id}`, { method: "DELETE" }),
+
+  // ── Catalog & Stock Rate Book ──────────────────────────────────────────
+  getCatalog: () => request("/catalog"),
+  createCatalogItem: (data) =>
+    request("/catalog", { method: "POST", body: JSON.stringify(data) }),
+  updateCatalogItem: (id, data) =>
+    request(`/catalog/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteCatalogItem: (id) => request(`/catalog/${id}`, { method: "DELETE" }),
+
+  // ── Recurring Passbooks (Milk / Water / Tiffin) ─────────────────────────
+  getSubscriptions: () => request("/subscriptions"),
+  createSubscription: (data) =>
+    request("/subscriptions", { method: "POST", body: JSON.stringify(data) }),
+  toggleSubscriptionDay: (id, date, state) =>
+    request(`/subscriptions/${id}/toggle-day`, { method: "POST", body: JSON.stringify({ date, state }) }),
+  billSubscription: (id) =>
+    request(`/subscriptions/${id}/bill`, { method: "POST" }),
+  deleteSubscription: (id) => request(`/subscriptions/${id}`, { method: "DELETE" }),
+
+  // ── Installments / EMI & Live Passbook ──────────────────────────────────
+  getInstallments: (customerId) => request(`/customers/${customerId}/installments`),
+  createInstallmentPlan: (customerId, data) =>
+    request(`/customers/${customerId}/installments`, { method: "POST", body: JSON.stringify(data) }),
+  payInstallmentPart: (customerId, planId, partIndex, paymentMode = "cash") =>
+    request(`/customers/${customerId}/installments/${planId}/pay-part`, {
+      method: "POST",
+      body: JSON.stringify({ partIndex, paymentMode }),
+    }),
+  getPublicPassbook: (token) => request(`/passbook/${encodeURIComponent(token)}`),
+
+  // ── Staff / Munim Mode ──────────────────────────────────────────────────
+  getStaff: () => request("/staff"),
+  createStaff: (data) =>
+    request("/staff", { method: "POST", body: JSON.stringify(data) }),
+  deleteStaff: (id) => request(`/staff/${id}`, { method: "DELETE" }),
+
+  // ── Shop Report, Srutik AI & Evening Report ─────────────────────────────
+  getMLOverview: () => request("/ml/overview"),
+  askSrutikAI: (query, language) =>
+    request("/ai/chat", { method: "POST", body: JSON.stringify({ query, language }) }),
+  askSrutikSLM: (query, language) =>
+    request("/ai/chat", { method: "POST", body: JSON.stringify({ query, language }) }),
+  getEodDigest: (date) =>
+    request(`/reports/eod-digest${date ? `?date=${encodeURIComponent(date)}` : ""}`),
 };

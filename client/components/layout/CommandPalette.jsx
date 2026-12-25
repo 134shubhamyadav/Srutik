@@ -11,26 +11,40 @@ import {
   Bell,
   BarChart2,
   Settings,
-  Moon,
   Sun,
   Download,
   X,
   ArrowRight,
+  Calculator,
+  History,
+  Truck,
+  Package,
+  Sparkles,
+  Camera,
 } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { downloadCsv } from "@/lib/offlineQueue";
 
+import { useT } from "@/lib/i18n";
+
 const QUICK_PAGES = [
-  { label: "Dashboard", subtitle: "Overview & daily summary", path: "/dashboard", icon: LayoutGrid },
-  { label: "Customers", subtitle: "Balances & risk tracking", path: "/customers", icon: Users },
-  { label: "Voice Ledger", subtitle: "Speak to record credit or payment", path: "/voice", icon: Mic },
-  { label: "Insights", subtitle: "Interactive cashflow & aging charts", path: "/insights", icon: BarChart2 },
-  { label: "Reminders", subtitle: "WhatsApp payment follow-ups", path: "/reminders", icon: Bell },
-  { label: "Settings", subtitle: "Language, UPI ID, theme", path: "/settings", icon: Settings },
+  { key: "navHome", label: "Home", subtitle: "Today's cash, credit & shop overview", path: "/dashboard", icon: LayoutGrid },
+  { key: "navCustomers", label: "Customers", subtitle: "Balances, payment plans & follow-ups", path: "/customers", icon: Users },
+  { key: "navSuppliers", label: "Suppliers", subtitle: "Wholesaler purchase bills & payments", path: "/suppliers", icon: Truck },
+  { key: "navCatalog", label: "Rate List", subtitle: "Item price list & daily delivery cards", path: "/catalog", icon: Package },
+  { key: "navAI", label: "Srutik AI", subtitle: "Ask anything in 12 Indian languages", path: "/ai", icon: Sparkles },
+  { key: "billPhoto", label: "Bill Attachment", subtitle: "Read customer or supplier bill photo", path: "/confirm?scan=1", icon: Camera },
+  { key: "navGalla", label: "Daily Cash", subtitle: "Count evening drawer cash, UPI & bank", path: "/galla", icon: Calculator },
+  { key: "navVoice", label: "Voice Entry", subtitle: "Speak entries in 12 Indian languages", path: "/voice", icon: Mic },
+  { key: "navInsights", label: "Reports", subtitle: "Weekly expected cash & payment checks", path: "/insights", icon: BarChart2 },
+  { key: "navReminders", label: "Reminders", subtitle: "Send WhatsApp reminders in local language", path: "/reminders", icon: Bell },
+  { key: "navHistory", label: "Bill History", subtitle: "Restore deleted bills & view edits", path: "/history", icon: History },
+  { key: "navSettings", label: "Settings", subtitle: "Shop language, counter access & UPI ID", path: "/settings", icon: Settings },
 ];
 
 export default function CommandPalette({ open, onClose }) {
   const router = useRouter();
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -81,24 +95,17 @@ export default function CommandPalette({ open, onClose }) {
     router.push(path);
   };
 
-  const toggleDark = () => {
-    const isDark = document.documentElement.classList.toggle("dark");
-    document.body.classList.toggle("dark-theme", isDark);
-    localStorage.setItem("theme", isDark ? "dark" : "light");
-    onClose();
-  };
-
   const toggleSunlight = () => {
     const isSun = document.documentElement.classList.toggle("sunlight");
-    localStorage.setItem("voicekhata_sunlight", String(isSun));
+    localStorage.setItem("srutik_sunlight", String(isSun));
     onClose();
   };
 
   const exportCsv = () => {
     if (customers.length === 0) return;
     downloadCsv(
-      `voicekhata-customers-${new Date().toISOString().split("T")[0]}.csv`,
-      ["Name", "Phone", "Pending (INR)", "Risk"],
+      `srutik-customers-${new Date().toISOString().split("T")[0]}.csv`,
+      ["Name", "Phone", "Pending (INR)", "Status"],
       customers.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
     );
     onClose();
@@ -132,13 +139,13 @@ export default function CommandPalette({ open, onClose }) {
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search customers, pages, or actions..."
-                className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                placeholder={t("searchPlaceholder", "Search customers, pages, or actions...")}
+                className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
               />
               <button
                 onClick={onClose}
-                aria-label="Close search"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label={t("close", "Close")}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -147,8 +154,8 @@ export default function CommandPalette({ open, onClose }) {
             <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
               {filteredCustomers.length > 0 && (
                 <div>
-                  <p className="px-3 py-1.5 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                    Customers {loading ? "· Loading..." : ""}
+                  <p className="px-3 py-1.5 text-xs font-semibold text-slate-400">
+                    {t("customersLabel", "Customers")} {loading ? `· ${t("loading", "Loading...")}` : ""}
                   </p>
                   {filteredCustomers.map((c) => (
                     <button
@@ -161,10 +168,10 @@ export default function CommandPalette({ open, onClose }) {
                           {c.name}
                         </p>
                         <p className="text-xs text-slate-400 truncate">
-                          {c.phone || "No phone"} · {c.riskScore || "low"} risk
+                          {c.phone || t("cmdNoPhone", "No phone")}
                         </p>
                       </div>
-                      <span className="text-sm font-bold tabular-nums text-slate-700 dark:text-slate-200 shrink-0">
+                      <span className="text-sm font-bold tabular-nums text-slate-700 shrink-0">
                         ₹{Number(c.totalOwed || 0).toLocaleString("en-IN")}
                       </span>
                     </button>
@@ -174,8 +181,8 @@ export default function CommandPalette({ open, onClose }) {
 
               {filteredPages.length > 0 && (
                 <div>
-                  <p className="px-3 py-1.5 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                    Pages
+                  <p className="px-3 py-1.5 text-xs font-semibold text-slate-400">
+                    {t("cmdPages", "Pages")}
                   </p>
                   {filteredPages.map((p) => {
                     const Icon = p.icon;
@@ -183,12 +190,12 @@ export default function CommandPalette({ open, onClose }) {
                       <button
                         key={p.path}
                         onClick={() => go(p.path)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer text-left"
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer text-left"
                       >
-                        <Icon size={16} className="text-[#4285F4] shrink-0" />
+                        <Icon size={16} className="text-[#1D4ED8] shrink-0" />
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                            {p.label}
+                          <p className="text-sm font-semibold text-slate-800">
+                            {t(p.key, p.label)}
                           </p>
                           <p className="text-xs text-slate-400 truncate">{p.subtitle}</p>
                         </div>
@@ -199,29 +206,23 @@ export default function CommandPalette({ open, onClose }) {
                 </div>
               )}
 
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-2">
-                <p className="px-3 py-1.5 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                  Quick actions
+              <div className="border-t border-slate-100 pt-2">
+                <p className="px-3 py-1.5 text-xs font-semibold text-slate-400">
+                  {t("cmdQuickActions", "Quick actions")}
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 px-1">
-                  <button
-                    onClick={toggleDark}
-                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                  >
-                    <Moon size={14} /> Toggle Theme
-                  </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-1">
                   <button
                     onClick={toggleSunlight}
-                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                   >
-                    <Sun size={14} /> Sunlight Mode
+                    <Sun size={14} /> {t("cmdSunlightMode", "Sunlight Mode")}
                   </button>
                   <button
                     onClick={exportCsv}
                     disabled={customers.length === 0}
-                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                   >
-                    <Download size={14} /> Export CSV
+                    <Download size={14} /> {t("cmdSaveCsv", "Save Excel CSV")}
                   </button>
                 </div>
               </div>

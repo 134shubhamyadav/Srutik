@@ -1,5 +1,5 @@
 /**
- * bho.js — Bhojpuri / Awadhi (भोजपुरी)
+ * bho.js, Bhojpuri / Awadhi (भोजपुरी)
  *
  * Fallback chain: bho → hi
  * Keys not defined here are automatically pulled from hi.js by the i18n engine.
@@ -29,7 +29,7 @@ module.exports = {
     amountPaid:     "दिहल रकम",
     balance:        "बाकी",
     status:         "हालत",
-    poweredBy:      "VoiceKhata के तरफ से",
+    poweredBy:      "Srutik के तरफ से",
     statusLabels: {
       paid:    "दे दिहलs",
       partial: "थोड़ा दिहलs",
@@ -43,16 +43,16 @@ module.exports = {
 
   reminders: {
     friendly: {
-      normal:  "प्रणाम {name} भाई! 🙏 एगो छोट याद दिलावत बानी — रउआ ₹{amount} बाकी बा{due}। जब सुविधा होखे दे दीं। — {shop}",
-      overdue: "प्रणाम {name} भाई! रउआ ₹{amount}{due} थोड़ा overdue हो गईल बा.{partial} कब आइबs? — {shop}",
+      normal:  "प्रणाम {name} भाई! 🙏 एगो छोट याद दिलावत बानी, रउआ ₹{amount} बाकी बा{due}। जब सुविधा होखे दे दीं। - {shop}",
+      overdue: "प्रणाम {name} भाई! रउआ ₹{amount}{due} थोड़ा overdue हो गईल बा.{partial} कब आइबs? - {shop}",
     },
     normal: {
-      normal:  "{name} भाई, रउआ ₹{amount} अभियो बाकी बा{due}.{partial} पइसा के इंतजाम कर लीं। — {shop}",
-      overdue: "{name} भाई, ₹{amount} के भुगतान{due} pending बा.{partial} जल्दी से दे दीं। — {shop}",
+      normal:  "{name} भाई, रउआ ₹{amount} अभियो बाकी बा{due}.{partial} पइसा के इंतजाम कर लीं। - {shop}",
+      overdue: "{name} भाई, ₹{amount} के भुगतान{due} pending बा.{partial} जल्दी से दे दीं। - {shop}",
     },
     strict: {
-      normal:  "{name}, ₹{amount} के भुगतान{due} अभियो ना आइल.{partial} तुरंत करीं। — {shop}",
-      overdue: "{name}, सूचना: ₹{amount} overdue हो गइल बा{due}.{partial} आज दे दीं, नाहीं त आगे कारवाई होई। — {shop}",
+      normal:  "{name}, ₹{amount} के भुगतान{due} अभियो ना आइल.{partial} तुरंत करीं। - {shop}",
+      overdue: "{name}, सूचना: ₹{amount} overdue हो गइल बा{due}.{partial} आज दे दीं, नाहीं त आगे कारवाई होई। - {shop}",
     },
     partialNote: " रउआ पहिले कुछ दिहल रहलs, बाकी ₹{amount} अभियो pending बा।",
     dueOn:       " (देय: {date})",

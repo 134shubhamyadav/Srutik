@@ -1,7 +1,7 @@
 /**
  * seedData.js
  *
- * Populates the database with realistic demo data for VoiceKhata.
+ * Populates the database with realistic demo data for Srutik.
  * Safe to run multiple times — checks for existing data first.
  *
  * Standalone:  node scripts/seedData.js

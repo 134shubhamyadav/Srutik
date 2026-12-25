@@ -1,11 +1,51 @@
 // In-memory backend store for AI Studio runtime (when MongoDB is offline).
-// Preserves VoiceKhata's exact API shapes, FIFO balance self-healing,
+// Preserves Srutik's exact API shapes, FIFO balance self-healing,
 // multilingual voice parser, risk calculation, receipts, and WhatsApp links.
 
 import crypto from "crypto";
+import {
+  getMultilingualReminder,
+  REGIONAL_VOICE_KEYWORDS,
+  REGIONAL_WORD_NUMBERS,
+} from "./languages";
 
-const SECRET = process.env.JWT_SECRET || "vk-local-inmemory-secret";
+import { toISTDateKey, addDaysIST } from "./istDate";
+import { toWhatsAppDigits, maskPhone } from "./phone";
+import { computeFIFOBalancesPaise, rupeesToPaise, paiseToRupees } from "./money";
+
+function getSessionSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32) {
+    return process.env.JWT_SECRET;
+  }
+  if (!globalThis.__srutikDevJwtSecret) {
+    globalThis.__srutikDevJwtSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return globalThis.__srutikDevJwtSecret;
+}
+
 const DUPLICATE_WINDOW_MS = 10 * 1000;
+
+export function hashSecret(value) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(value), salt, 32).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifySecret(value, stored) {
+  if (!stored || typeof stored !== "string" || !stored.includes(":")) return false;
+  const [salt, keyHex] = stored.split(":");
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(String(value), salt, 32);
+  const expected = Buffer.from(keyHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function generatePassbookToken() {
+  return `pb_${crypto.randomBytes(24).toString("base64url")}`;
+}
+
+export { maskPhone };
 
 // ─── Token helpers (no external jsonwebtoken dependency) ────────────────────
 
@@ -17,11 +57,12 @@ const base64url = (input) =>
     .replace(/\//g, "_");
 
 export function signSessionToken(payload) {
+  const secret = getSessionSecret();
   const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30;
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
   const body = base64url(JSON.stringify({ ...payload, exp }));
   const sig = crypto
-    .createHmac("sha256", SECRET)
+    .createHmac("sha256", secret)
     .update(`${header}.${body}`)
     .digest("base64")
     .replace(/=/g, "")
@@ -36,15 +77,19 @@ export function verifySessionToken(token) {
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
   const expected = crypto
-    .createHmac("sha256", SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(`${header}.${body}`)
     .digest("base64")
     .replace(/=/g, "")
     .replace(/\+/g, "-")
     .replace(/\//g, "_");
-  if (sig !== expected) return null;
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
   try {
-    const decoded = JSON.parse(Buffer.from(body, "base64").toString("utf8"));
+    const decoded = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (decoded.exp && decoded.exp < Math.floor(Date.now() / 1000)) return null;
     return decoded;
   } catch {
@@ -75,10 +120,27 @@ export function getStore() {
       customers: [],
       entries: [],
       reminders: [],
+      suppliers: [],
+      supplierEntries: [],
+      catalog: [],
+      subscriptions: [],
+      installments: [],
+      staffMembers: [],
+      gallaSnapshots: [],
+      idempotencyMap: {},
       seededUserIds: new Set(),
     };
   }
-  return globalThis.__voiceKhataStore;
+  const s = globalThis.__voiceKhataStore;
+  if (!s.suppliers) s.suppliers = [];
+  if (!s.supplierEntries) s.supplierEntries = [];
+  if (!s.catalog) s.catalog = [];
+  if (!s.subscriptions) s.subscriptions = [];
+  if (!s.installments) s.installments = [];
+  if (!s.staffMembers) s.staffMembers = [];
+  if (!s.gallaSnapshots) s.gallaSnapshots = [];
+  if (!s.idempotencyMap) s.idempotencyMap = {};
+  return s;
 }
 
 export function userPayload(user) {
@@ -100,90 +162,7 @@ export function seedMerchantData(userId) {
   const store = getStore();
   if (store.seededUserIds.has(userId)) return;
   store.seededUserIds.add(userId);
-
-  const now = new Date().toISOString();
-  const c1 = { _id: makeId(), userId, name: "Ramesh Yadav", phone: "+919876543210", totalOwed: 0, riskScore: "high", isActive: true, createdAt: daysAgoISO(30), updatedAt: daysAgoISO(2) };
-  const c2 = { _id: makeId(), userId, name: "Priya Sharma", phone: "+918765432109", totalOwed: 0, riskScore: "low", isActive: true, createdAt: daysAgoISO(25), updatedAt: daysAgoISO(1) };
-  const c3 = { _id: makeId(), userId, name: "Suresh Patel", phone: "+917654321098", totalOwed: 0, riskScore: "high", isActive: true, createdAt: daysAgoISO(40), updatedAt: daysAgoISO(5) };
-  const c4 = { _id: makeId(), userId, name: "Meena Agarwal", phone: "+916543210987", totalOwed: 0, riskScore: "low", isActive: true, createdAt: daysAgoISO(14), updatedAt: now };
-  const c5 = { _id: makeId(), userId, name: "Yaksh Store", phone: "+915432109876", totalOwed: 0, riskScore: "medium", isActive: true, createdAt: daysAgoISO(20), updatedAt: daysAgoISO(3) };
-  const c6 = { _id: makeId(), userId, name: "Shubham Verma", phone: "+914321098765", totalOwed: 0, riskScore: "low", isActive: true, createdAt: daysAgoISO(18), updatedAt: now };
-
-  store.customers.push(c1, c2, c3, c4, c5, c6);
-
-  const seedEntries = [
-    { customerId: c1._id, amount: 2500, type: "credit", note: "Monthly stock", dueDate: daysAgoISO(12), createdAt: daysAgoISO(22) },
-    { customerId: c1._id, amount: 1500, type: "payment", note: "Partial payment", dueDate: null, createdAt: daysAgoISO(10) },
-    { customerId: c1._id, amount: 3500, type: "credit", note: "Grocery items", dueDate: daysAgoISO(4), createdAt: daysAgoISO(6) },
-
-    { customerId: c2._id, amount: 3000, type: "credit", note: "Vegetables & spices", dueDate: daysAgoISO(15), createdAt: daysAgoISO(20) },
-    { customerId: c2._id, amount: 3000, type: "payment", note: "Full payment", dueDate: null, createdAt: daysAgoISO(14) },
-    { customerId: c2._id, amount: 1200, type: "credit", note: "Daily provisions", dueDate: daysFromNowISO(3), createdAt: daysAgoISO(1) },
-
-    { customerId: c3._id, amount: 5000, type: "credit", note: "Bulk purchase", dueDate: daysAgoISO(21), createdAt: daysAgoISO(35) },
-    { customerId: c3._id, amount: 3900, type: "credit", note: "Festival stock", dueDate: daysAgoISO(9), createdAt: daysAgoISO(16) },
-
-    { customerId: c4._id, amount: 650, type: "credit", note: "Daily items", dueDate: daysFromNowISO(2), createdAt: daysAgoISO(1) },
-
-    { customerId: c5._id, amount: 3300, type: "credit", note: "Weekly supplies", dueDate: daysAgoISO(7), createdAt: daysAgoISO(12) },
-
-    { customerId: c6._id, amount: 9000, type: "credit", note: "Wholesale order", dueDate: daysAgoISO(5), createdAt: daysAgoISO(15) },
-    { customerId: c6._id, amount: 9000, type: "payment", note: "Full clearance", dueDate: null, createdAt: daysAgoISO(1) },
-  ];
-
-  for (const e of seedEntries) {
-    store.entries.push({
-      _id: makeId(),
-      userId,
-      customerId: e.customerId,
-      amount: e.amount,
-      remainingAmount: e.type === "credit" ? e.amount : 0,
-      type: e.type,
-      status: e.type === "credit" ? "pending" : "paid",
-      dueDate: e.dueDate,
-      note: e.note,
-      voiceTranscript: null,
-      proofUrl: null,
-      createdAt: e.createdAt,
-      updatedAt: e.createdAt,
-    });
-  }
-
-  for (const c of [c1, c2, c3, c4, c5, c6]) {
-    selfHealCustomerBalances(c._id);
-    calculateRisk(c._id);
-  }
-
-  store.reminders.push(
-    {
-      _id: makeId(),
-      customerId: c1._id,
-      entryId: store.entries.find((e) => e.customerId === c1._id && e.type === "credit" && e.status !== "paid")?._id || null,
-      message: "Namaste Ramesh Yadav,\n\nThis is a reminder from VoiceKhata Demo Store.\n\nYour pending amount is ₹4,500.\n\nPlease complete the payment.\n\nSupported by VoiceKhata",
-      whatsappLink: buildWhatsAppLink(c1.phone, "Ramesh bhai, ₹4,500 baaki hai. Kripya payment karein."),
-      tone: "friendly",
-      type: "overdue",
-      channel: "WhatsApp",
-      status: "delivered",
-      sentAt: daysAgoISO(0.1),
-      createdAt: daysAgoISO(0.1),
-      snapshot: { customerName: c1.name, customerPhone: c1.phone, amount: c1.totalOwed, entryType: "credit", entryStatus: "overdue" },
-    },
-    {
-      _id: makeId(),
-      customerId: c3._id,
-      entryId: store.entries.find((e) => e.customerId === c3._id && e.type === "credit")?._id || null,
-      message: "Namaste Suresh Patel,\n\nThis is a reminder from VoiceKhata Demo Store.\n\nYour pending amount is ₹8,900.\n\nPlease complete the payment.\n\nSupported by VoiceKhata",
-      whatsappLink: buildWhatsAppLink(c3.phone, "Suresh bhai, ₹8,900 ka payment pending hai."),
-      tone: "firm",
-      type: "overdue",
-      channel: "WhatsApp",
-      status: "sent",
-      sentAt: daysAgoISO(0.5),
-      createdAt: daysAgoISO(0.5),
-      snapshot: { customerName: c3.name, customerPhone: c3.phone, amount: c3.totalOwed, entryType: "credit", entryStatus: "overdue" },
-    }
-  );
+  // Zero mock demo data - merchant starts with a clean slate
 }
 
 // ─── Ledger helpers ──────────────────────────────────────────────────────────
@@ -191,46 +170,57 @@ export function seedMerchantData(userId) {
 export function selfHealCustomerBalances(customerId) {
   const store = getStore();
   const entries = store.entries
-    .filter((e) => e.customerId === customerId)
+    .filter((e) => e.customerId === customerId && !e.deletedAt)
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
-  const credits = entries.filter((e) => e.type === "credit");
-  const payments = entries.filter((e) => e.type === "payment");
-  const nowMs = Date.now();
+  const normalized = entries.map((e) => ({
+    ...e,
+    amountPaise: e.amountPaise !== undefined ? e.amountPaise : rupeesToPaise(e.amount),
+  }));
 
-  for (const credit of credits) {
-    credit.remainingAmount = credit.amount;
-    credit.status = credit.dueDate && new Date(credit.dueDate).getTime() < nowMs ? "overdue" : "pending";
-  }
+  const { totalOwedPaise, advancePaise, updatedCredits } = computeFIFOBalancesPaise(normalized);
+  const byId = new Map(updatedCredits.map((c) => [c._id, c]));
 
-  for (const payment of payments) {
-    let remainingPayment = payment.amount;
-    for (const credit of credits) {
-      if (remainingPayment <= 0) break;
-      if (credit.remainingAmount <= 0) continue;
-      if (remainingPayment >= credit.remainingAmount) {
-        remainingPayment = parseFloat((remainingPayment - credit.remainingAmount).toFixed(2));
-        credit.remainingAmount = 0;
-        credit.status = "paid";
-      } else {
-        credit.remainingAmount = parseFloat((credit.remainingAmount - remainingPayment).toFixed(2));
-        credit.status = "partial";
-        remainingPayment = 0;
+  for (const e of entries) {
+    if (byId.has(e._id)) {
+      const upd = byId.get(e._id);
+      e.remainingPaise = upd.remainingPaise;
+      e.remainingAmount = paiseToRupees(upd.remainingPaise);
+      e.status = upd.status;
+      if (upd.status === "paid" && !e.settledAt) {
+        e.settledAt = new Date().toISOString();
+      } else if (upd.status !== "paid") {
+        e.settledAt = null;
       }
     }
   }
 
-  const totalOwed = credits.reduce(
-    (sum, e) => parseFloat((sum + (e.remainingAmount ?? e.amount)).toFixed(2)),
-    0
-  );
+  const totalOwed = paiseToRupees(totalOwedPaise);
+  const advanceBalance = paiseToRupees(advancePaise);
 
   const customer = store.customers.find((c) => c._id === customerId);
   if (customer) {
+    customer.totalOwedPaise = totalOwedPaise;
     customer.totalOwed = totalOwed;
+    customer.advancePaise = advancePaise;
+    customer.advanceBalance = advanceBalance;
     customer.updatedAt = new Date().toISOString();
   }
   return totalOwed;
+}
+
+export function selfHealSupplierBalances(supplierId) {
+  const store = getStore();
+  const entries = store.supplierEntries.filter((e) => e.supplierId === supplierId);
+  const purchased = entries.filter((e) => e.type === "purchase").reduce((s, e) => s + Number(e.amount || 0), 0);
+  const paid = entries.filter((e) => e.type === "payment").reduce((s, e) => s + Number(e.amount || 0), 0);
+  const totalPayable = Math.max(0, parseFloat((purchased - paid).toFixed(2)));
+  const supplier = store.suppliers.find((sp) => sp._id === supplierId);
+  if (supplier) {
+    supplier.totalPayable = totalPayable;
+    supplier.updatedAt = new Date().toISOString();
+  }
+  return totalPayable;
 }
 
 export function calculateRisk(customerId) {
@@ -239,7 +229,7 @@ export function calculateRisk(customerId) {
   if (!customer) return "low";
 
   const unpaidCredits = store.entries.filter(
-    (e) => e.customerId === customerId && e.type === "credit" && e.status !== "paid"
+    (e) => e.customerId === customerId && !e.deletedAt && e.type === "credit" && e.status !== "paid"
   );
 
   const nowMs = Date.now();
@@ -311,32 +301,23 @@ export function populateReminder(reminder) {
 
 export function buildWhatsAppLink(phone, message) {
   const encoded = encodeURIComponent(message || "");
-  if (phone) {
-    const normalized = String(phone).replace(/^(\+91|91|0)/, "").replace(/\D/g, "");
-    if (normalized) return `https://wa.me/91${normalized}?text=${encoded}`;
-  }
+  const waDigits = toWhatsAppDigits(phone);
+  if (waDigits) return `https://wa.me/${waDigits}?text=${encoded}`;
   return `https://wa.me/?text=${encoded}`;
 }
 
-export function buildReminderMessage(lang, customerName, amount, shopName) {
-  const formatted = `₹${Number(amount || 0).toLocaleString("en-IN")}`;
-  const templates = {
-    en: `Namaste ${customerName},\n\nThis is a reminder from ${shopName}.\n\nYour pending amount is ${formatted}.\n\nPlease complete the payment.\n\nSupported by VoiceKhata`,
-    hi: `नमस्ते ${customerName},\n\nयह ${shopName} की तरफ से एक रिमाइंडर है।\n\nआपकी लंबित राशि ${formatted} है।\n\nकृपया भुगतान पूरा करें।\n\nSupported by VoiceKhata`,
-    mr: `नमस्ते ${customerName},\n\nहा ${shopName} कडून एक स्मरणपत्र आहे.\n\nतुमची प्रलंबित रक्कम ${formatted} आहे.\n\nकृपया पेमेंट पूर्ण करा.\n\nSupported by VoiceKhata`,
-    gu: `નમસ્તે ${customerName},\n\nઆ ${shopName} તરફથી રીમાઇન્ડર છે.\n\nતમારી બાકી રકમ ${formatted} છે.\n\nકૃપા કરીને ચુકવણી પૂર્ણ કરો.\n\nSupported by VoiceKhata`,
-    ta: `வணக்கம் ${customerName},\n\nஇது ${shopName} இலிருந்து ஒரு நினைவூட்டல் ஆகும்.\n\nஉங்கள் நிலுவையில் உள்ள தொகை ${formatted} ஆகும்.\n\nதயவுசெய்து கட்டணத்தை முடிக்கவும்.\n\nSupported by VoiceKhata`,
-    bho: `प्रणाम ${customerName},\n\nई ${shopName} के तरफ से एगो रिमाइंडर बा।\n\nराउर बाकी रुपया ${formatted} बा।\n\nकृपया भुगतान पूरा करीं।\n\nSupported by VoiceKhata`,
-  };
-  return templates[lang] || templates.en;
+export function buildReminderMessage(lang, customerName, amount, shopName, tone = "polite") {
+  return getMultilingualReminder(lang, customerName, amount, shopName || "Srutik Store", tone);
 }
 
 export function generateReceipt(entry, customer, user) {
-  const receiptId = `RCP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+  const suffix = crypto.randomBytes(4).toString("hex").toUpperCase();
   const date = new Date(entry.updatedAt || entry.createdAt || Date.now());
+  const datePart = toISTDateKey(date).replace(/-/g, "");
+  const receiptId = `SRK-${datePart}-${suffix}`;
   return {
     receiptId,
-    shopName: user?.shopName || process.env.SHOP_NAME || "VoiceKhata Shop",
+    shopName: user?.shopName || process.env.SHOP_NAME || "Srutik Shop",
     customerName: customer?.name || "Customer",
     customerPhone: customer?.phone || null,
     entryId: String(entry._id),
@@ -344,15 +325,16 @@ export function generateReceipt(entry, customer, user) {
     paidAmount:
       entry.type === "payment"
         ? entry.amount
-        : entry.amount - (entry.remainingAmount ?? entry.amount),
+        : paiseToRupees(rupeesToPaise(entry.amount) - rupeesToPaise(entry.remainingAmount ?? entry.amount)),
     remainingAmount: entry.remainingAmount ?? 0,
     type: entry.type,
     status: entry.status,
+    upiId: user?.upiId || null,
     translatedType: entry.type === "credit" ? "Credit" : "Payment",
     translatedStatus: String(entry.status || "pending").toUpperCase(),
     title: "Payment Receipt",
-    date: date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
-    time: date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }),
+    date: date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }),
+    time: date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }),
     issuedAt: date.toISOString(),
   };
 }
@@ -378,6 +360,7 @@ export function isDuplicateEntry(customerId, amount) {
   const cutoff = Date.now() - DUPLICATE_WINDOW_MS;
   return store.entries.some(
     (e) =>
+      !e.deletedAt &&
       e.customerId === customerId &&
       Number(e.amount) === Number(amount) &&
       new Date(e.createdAt).getTime() >= cutoff
@@ -470,12 +453,12 @@ const CREDIT_PHRASES = [
 ];
 
 const PAYMENT_PATTERNS = [
-  /\b(?:mila|aaya|vasuli|vasul|mile|bharpai)\b/,
+  /\b(?:mila|aaya|vasuli|vasul|mile|bharpai|jama|paid)\b/,
   /\b(?:ne\s+diya|ne\s+diye|ne\s+bheja)\b/,
   /\b(?:jama\s+kiya|jama\s+hua|chuka\s+diya|chukta\s+kiya|pay\s+kiya)\b/,
   /\b(?:settled|received|cleared|collected|recovered|refunded)\b/,
   /\b(?:paid\s+me|paid\s+back|paid\s+us)\b/,
-  /मिला|आया|वसूली|आले|कडून|परत\s+दिले|परत\s+आले|भुगतान/,
+  /मिला|आया|वसूली|आले|कडून|परत\s+दिले|परत\s+आले|भुगतान|जमा/,
   /\b(?:parat\s+dile|parat\s+aale|fitale|chukte\s+kele|phitle)\b/,
   /\b(?:jama\s+zale|kadun\s+aale)\b/,
 ];
@@ -545,6 +528,13 @@ function extractAmount(text) {
     tryWordNumbers(HINDI_NUMBERS, HINDI_MULTIPLIERS) ||
     tryWordNumbers(MARATHI_NUMBERS, MARATHI_MULTIPLIERS) ||
     tryWordNumbers(DEVNAGARI_NUMBERS, DEVNAGARI_MULTIPLIERS) ||
+    (() => {
+      const tokens = text.toLowerCase().split(/\s+/);
+      for (const tok of tokens) {
+        if (REGIONAL_WORD_NUMBERS[tok]) return REGIONAL_WORD_NUMBERS[tok];
+      }
+      return null;
+    })() ||
     null
   );
 }
@@ -556,7 +546,7 @@ const stripDevnagariSuffixes = (name) => {
   return name;
 };
 
-const stripLatinSuffixes = (name) => name.replace(/(?:ne|la|ko|ke|ka|ki|kadun)$/i, "");
+const stripLatinSuffixes = (name) => name.replace(/(?:ne|la|ko|ke|ka|ki|ton|kadun)$/i, "");
 
 function extractCustomerName(text) {
   const t = text.trim();
@@ -569,7 +559,9 @@ function extractCustomerName(text) {
   if (devSep && !NAME_STOPWORDS.has(devSep[1])) return devSep[1];
   const devAfter = t.match(/\b(?:को|से|के|कडून)\s+([\u0900-\u097F]+)\b/);
   if (devAfter && !NAME_STOPWORDS.has(devAfter[1])) return devAfter[1];
-  const latinBefore = t.match(/^([A-Za-z][a-zA-Z]*)(?:\s+|\b)(?:ne|ko|ka|ke|la|kadun)\b/i);
+  const indicFirst = t.match(/^([\u0980-\u0D7F]+?)(?:কে|নে|ને|નુ|కి|కు|க்கு|ಗೆ|ਤੋਂ|ਨੂੰ|ന്)?(?:\s|$)/);
+  if (indicFirst && indicFirst[1].length >= 2) return indicFirst[1];
+  const latinBefore = t.match(/^([A-Za-z][a-zA-Z]*)(?:\s+|\b)(?:ne|ko|ka|ke|ki|la|ton|kadun)\b/i);
   if (latinBefore) {
     const name = stripLatinSuffixes(latinBefore[1].trim());
     if (name.length > 2 && !NAME_STOPWORDS.has(name.toLowerCase())) {
@@ -578,7 +570,7 @@ function extractCustomerName(text) {
   }
   const nameSubject = t.match(/^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:took|paid|gave|owes|borrowed|returned|has)\b/);
   if (nameSubject && !NAME_STOPWORDS.has(nameSubject[1].toLowerCase())) return nameSubject[1];
-  const afterVerb = t.match(/\b(?:give|gave|paid|given|lent|credited)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
+  const afterVerb = t.match(/\b(?:give|gave|paid|given|lent|credited|from|to)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
   if (afterVerb && !NAME_STOPWORDS.has(afterVerb[1].toLowerCase())) return afterVerb[1];
   const firstCap = t.match(/\b([A-Z][a-z]{2,})\b/);
   if (firstCap && !NAME_STOPWORDS.has(firstCap[1].toLowerCase())) return firstCap[1];
@@ -591,13 +583,8 @@ function extractCustomerName(text) {
 }
 
 function extractDueDate(text) {
-  const today = new Date();
-  const todayISO = today.toISOString().split("T")[0];
-  const addDays = (d) => {
-    const dt = new Date(today);
-    dt.setDate(dt.getDate() + d);
-    return dt.toISOString().split("T")[0];
-  };
+  const todayISO = toISTDateKey(new Date());
+  const addDays = (d) => addDaysIST(todayISO, d);
   let t = text.toLowerCase();
   const numWords = {
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -608,9 +595,12 @@ function extractDueDate(text) {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t.replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"), `$1${digit}`);
   }
+  const hasPastVerb = /\b(?:diya|diye|liya|mila|aaya|paid|gave|took|received|sent|jama|dile|ghetle|aale)\b|दिया|दिए|लिया|मिला|आया|दिले|घेतले/.test(t);
   if (/\b(?:aaj|today|aaja|aaje)\b|आज/.test(t)) return todayISO;
-  if (/\b(?:kal|tomorrow|udya|kale|bihaan)\b|कल|उद्या|बिहान/.test(t)) return addDays(1);
-  if (/\b(?:parso|parson|parsoo|day\s*after|terwa|parva)\b|परसों|परसो|परवा/.test(t)) return addDays(2);
+  if (/\b(?:kal|yesterday|tomorrow|udya|kale|bihaan)\b|कल|उद्या|बिहान/.test(t)) {
+    return hasPastVerb && !/\b(?:tomorrow|udya|bihaan)\b|उद्या|बिहान/.test(t) ? null : addDays(1);
+  }
+  if (/\b(?:parso|parson|parsoo|day\s*after|terwa|parva)\b|परसों|परसो|परवा/.test(t)) return hasPastVerb ? null : addDays(2);
   if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|हफ्ते|सप्ताह|आठवड/.test(t)) return addDays(7);
   if (/\b(?:next\s*month|agle\s*mahine|mahine\s*mein|pudhchya\s*mahinyat)\b|महीने|महीना|महिन्यात/.test(t)) return addDays(30);
   const daysAfter = t.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|sat|बाद|में|नंतर)/);
@@ -626,37 +616,88 @@ function extractDueDate(text) {
 
 function detectType(text) {
   const t = text.toLowerCase();
-  if (CASHBOOK_OUT_WORDS.some((w) => t.includes(w)) || /खर्च|सैलरी|किराया|पेट्रोल|भाडे/.test(t)) return "cashbook_out";
-  if (CASHBOOK_IN_WORDS.some((w) => t.includes(w)) || /बिक्री|कमाई|गल्ला|उत्पन्न/.test(t)) return "cashbook_in";
-  if (FUTURE_RETURN_PHRASES.some((p) => t.includes(p))) return "credit";
-  if (CREDIT_PHRASES.some((p) => t.includes(p)) || /उधार|लिया|बाकी|दिले|घेतले/.test(t)) return "credit";
-  if (PAYMENT_PATTERNS.some((re) => re.test(t))) return "payment";
+  const hasWord = (w) => {
+    if (/[^\x00-\x7F]/.test(w)) return t.includes(w);
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${esc}\\b`, "i").test(t);
+  };
+  if (CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) return "cashbook_out";
+  if (CASHBOOK_IN_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) return "cashbook_in";
+  if (FUTURE_RETURN_PHRASES.some(hasWord)) return "credit";
+  if (PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord)) return "payment";
+  if (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord)) return "credit";
   return "credit";
 }
 
-export function parseVoiceTranscript(text) {
+export function detectPaymentMode(text) {
+  const t = String(text || "").toLowerCase();
+  if (/\b(?:upi|gpay|google\s*pay|phone\s*pe|paytm|bhim|online|qr)\b/.test(t)) return "upi";
+  if (/\b(?:bank|neft|rtgs|imps|cheque|check|transfer|account)\b/.test(t)) return "bank";
+  if (/\b(?:cash|nakad|rokda|rokh)\b|नकद|कैश/.test(t)) return "cash";
+  return null;
+}
+
+export function parseVoiceTranscript(text, userId = null) {
   const processed = preProcessText(text);
   const amount = extractAmount(processed);
   const customerName = extractCustomerName(processed);
   const type = detectType(processed);
+  const paymentMode =
+    type === "payment" || type === "cashbook_in" || type === "cashbook_out"
+      ? detectPaymentMode(processed) || "cash"
+      : null;
   let dueDate = extractDueDate(processed);
   if (type === "payment" && !dueDate) {
-    dueDate = new Date().toISOString().split("T")[0];
+    dueDate = toISTDateKey(new Date());
   }
-  let confidence = 0.6;
-  if (amount) confidence += 0.15;
-  if (customerName) confidence += 0.1;
+
+  let isSupplierIntent = REGIONAL_VOICE_KEYWORDS.supplier.some((k) => processed.toLowerCase().includes(k));
+  if (!isSupplierIntent && userId && customerName) {
+    const store = getStore();
+    isSupplierIntent = store.suppliers.some(
+      (s) => s.userId === userId && s.name.toLowerCase().includes(customerName.toLowerCase())
+    );
+  }
+
+  const needsClarification = !amount || amount <= 0 || ((type === "credit" || type === "payment") && !customerName);
+  let confidence = 0.4;
+  if (amount) confidence += 0.25;
+  if (customerName) confidence += 0.2;
   if (dueDate) confidence += 0.05;
   return {
     customerName: customerName || null,
-    amount: amount || 0,
+    amount: amount && amount > 0 ? amount : null,
     type,
+    paymentMode,
     dueDate: dueDate || null,
     note: null,
+    isSupplierIntent,
+    needsClarification,
     confidence: Math.min(0.9, confidence),
     source: "rule-based",
     raw: text,
   };
+}
+
+export function parseVoiceBatchTranscript(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return { isBatch: false, items: [] };
+
+  const segments = raw
+    .split(/(?:,|\n|;|\band\b|\baur\b|\bani\b|और|तथा|आणि)/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+
+  const items = segments
+    .map((seg) => parseVoiceTranscript(seg))
+    .filter((item) => item.amount > 0);
+
+  if (items.length <= 1) {
+    const single = items[0] || parseVoiceTranscript(raw);
+    return { isBatch: false, items: [single] };
+  }
+
+  return { isBatch: true, items };
 }
 
 export { makeId };

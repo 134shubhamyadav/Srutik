@@ -10,7 +10,7 @@ export default function AppShell({ children }) {
 
   if (isFullScreenPublic) {
     return (
-      <main className="relative min-h-screen w-full max-w-[430px] mx-auto">
+      <main className="relative min-h-screen w-full max-w-lg sm:max-w-xl md:max-w-2xl lg:max-w-5xl mx-auto">
         {children}
       </main>
     );

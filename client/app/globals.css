@@ -1,59 +1,53 @@
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=DM+Sans:wght@300;400;500;600;700&display=swap');
-
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "DM Sans", system-ui, sans-serif;
-  --font-display: "Sora", system-ui, sans-serif;
-  --color-primary: #4285F4;
-  --color-accent: #34A853;
+  --font-sans: var(--font-sans), "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-display), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  --color-primary: #1D4ED8;
+  --color-accent: #047857;
   --border-width-3: 3px;
 }
 
 :root {
-  --primary: #4285F4;
-  --accent: #34A853;
-  --bg: #F8FAFC;
+  --primary: #1D4ED8;
+  --accent: #047857;
+  --bg: #F6F8FB;
   --surface: #FFFFFF;
-  --glass: rgba(255, 255, 255, 0.85);
-  --glass-border: rgba(226, 232, 240, 0.85);
-}
-
-.dark {
-  --bg: #0B0F19;
-  --surface: #151D30;
-  --glass: rgba(21, 29, 48, 0.85);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  --border: #E2E8F0;
+  --text: #0F172A;
+  --muted: #64748B;
+  --glass: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(226, 232, 240, 0.9);
 }
 
 /* High-contrast sunlight mode for bright outdoor shop counters */
 .sunlight {
   --bg: #FFFFFF;
   --surface: #FFFFFF;
-  filter: contrast(1.12);
+  filter: contrast(1.1);
 }
 
 * { box-sizing: border-box; }
 
 html, body {
-  font-family: "DM Sans", sans-serif;
+  font-family: var(--font-sans), "DM Sans", system-ui, -apple-system, sans-serif;
   background: var(--bg);
-  color: #0F172A;
+  color: var(--text);
   width: 100%;
   min-height: 100vh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
-}
-
-.dark body {
-  color: #F1F5F9;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 h1, h2, h3, h4, h5 {
-  font-family: "Sora", sans-serif;
+  font-family: var(--font-display), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   text-wrap: balance;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
@@ -62,46 +56,55 @@ h1, h2, h3, h4, h5 {
 
 .glass {
   background: var(--glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--glass-border);
 }
 
 .gradient-text {
-  background: linear-gradient(135deg, #4285F4, #0F172A);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.dark .gradient-text {
-  background: linear-gradient(135deg, #4285F4, #F1F5F9);
+  background: linear-gradient(135deg, #1D4ED8, #1E40AF);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
 .gradient-bg {
-  background: linear-gradient(135deg, #4285F4, #3367D6);
-}
-
-.blob {
-  border-radius: 50%;
-  filter: blur(100px);
-  opacity: 0.08;
-  position: absolute;
-  pointer-events: none;
+  background: linear-gradient(135deg, #1D4ED8, #1E40AF);
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.3); border-radius: 9999px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-sheet {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 }

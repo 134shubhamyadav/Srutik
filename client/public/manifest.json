@@ -1,21 +1,22 @@
 {
-  "name": "VoiceKhata",
-  "short_name": "VoiceKhata",
-  "description": "AI-powered voice bookkeeping for Bharat merchants",
-  "start_url": "/",
+  "id": "/",
+  "name": "Srutik - Bolke Rakho Hisaab",
+  "short_name": "Srutik",
+  "description": "Voice-first bookkeeping and udhaar ledger for Bharat shopkeepers.",
+  "start_url": "/dashboard",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#10b981",
+  "theme_color": "#4285F4",
+  "orientation": "portrait",
   "icons": [
-    {
-      "src": "/favicon.ico",
-      "sizes": "64x64",
-      "type": "image/x-icon"
-    },
-    {
-      "src": "/logo.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
+    { "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Voice Entry", "short_name": "Voice", "url": "/voice", "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Daily Galla Close", "short_name": "Galla", "url": "/galla", "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Customers", "short_name": "Customers", "url": "/customers", "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

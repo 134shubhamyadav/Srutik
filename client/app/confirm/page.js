@@ -2,10 +2,12 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { CheckCircle, Edit3, Mic, User, IndianRupee, Calendar, Tag, Zap, ChevronRight, ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
+import { CheckCircle, Edit3, Mic, User, IndianRupee, Calendar, Tag, Zap, ChevronRight, ArrowLeft, ChevronDown, ChevronUp, Camera, Upload, Sparkles, AlertTriangle, Package } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { enqueueOfflineEntry } from "@/lib/offlineQueue";
+import { parseBillTextOCR } from "@/lib/mlEngine";
+import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 
 const recentCustomers = ["Ramesh Yadav", "Suresh Patel", "Priya Sharma"];
 const recentCashbookOut = ["Tea / Chai", "Shop Rent", "Salary / Wages", "Petrol / Travel", "Electricity Bill", "Samosa / Snacks"];
@@ -24,24 +26,24 @@ const confirmTranslations = {
     categoryPlaceholder: "Enter expense/sales category or note...",
     recentLabel: "Recent:",
     categoryLabelRecent: "Categories:",
-    titleText: "Review Transaction Details",
-    titleSub: "AI extracted ledger parameters",
-    saveText: "Save to Ledger",
+    titleText: "Check Entry Details",
+    titleSub: "Verify name, amount & type before saving",
+    saveText: "Save to Khata",
     amountLabel: "Amount (₹)",
     amountPlaceholder: "0",
     commonLabel: "Common:",
-    typeLabel: "Transaction Type",
+    typeLabel: "Entry Type",
     dueDateLabel: "Due Date (Optional)",
     dueDatePlaceholder: "YYYY-MM-DD",
     quickDueLabel: "Quick due:",
     notesLabel: "Notes (Optional)",
     notesPlaceholder: "e.g. Weekly kirana supplies...",
-    originalTranscript: "Original Transcript",
+    originalTranscript: "You Said",
     noDue: "No Due",
     days: "Days",
-    reRecord: "Re-record",
-    aiParsed: "AI voice parsed",
-    confidence: "Confidence"
+    reRecord: "Speak Again",
+    aiParsed: "From your voice",
+    confidence: "Clear"
   },
   hi: {
     credit: "उधार दें",
@@ -55,8 +57,8 @@ const confirmTranslations = {
     recentLabel: "हाल ही में:",
     categoryLabelRecent: "श्रेणियां:",
     titleText: "विवरण जांचें",
-    titleSub: "AI द्वारा निकाले गए लेजर पैरामीटर",
-    saveText: "लेजर में सहेजें",
+    titleSub: "खाते में लिखने से पहले नाम और राशि जांचें",
+    saveText: "खाते में सेव करें",
     amountLabel: "राशि (₹)",
     amountPlaceholder: "0",
     commonLabel: "सामान्य:",
@@ -66,12 +68,12 @@ const confirmTranslations = {
     quickDueLabel: "त्वरित देय:",
     notesLabel: "टिप्पणी (वैकल्पिक)",
     notesPlaceholder: "जैसे साप्ताहिक किराना आपूर्ति...",
-    originalTranscript: "मूल प्रतिलेख",
+    originalTranscript: "आपने कहा",
     noDue: "कोई देय नहीं",
     days: "दिन",
-    reRecord: "फिर रिकॉर्ड करें",
-    aiParsed: "AI आवाज़ विश्लेषण",
-    confidence: "विश्वास"
+    reRecord: "फिर बोलें",
+    aiParsed: "बोलकर दर्ज किया",
+    confidence: "स्पष्ट"
   },
   ta: {
     credit: "கடனளி",
@@ -85,23 +87,23 @@ const confirmTranslations = {
     recentLabel: "சமீபத்திய:",
     categoryLabelRecent: "வகைகள்:",
     titleText: "விவரங்களைச் சரிபார்க்கவும்",
-    titleSub: "AI பிரித்தெடுக்கப்பட்ட அளவுருக்கள்",
-    saveText: "பதிவேட்டில் சேமிக்கவும்",
+    titleSub: "சேமிக்கும் முன் பெயர் மற்றும் தொகையைச் சரிபார்க்கவும்",
+    saveText: "கணக்கில் சேமிக்கவும்",
     amountLabel: "தொகை (₹)",
     amountPlaceholder: "0",
     commonLabel: "பொதுவானது:",
-    typeLabel: "பரிவர்த்தने வகை",
+    typeLabel: "பரிவர்த்தனை வகை",
     dueDateLabel: "தேதி வரம்பு (விருப்பத்தேர்வு)",
     dueDatePlaceholder: "YYYY-MM-DD",
     quickDueLabel: "விரைவானது:",
     notesLabel: "குறிப்புகள் (விருப்பத்தேர்வு)",
-    notesPlaceholder: "எ.கா. வாராந்திர किराना விநியோகம்...",
-    originalTranscript: "அசல் டிரான்ஸ்கிரிப்ட்",
+    notesPlaceholder: "எ.கா. வாராந்திர சரக்கு...",
+    originalTranscript: "நீங்கள் சொன்னது",
     noDue: "தேதி இல்லை",
     days: "நாட்கள்",
-    reRecord: "மீண்டும் பதிவுசெய்",
-    aiParsed: "AI குரல் பாகுபடுத்தப்பட்டது",
-    confidence: "நம்பிக்கை"
+    reRecord: "மீண்டும் பேசுங்கள்",
+    aiParsed: "குரல் பதிவு",
+    confidence: "தெளிவு"
   },
   mr: {
     credit: "उधार द्या",
@@ -115,8 +117,8 @@ const confirmTranslations = {
     recentLabel: "अलीकडील:",
     categoryLabelRecent: "श्रेण्या:",
     titleText: "तपशील तपासा",
-    titleSub: "AI लेजर मापदंड",
-    saveText: "लेजरमध्ये जतन करा",
+    titleSub: "खात्यात लिहिण्यापूर्वी नाव आणि रक्कम तपासा",
+    saveText: "खात्यात जतन करा",
     amountLabel: "रक्कम (₹)",
     amountPlaceholder: "0",
     commonLabel: "सामान्य:",
@@ -125,13 +127,13 @@ const confirmTranslations = {
     dueDatePlaceholder: "YYYY-MM-DD",
     quickDueLabel: "त्वरित देय:",
     notesLabel: "टीप (पर्यायी)",
-    notesPlaceholder: "उदा. साप्ताहिक किराना पुरवठा...",
-    originalTranscript: "मूळ मसुदा",
+    notesPlaceholder: "उदा. साप्ताहिक किराणा माल...",
+    originalTranscript: "तुम्ही म्हणालात",
     noDue: "देय नाही",
     days: "दिवस",
-    reRecord: "पुन्हा रेकॉर्ड करा",
-    aiParsed: "AI व्हॉइस विश्लेषण",
-    confidence: "विश्वास"
+    reRecord: "पुन्हा बोला",
+    aiParsed: "बोलून नोंदवले",
+    confidence: "स्पष्ट"
   },
   gu: {
     credit: "ઉધાર આપો",
@@ -145,8 +147,8 @@ const confirmTranslations = {
     recentLabel: "તાજેતરના:",
     categoryLabelRecent: "શ્રેણીઓ:",
     titleText: "વિગતો તપાસો",
-    titleSub: "AI લેજર પરિમાણો",
-    saveText: "લેજરમાં સાચવો",
+    titleSub: "સાચવતા પહેલા નામ અને રકમ તપાસો",
+    saveText: "ખાતામાં સાચવો",
     amountLabel: "રકમ (₹)",
     amountPlaceholder: "0",
     commonLabel: "સામાન્ય:",
@@ -155,13 +157,13 @@ const confirmTranslations = {
     dueDatePlaceholder: "YYYY-MM-DD",
     quickDueLabel: "ઝડપી દેય:",
     notesLabel: "નોંધ (વૈકલ્પિક)",
-    notesPlaceholder: "દા.ત. સાપ્તાહિક કિરાણા સપ્લાય...",
-    originalTranscript: "મૂળ લખાણ",
+    notesPlaceholder: "દા.ત. સાપ્તાહિક કિરાણા...",
+    originalTranscript: "તમે કહ્યું",
     noDue: "કોઈ દેય નથી",
     days: "દિવસો",
-    reRecord: "ફરીથી રેકોર્ડ કરો",
-    aiParsed: "AI અવાજ મેળવ્યો",
-    confidence: "વિશ્વાસ"
+    reRecord: "ફરી બોલો",
+    aiParsed: "અવાજથી નોંધ્યું",
+    confidence: "સ્પષ્ટ"
   },
   bho: {
     credit: "उधार दें",
@@ -175,8 +177,8 @@ const confirmTranslations = {
     recentLabel: "हाल ही में:",
     categoryLabelRecent: "श्रेणियां:",
     titleText: "विवरण जांचें",
-    titleSub: "AI द्वारा निकाले गए पैरामीटर",
-    saveText: "लेजर में सहेजें",
+    titleSub: "खाता में लिखे से पहिले नाम आ रकम जांच लीं",
+    saveText: "खाता में सेव करीं",
     amountLabel: "राशि (₹)",
     amountPlaceholder: "0",
     commonLabel: "सामान्य:",
@@ -186,12 +188,42 @@ const confirmTranslations = {
     quickDueLabel: "त्वरित देय:",
     notesLabel: "टिप्पणी (वैकल्पिक)",
     notesPlaceholder: "जैसे साप्ताहिक किराना आपूर्ति...",
-    originalTranscript: "मूल प्रतिलेख",
+    originalTranscript: "रउआ कहनी",
     noDue: "कोई देय ना",
     days: "दिन",
-    reRecord: "फिर रिकॉर्ड करीं",
-    aiParsed: "AI आवाज जांच",
-    confidence: "विश्वास"
+    reRecord: "फिर बोलीं",
+    aiParsed: "बोल के लिखल गइल",
+    confidence: "साफ"
+  },
+  or: {
+    credit: "ଉଧାର ଦିଅନ୍ତୁ",
+    payment: "ଟଙ୍କା ନିଅନ୍ତୁ",
+    cashbook_out: "ଖର୍ଚ୍ଚ",
+    cashbook_in: "ଆୟ",
+    customerLabel: "ଗ୍ରାହକଙ୍କ ନାମ",
+    categoryLabel: "ବିବରଣୀ / ବର୍ଗ",
+    customerPlaceholder: "ଗ୍ରାହକଙ୍କ ନାମ ଲେଖନ୍ତୁ...",
+    categoryPlaceholder: "ଖର୍ଚ୍ଚ/ବିକ୍ରିର ବିବରଣୀ ଲେଖନ୍ତୁ...",
+    recentLabel: "ନିକଟତମ:",
+    categoryLabelRecent: "ବର୍ଗ:",
+    titleText: "ବିବରଣୀ ଯାଞ୍ଚ କରନ୍ତୁ",
+    titleSub: "ଖାତାରେ ଲେଖିବା ପୂର୍ବରୁ ନାମ ଓ ଟଙ୍କା ଯାଞ୍ଚ କରନ୍ତୁ",
+    saveText: "ଖାତାରେ ସେଭ୍ କରନ୍ତୁ",
+    amountLabel: "ରାଶି (₹)",
+    amountPlaceholder: "0",
+    commonLabel: "ସାଧାରଣ:",
+    typeLabel: "ଲେଣଦେଣର ପ୍ରକାର",
+    dueDateLabel: "ଦେୟ ତାରିଖ (ଇଚ୍ଛାଧୀନ)",
+    dueDatePlaceholder: "YYYY-MM-DD",
+    quickDueLabel: "ତ୍ୱରିତ ଦେୟ:",
+    notesLabel: "ନୋଟ୍ (ଇଚ୍ଛାଧୀନ)",
+    notesPlaceholder: "ଯେପରି ସାପ୍ତାହିକ ରାସନ...",
+    originalTranscript: "ଆପଣ କହିଲେ",
+    noDue: "କୌଣସି ଦେୟ ନାହିଁ",
+    days: "ଦିନ",
+    reRecord: "ପୁଣି କୁହନ୍ତୁ",
+    aiParsed: "କହି ଲେଖାଗଲା",
+    confidence: "ସ୍ପଷ୍ଟ"
   }
 };
 
@@ -206,7 +238,7 @@ export default function UnifiedTransactionForm() {
   const [confidence, setConfidence] = useState(94);
   const [autoSaveTriggered, setAutoSaveTriggered] = useState(false);
 
-  // Reusable Form States — declared BEFORE any useEffect that references them
+  // Reusable Form States, declared BEFORE any useEffect that references them
   const [customerName, setCustomerName] = useState("");
   const [amount, setAmount] = useState("");
   const [transactionType, setTransactionType] = useState("credit");
@@ -220,21 +252,33 @@ export default function UnifiedTransactionForm() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [filteredCustomers, setFilteredCustomers] = useState([]);
 
-  // Load actual customers on mount
+  // Parcha OCR & Rate Book SKU States
+  const [scanOpen, setScanOpen] = useState(false);
+  const [ocrText, setOcrText] = useState("");
+  const [proofUrl, setProofUrl] = useState("");
+  const [ocrInfo, setOcrInfo] = useState(null);
+  const [catalogItems, setCatalogItems] = useState([]);
+
+  // Load actual customers + Rate Book catalog on mount
   useEffect(() => {
-    async function loadCustomers() {
+    async function loadBootData() {
       try {
-        const userId = user?.id || '60b9b32b9b1d8e2df8a149f1';
-        const response = await apiClient.getCustomers(userId);
-        if (response.success && response.data && response.data.items) {
-          setDbCustomers(response.data.items);
+        const [custRes, catRes] = await Promise.all([
+          apiClient.getCustomers(),
+          apiClient.getCatalog().catch(() => null),
+        ]);
+        if (custRes.success && custRes.data && custRes.data.items) {
+          setDbCustomers(custRes.data.items);
+        }
+        if (catRes?.success && catRes?.data?.items) {
+          setCatalogItems(catRes.data.items);
         }
       } catch (err) {
         console.warn("Could not load database customers:", err);
       }
     }
     if (user) {
-      loadCustomers();
+      loadBootData();
     }
   }, [user]);
 
@@ -260,18 +304,39 @@ export default function UnifiedTransactionForm() {
     return () => document.removeEventListener("click", handleClickOutside);
   }, [showDropdown]);
 
-  // (Form states moved above — see top of component)
+  // (Form states moved above, see top of component)
 
-  // Populate form from URL query parameters (Manual path) or LocalStorage (Voice path)
+  // Populate form from URL query parameters (Manual / AI path) or LocalStorage (Voice path)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const searchParams = new URLSearchParams(window.location.search);
       const manualParam = searchParams.get('manual');
       const typeParam = searchParams.get('type');
-      
+      const nameParam = searchParams.get('name');
+      const amountParam = searchParams.get('amount');
+      const noteParam = searchParams.get('note');
+      const transcriptParam = searchParams.get('transcript');
+      const scanParam = searchParams.get('scan');
+      if (scanParam === '1' || scanParam === 'true') {
+        setScanOpen(true);
+      }
+
+      const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
+      const hasExplicitQuery = Boolean(nameParam || amountParam || transcriptParam || noteParam || (typeParam && validTypes.includes(typeParam)));
       const rawIntent = localStorage.getItem('voice_intent');
 
-      if (rawIntent && manualParam !== 'true') {
+      if (hasExplicitQuery && (manualParam === 'true' || nameParam || amountParam || transcriptParam)) {
+        setIsVoiceEntry(Boolean(transcriptParam));
+        if (transcriptParam) setVoiceRawText(transcriptParam);
+        if (nameParam) setCustomerName(nameParam);
+        if (amountParam && Number(amountParam) > 0) setAmount(String(amountParam));
+        if (noteParam) setNote(noteParam);
+        if (typeParam && validTypes.includes(typeParam)) {
+          setTransactionType(typeParam);
+          if (typeParam === 'payment') setDueDate(toISTDateKey(new Date()));
+        }
+        localStorage.removeItem('voice_intent');
+      } else if (rawIntent && manualParam !== 'true') {
         // Voice path
         try {
           const parsed = JSON.parse(rawIntent);
@@ -281,36 +346,36 @@ export default function UnifiedTransactionForm() {
           } else {
             setCustomerName(parsed.customer || "");
           }
-          setAmount(parsed.amount ? parsed.amount.toString() : "");
-          const tType = parsed.type || "credit";
+          setAmount(parsed.amount && Number(parsed.amount) > 0 ? String(parsed.amount) : "");
+          const tType = validTypes.includes(parsed.type) ? parsed.type : "credit";
           setTransactionType(tType);
           setNote(parsed.note || "");
-          setConfidence(parsed.confidence || 94);
+          setConfidence(parsed.confidence || 0);
           setVoiceRawText(parsed.raw || "");
           setIsVoiceEntry(true);
-          
+
           if (parsed.dueDate && parsed.dueDate !== 'None' && parsed.dueDate !== 'No due date') {
-            // Attempt conversion to Y-M-D for date picker input
             try {
               const d = new Date(parsed.dueDate);
               if (!isNaN(d.getTime())) {
-                setDueDate(d.toISOString().split('T')[0]);
+                setDueDate(toISTDateKey(d));
               }
-            } catch (e) {}
+            } catch {
+              // ignore invalid date
+            }
           } else if (tType === "payment") {
-            setDueDate(new Date().toISOString().split('T')[0]);
+            setDueDate(toISTDateKey(new Date()));
           }
-        } catch (err) {
-          console.error("Could not parse saved voice intent.");
+        } catch {
+          // ignore malformed saved voice intent
         }
       } else {
-        // Manual fallback path
         setIsVoiceEntry(false);
-        localStorage.removeItem('voice_intent'); // Clear voice cache
-        if (typeParam === 'payment' || typeParam === 'credit') {
+        localStorage.removeItem('voice_intent');
+        if (typeParam && validTypes.includes(typeParam)) {
           setTransactionType(typeParam);
           if (typeParam === 'payment') {
-            setDueDate(new Date().toISOString().split('T')[0]);
+            setDueDate(toISTDateKey(new Date()));
           }
         }
       }
@@ -320,7 +385,7 @@ export default function UnifiedTransactionForm() {
   // Sync date selection for manual type toggles
   useEffect(() => {
     if (transactionType === "payment" && !dueDate) {
-      setDueDate(new Date().toISOString().split('T')[0]);
+      setDueDate(toISTDateKey(new Date()));
     }
   }, [transactionType]);
 
@@ -338,9 +403,7 @@ export default function UnifiedTransactionForm() {
       setDueDate("");
       return;
     }
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    setDueDate(d.toISOString().split('T')[0]);
+    setDueDate(addDaysIST(toISTDateKey(new Date()), days));
   };
 
   const handleSave = async (e) => {
@@ -361,104 +424,69 @@ export default function UnifiedTransactionForm() {
 
     setConfirmed(true);
 
-    if (isCashbook) {
-      try {
-        const cashbookType = transactionType === "cashbook_in" ? "in" : "out";
-        const newEntry = {
-          id: Date.now(),
-          type: cashbookType,
-          amount: parsedAmount,
-          note: customerName.trim(),
-          date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ", " + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-        };
-
-        let currentEntries = [];
-        const savedCashbook = localStorage.getItem('cashbook_entries');
-        if (savedCashbook) {
-          try {
-            currentEntries = JSON.parse(savedCashbook);
-          } catch (err) {}
-        }
-        const updated = [newEntry, ...currentEntries];
-        localStorage.setItem('cashbook_entries', JSON.stringify(updated));
-        
-        localStorage.removeItem('voice_intent');
-        localStorage.setItem('recent_transaction', JSON.stringify({
-          customer: newEntry.note,
-          amount: parsedAmount,
-          type: transactionType,
-          dueDate: 'None',
-          note: newEntry.note,
-          raw: isVoiceEntry ? voiceRawText : "Manual cashbook entry"
-        }));
-
-        setTimeout(() => router.push("/success"), 500);
-      } catch (err) {
-        console.error("Failed to save cashbook entry locally", err);
-        setErrorMsg("Failed to save cashbook entry.");
-        setConfirmed(false);
-      }
-      return;
-    }
-
     let payload = null;
     try {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(customerName.trim());
       payload = {
-        userId: user?.id || '60b9b32b9b1d8e2df8a149f1', // Live merchant context ID
-        amount: parsedAmount, // Stored directly in rupees
+        amount: parsedAmount,
         type: transactionType,
-        status: 'pending',
-        dueDate: dueDate ? new Date(dueDate) : null,
-        note: note.trim() || (transactionType === "credit" ? "Udhaar entry" : "Payment record"),
+        dueDate: !isCashbook && dueDate ? new Date(`${dueDate}T00:00:00+05:30`).toISOString() : null,
+        note: note.trim() || (isCashbook ? customerName.trim() : transactionType === "credit" ? "Credit entry" : "Payment received"),
         voiceTranscript: isVoiceEntry ? voiceRawText : "Manual entry creation",
+        ...(proofUrl ? { proofUrl } : {}),
       };
 
-      if (isObjectId) {
-        payload.customerId = customerName.trim();
-      } else {
-        payload.customerName = customerName.trim();
+      if (!isCashbook) {
+        if (isObjectId) {
+          payload.customerId = customerName.trim();
+        } else {
+          payload.customerName = customerName.trim();
+        }
       }
 
       const response = await apiClient.createEntry(payload);
       if (response.success) {
         localStorage.removeItem('voice_intent');
         localStorage.setItem('recent_transaction', JSON.stringify({
-          id: response.data.entry?._id || null,
-          customer: response.data.customer?.name || response.data.entry?.customerId?.name || payload.customerName || 'Unknown Customer',
+          id: response.data?.entry?._id || null,
+          receiptId: response.data?.receipt?.receiptId || null,
+          customer: isCashbook
+            ? customerName.trim()
+            : response.data?.customer?.name || response.data?.entry?.customerId?.name || payload.customerName || 'Customer',
           amount: parsedAmount,
           type: payload.type,
-          dueDate: payload.dueDate ? new Date(payload.dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'None',
+          dueDate: payload.dueDate
+            ? new Date(payload.dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' })
+            : 'None',
           note: payload.note,
-          raw: isVoiceEntry ? voiceRawText : "Manual ledger entry"
+          raw: isVoiceEntry ? voiceRawText : "Manual ledger entry",
+          queuedOffline: false,
         }));
-        setTimeout(() => router.push("/success"), 500);
+        setTimeout(() => router.push("/success"), 300);
       } else {
-        throw new Error(response.message || "Failed to create entry");
-      }
-    } catch (err) {
-      console.warn("Could not save to live backend, queuing entry for offline sync.");
-      if (payload) {
-        enqueueOfflineEntry(payload);
-      }
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('voice_intent');
-      }
-      try {
-        const dummyCustomerName = customerName.trim();
-        localStorage.setItem('recent_transaction', JSON.stringify({
-          customer: dummyCustomerName,
-          amount: parsedAmount,
-          type: transactionType,
-          dueDate: dueDate ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'None',
-          note: note.trim() || (transactionType === "credit" ? "Udhaar entry" : "Payment record"),
-          raw: isVoiceEntry ? voiceRawText : "Manual ledger entry"
-        }));
-        setTimeout(() => router.push("/success"), 500);
-      } catch (innerErr) {
-        setErrorMsg("Failed to save transaction details.");
+        setErrorMsg(response.message || "Could not save entry. Please check the details and try again.");
         setConfirmed(false);
       }
+    } catch (err) {
+      // Queue offline ONLY on genuine network failures, never mask 4xx/5xx server errors as success
+      if (err?.isNetworkError && payload) {
+        enqueueOfflineEntry(payload);
+        localStorage.removeItem('voice_intent');
+        localStorage.setItem('recent_transaction', JSON.stringify({
+          id: null,
+          customer: customerName.trim(),
+          amount: parsedAmount,
+          type: transactionType,
+          dueDate: dueDate || 'None',
+          note: payload.note,
+          raw: isVoiceEntry ? voiceRawText : "Offline queued entry",
+          queuedOffline: true,
+        }));
+        setTimeout(() => router.push("/success"), 300);
+        return;
+      }
+      setErrorMsg(err?.message || "Failed to save entry on the server. Please try again.");
+      setConfirmed(false);
     }
   };
 
@@ -475,57 +503,207 @@ export default function UnifiedTransactionForm() {
 
   const suggestions = transactionType === "cashbook_out" ? recentCashbookOut : transactionType === "cashbook_in" ? recentCashbookIn : recentCustomers;
 
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] flex flex-col relative transition-colors duration-200">
-      {/* Notion-style header */}
-      <div className="relative z-10 flex items-center justify-between px-5 pt-12 pb-4">
-        <button onClick={() => router.back()} className="w-9 h-9 bg-white dark:bg-slate-900 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-center cursor-pointer">
-          <ArrowLeft size={16} className="text-slate-400" />
-        </button>
-        <div className="flex flex-col items-center">
-          <h1 className="text-sm font-black text-slate-800 dark:text-slate-800 dark:text-white uppercase tracking-wider font-display">{t.titleText}</h1>
-          <p className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5">{t.titleSub}</p>
-        </div>
-        <div className="w-9" />
-      </div>
+  const matchedCustomer = dbCustomers.find(
+    (c) => c.name?.toLowerCase() === customerName.trim().toLowerCase()
+  );
+  const enteredAmtNum = parseFloat(amount) || 0;
+  const currentLimit = Number(matchedCustomer?.creditLimit || 10000);
+  const projectedBalance = Number(matchedCustomer?.totalOwed || 0) + enteredAmtNum;
+  const exceedsCreditLimit =
+    transactionType === "credit" && Boolean(matchedCustomer) && enteredAmtNum > 0 && projectedBalance > currentLimit;
 
-      <div className="relative z-10 flex-1 px-5 pb-10">
+  const handleBillFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      setErrorMsg("Please attach a JPG, PNG, or WebP bill image.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg("Bill image must be smaller than 2 MB.");
+      return;
+    }
+    setErrorMsg("");
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setProofUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunOCR = (sourceText = ocrText) => {
+    const res = parseBillTextOCR(sourceText);
+    setOcrInfo(res);
+    if (res.partyName) setCustomerName(res.partyName);
+    if (res.totalAmount > 0) setAmount(String(res.totalAmount));
+    if (res.suggestedEntryType) setTransactionType(res.suggestedEntryType);
+    if (res.summaryNote) setNote(res.summaryNote);
+  };
+
+  const handlePickSku = (item) => {
+    const rate = Number(item.rate || 0);
+    setAmount((prev) => String((parseFloat(prev) || 0) + rate));
+    setNote((prev) => (prev ? `${prev}, ${item.name} ₹${rate}` : `${item.name} (₹${rate})`));
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex flex-col relative transition-colors duration-200">
+      <header className="relative z-10 px-4 sm:px-5 pt-6 pb-4 max-w-2xl mx-auto w-full">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label="Go back"
+            className="w-10 h-10 bg-white rounded-xl border border-slate-200 hover:border-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          >
+            <ArrowLeft size={17} className="text-slate-700" />
+          </button>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-display leading-tight truncate">
+              {t.titleText}
+            </h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug line-clamp-1 sm:truncate">
+              {t.titleSub}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanOpen((v) => !v)}
+            className={`h-10 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              scanOpen
+                ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
+                : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
+            }`}
+          >
+            <Camera size={14} className="shrink-0" />
+            <span>Bill Photo</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="relative z-10 flex-1 px-5 pb-12 max-w-2xl mx-auto w-full">
+        {/* Bill / Parcha Photo Reader */}
+        {scanOpen && (
+          <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] flex items-center justify-center">
+                  <Sparkles size={15} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">Bill / Parcha Photo Reader</p>
+                  <p className="text-[11px] text-slate-500">Attach bill photo or paste items to fill name & amount</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const sample = "Ramesh Traders\nGSTIN: 27AABCR1234F1Z5\nAashirvaad Atta 10kg 2 x 430 = 860\nFortune Oil 5L 1 x 720 = 720\nGrand Total: ₹1,580";
+                  setOcrText(sample);
+                  handleRunOCR(sample);
+                }}
+                className="text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+              >
+                Sample Bill
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:bg-slate-200/70 dark:hover:bg-slate-700">
+                <Upload size={13} /> {proofUrl ? "Change Bill Photo" : "Upload Bill Photo"}
+                <input type="file" accept="image/*" onChange={handleBillFileUpload} className="hidden" />
+              </label>
+              {proofUrl && (
+                <div className="flex items-center gap-2">
+                  <img src={proofUrl} alt="Bill proof" className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700" />
+                  <button
+                    type="button"
+                    onClick={() => setProofUrl("")}
+                    className="text-[11px] font-bold text-rose-500 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <textarea
+              rows={3}
+              value={ocrText}
+              onChange={(e) => setOcrText(e.target.value)}
+              placeholder="Paste or type Parcha / supplier bill lines (e.g. Sugar 5kg 250, Oil 1L 180, Total: 430)..."
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {ocrInfo
+                  ? `${ocrInfo.items.length} items · Total ₹${ocrInfo.totalAmount.toLocaleString("en-IN")}${ocrInfo.gstin ? ` · GSTIN ${ocrInfo.gstin}` : ""}`
+                  : "Reads party name, amount & notes automatically"}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleRunOCR()}
+                disabled={!ocrText.trim()}
+                className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                Fill From Bill
+              </button>
+            </div>
+          </div>
+        )}
+
         {isVoiceEntry && (
           <div className="space-y-3 mb-4">
-            <div className="bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100/50 dark:border-indigo-900/30 rounded-xl p-4.5 flex items-center justify-between">
+            <div className="bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30 rounded-xl p-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#4285F4] flex items-center justify-center text-white">
+                <div className="w-8 h-8 rounded-lg bg-[#1D4ED8] flex items-center justify-center text-white">
                   <Mic size={15} />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-slate-800 dark:text-white">{t.aiParsed}</p>
-                  <p className="text-[9px] text-slate-400 mt-0.5">{t.confidence}: {confidence}%</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5 tabular-nums">{t.confidence}: {confidence}%</p>
                 </div>
               </div>
-              <button onClick={() => router.push("/voice")} className="px-3 py-1.5 bg-indigo-650 hover:bg-[#3367D6] text-slate-800 dark:text-white font-bold text-[9px] rounded-lg uppercase tracking-wider transition-colors">
+              <button onClick={() => router.push("/voice")} className="px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] rounded-lg transition-colors cursor-pointer">
                 {t.reRecord}
               </button>
             </div>
-            
+
             {voiceRawText && (
-              <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-                <p className="text-[8px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mb-1.5">{t.originalTranscript}</p>
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 italic">"{voiceRawText}"</p>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold tracking-normal mb-1">{t.originalTranscript}</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 italic">&ldquo;{voiceRawText}&rdquo;</p>
               </div>
             )}
           </div>
         )}
 
       <form onSubmit={handleSave} className="relative z-10 space-y-4">
+        {exceedsCreditLimit && (
+          <div className="p-3.5 rounded-xl bg-slate-100 border border-amber-300 dark:border-amber-800 flex items-start gap-2.5">
+            <AlertTriangle size={16} className="text-red-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-slate-800">
+              <p className="font-bold">Udhaar Limit Alert</p>
+              <p className="text-[11px] opacity-90 tabular-nums">
+                {matchedCustomer.name} currently has ₹{Number(matchedCustomer.totalOwed || 0).toLocaleString("en-IN")} pending. Adding ₹{enteredAmtNum.toLocaleString("en-IN")} makes total ₹{projectedBalance.toLocaleString("en-IN")} (limit ₹{currentLimit.toLocaleString("en-IN")}).
+              </p>
+            </div>
+          </div>
+        )}
+
         {errorMsg && (
-          <div className="bg-red-500/5 border border-red-500/10 text-red-500 text-[10px] font-bold uppercase tracking-wider p-3 rounded-lg text-center">
+          <div className="bg-rose-500/10 border border-rose-500/20 text-rose-600 text-xs font-bold p-3 rounded-xl text-center">
             {errorMsg}
           </div>
         )}
 
         {/* 1. Customer Name or Category Input & Suggestions */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-4.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-          <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <label className="block text-xs font-semibold text-slate-600 mb-2">
             {isCashbook ? t.categoryLabel : t.customerLabel}
           </label>
           <div className="relative customer-select-container">
@@ -544,20 +722,20 @@ export default function UnifiedTransactionForm() {
                 if (!isCashbook) setShowDropdown(true);
               }}
               placeholder={isCashbook ? t.categoryPlaceholder : t.customerPlaceholder}
-              className="w-full bg-slate-50/50 focus:bg-white dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800 rounded-lg py-2.5 pl-10 pr-10 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-350 focus:outline-none focus:border-[#4285F4] transition-all relative z-0"
+              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-10 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all relative z-0"
             />
             {!isCashbook && (
               <button
                 type="button"
                 onClick={() => setShowDropdown(!showDropdown)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-550 hover:text-slate-600 outline-none focus:outline-none cursor-pointer z-10"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 outline-none focus:outline-none cursor-pointer z-10"
               >
                 {showDropdown ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
             )}
 
             {!isCashbook && showDropdown && (filteredCustomers.length > 0 || (customerName.trim() !== "" && !dbCustomers.some(c => c.name.toLowerCase() === customerName.trim().toLowerCase()))) && (
-              <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-xl shadow-lg z-50 max-h-[180px] overflow-y-auto no-scrollbar animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-50 max-h-[180px] overflow-y-auto no-scrollbar">
                 {filteredCustomers.map((c) => (
                   <button
                     key={c._id}
@@ -566,11 +744,11 @@ export default function UnifiedTransactionForm() {
                       setCustomerName(c.name);
                       setShowDropdown(false);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-350 hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors border-b border-slate-55/20 dark:border-slate-855/20 last:border-0 cursor-pointer outline-none"
+                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 cursor-pointer outline-none"
                   >
                     <div className="flex items-center justify-between">
                       <span>{c.name}</span>
-                      {c.phone && <span className="text-[10px] text-slate-400 dark:text-slate-550 font-bold">{c.phone}</span>}
+                      {c.phone && <span className="text-[10px] text-slate-400 font-bold">{c.phone}</span>}
                     </div>
                   </button>
                 ))}
@@ -581,11 +759,11 @@ export default function UnifiedTransactionForm() {
                     onClick={() => {
                       setShowDropdown(false);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-indigo-650 dark:text-[#4285F4] hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition-colors border-b border-slate-55/20 dark:border-slate-855/20 last:border-0 cursor-pointer outline-none"
+                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50/40 dark:hover:bg-blue-950/20 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 cursor-pointer outline-none"
                   >
                     <div className="flex items-center justify-between">
-                      <span>New Customer: "{customerName.trim()}"</span>
-                      <span className="text-[9px] uppercase tracking-wider font-bold text-[#4285F4]">(Will be created)</span>
+                      <span>New Customer: &ldquo;{customerName.trim()}&rdquo;</span>
+                      <span className="text-[10px] font-bold text-[#1D4ED8]">(Will be added)</span>
                     </div>
                   </button>
                 )}
@@ -593,9 +771,8 @@ export default function UnifiedTransactionForm() {
             )}
           </div>
 
-          {/* Smart Suggestions */}
           <div className="mt-3 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
+            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mr-1">
               {isCashbook ? t.categoryLabelRecent : t.recentLabel}
             </span>
             {suggestions.map((c) => (
@@ -603,7 +780,7 @@ export default function UnifiedTransactionForm() {
                 key={c}
                 type="button"
                 onClick={() => selectCustomer(c)}
-                className="px-2.5 py-1 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-[9px] font-bold text-slate-550 dark:text-slate-400 rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-850 outline-none focus:outline-none"
+                className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
               >
                 {c}
               </button>
@@ -612,38 +789,58 @@ export default function UnifiedTransactionForm() {
         </div>
 
         {/* 2. Amount Input & Suggestions */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-4.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-          <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">{t.amountLabel}</label>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.amountLabel}</label>
           <div className="relative">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-450 dark:text-slate-500 font-extrabold text-xs">₹</span>
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-xs">₹</span>
             <input 
               type="number"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder={t.amountPlaceholder}
-              className="w-full bg-slate-50/50 focus:bg-white dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800 rounded-lg py-2.5 pl-9 pr-4 text-xs font-bold text-slate-800 dark:text-white placeholder:text-slate-350 focus:outline-none focus:border-[#4285F4] transition-all"
+              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-9 pr-4 text-sm font-bold tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
             />
           </div>
 
-          {/* Smart Amount Suggestions */}
           <div className="mt-3 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">{t.commonLabel}</span>
+            <span className="text-[10px] font-bold text-slate-400 mr-1">{t.commonLabel}</span>
             {commonAmounts.map((amt) => (
               <button
                 key={amt}
                 type="button"
                 onClick={() => selectAmount(amt)}
-                className="px-2.5 py-1 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-[9px] font-bold text-slate-550 dark:text-slate-400 rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-850 outline-none focus:outline-none"
+                className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold tabular-nums text-slate-700 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
               >
-                ₹{amt.toLocaleString()}
+                ₹{amt.toLocaleString("en-IN")}
               </button>
             ))}
           </div>
+
+          {catalogItems.length > 0 && (
+            <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1 mb-1.5">
+                <Package size={12} className="text-[#1D4ED8]" />
+                <span className="text-[10px] font-bold text-slate-500">Quick Item Rates</span>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {catalogItems.slice(0, 8).map((item) => (
+                  <button
+                    key={item._id}
+                    type="button"
+                    onClick={() => handlePickSku(item)}
+                    className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-300 whitespace-nowrap cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/40 tabular-nums shrink-0"
+                  >
+                    + {item.name} · ₹{Number(item.rate || 0).toLocaleString("en-IN")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 3. Transaction Type selector */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-4.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-          <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">{t.typeLabel}</label>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.typeLabel}</label>
           <div className="grid grid-cols-2 gap-3">
             {[
               { id: "credit", label: t.credit },
@@ -655,16 +852,16 @@ export default function UnifiedTransactionForm() {
                 key={type.id}
                 type="button"
                 onClick={() => setTransactionType(type.id)}
-                className={`py-2.5 rounded-lg text-center text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer outline-none focus:outline-none ${
+                className={`py-2.5 rounded-xl text-center text-xs font-bold border transition-all cursor-pointer ${
                   transactionType === type.id
                     ? type.id === "credit"
-                      ? "bg-[#4285F4] border-indigo-650 text-white shadow-sm"
+                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
                       : type.id === "payment"
-                      ? "bg-emerald-600 border-emerald-650 text-white shadow-sm"
+                      ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
                       : type.id === "cashbook_out"
-                      ? "bg-rose-600 border-rose-650 text-white shadow-sm"
-                      : "bg-teal-600 border-teal-650 text-white shadow-sm"
-                    : "bg-slate-50 dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-100 dark:border-slate-800"
+                      ? "bg-rose-600 border-rose-600 text-white shadow-sm"
+                      : "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                    : "bg-[#F6F8FB] dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
                 }`}
               >
                 {type.label}
@@ -673,37 +870,33 @@ export default function UnifiedTransactionForm() {
           </div>
         </div>
 
-        {/* 4. Due Date Selector & Quick suggestions */}
+        {/* 4. Due Date Selector */}
         {!isCashbook && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-855 rounded-xl p-4.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)] animate-in fade-in slide-in-from-top-2 duration-200">
-            <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+            <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
               {transactionType === 'payment' ? "Payment Date" : t.dueDateLabel}
             </label>
             <div className="relative h-10">
-              <Calendar size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none z-10" />
-              {/* Visible DD/MM/YYYY label */}
+              <Calendar size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10" />
               <div className="absolute inset-0 flex items-center pl-10 pr-4 pointer-events-none z-10">
                 <span className="text-xs font-semibold text-slate-800 dark:text-white">
                   {dueDate
                     ? new Date(dueDate + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
-                    : <span className="text-slate-400 dark:text-slate-500">DD/MM/YYYY</span>}
+                    : <span className="text-slate-400">DD/MM/YYYY</span>}
                 </span>
               </div>
-              {/* Native date input — transparent, handles click */}
               <input
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
               />
-              {/* Styled background box */}
-              <div className="w-full h-full bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800 rounded-lg" />
+              <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
             </div>
 
-            {/* Smart Due Date suggestions */}
             {transactionType !== 'payment' && (
               <div className="mt-3 flex items-center gap-1.5 flex-wrap">
-                <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">{t.quickDueLabel}</span>
+                <span className="text-[10px] font-bold text-slate-400 mr-1">{t.quickDueLabel}</span>
                 {[
                   { label: t.noDue, days: 0 },
                   { label: `7 ${t.days}`, days: 7 },
@@ -714,7 +907,7 @@ export default function UnifiedTransactionForm() {
                     key={d.days}
                     type="button"
                     onClick={() => selectDueDate(d.days)}
-                    className="px-2.5 py-1 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-[9px] font-bold text-slate-550 dark:text-slate-400 rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-850 outline-none focus:outline-none"
+                    className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
                   >
                     {d.label}
                   </button>
@@ -725,33 +918,30 @@ export default function UnifiedTransactionForm() {
         )}
 
         {/* 5. Notes Input */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl p-4.5 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
-          <label className="block text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">{t.notesLabel}</label>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.notesLabel}</label>
           <div className="relative">
-            <Edit3 size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" />
+            <Edit3 size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input 
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t.notesPlaceholder}
-              className="w-full bg-slate-50/50 focus:bg-white dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800 rounded-lg py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-350 focus:outline-none focus:border-[#4285F4] transition-all"
+              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
             />
           </div>
         </div>
-
-        {/* Raw spoken transcript preview (Voice entry path fallback details) */}
-
 
         {/* Submit Actions */}
         <button
           type="submit"
           disabled={confirmed}
-          className="w-full py-3.5 bg-[#4285F4] hover:bg-[#3367D6] text-slate-800 dark:text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer outline-none focus:outline-none transition-colors mt-6"
+          className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-sm rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer outline-none transition-colors mt-6"
         >
           {confirmed ? (
             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full" />
           ) : (
-            <>{t.saveText} <ChevronRight size={14} /></>
+            <>{t.saveText} <ChevronRight size={15} /></>
           )}
         </button>
       </form>

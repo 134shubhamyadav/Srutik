@@ -1,5 +1,5 @@
 /**
- * gu.js — Gujarati (ગુજરાતી)
+ * gu.js, Gujarati (ગુજરાતી)
  */
 
 "use strict";
@@ -25,7 +25,7 @@ module.exports = {
     amountPaid:     "ચૂકવેલ રકમ",
     balance:        "બાકી",
     status:         "સ્થિતિ",
-    poweredBy:      "VoiceKhata દ્વારા",
+    poweredBy:      "Srutik દ્વારા",
     statusLabels: {
       paid:    "ચૂકવ્યું",
       partial: "અંશત: ચૂકવ્યું",
@@ -39,16 +39,16 @@ module.exports = {
 
   reminders: {
     friendly: {
-      normal:  "નમસ્તે {name}! 🙏 એક નાની યાદ — તમારા ₹{amount} બાકી છે{due}. અનુકૂળ હોય ત્યારે આપો. — {shop}",
-      overdue: "નમસ્તે {name}! તમારા ₹{amount}{due} થોડા overdue થઈ ગયા છે.{partial} ક્યારે આવશો? — {shop}",
+      normal:  "નમસ્તે {name}! 🙏 એક નાની યાદ, તમારા ₹{amount} બાકી છે{due}. અનુકૂળ હોય ત્યારે આપો. - {shop}",
+      overdue: "નમસ્તે {name}! તમારા ₹{amount}{due} થોડા overdue થઈ ગયા છે.{partial} ક્યારે આવશો? - {shop}",
     },
     normal: {
-      normal:  "{name}, ₹{amount} હજુ બાકી છે{due}.{partial} ચુકવણી કરો. — {shop}",
-      overdue: "{name}, ₹{amount} ની ચુકવણી{due} pending છે.{partial} જલ્દી settle કરો. — {shop}",
+      normal:  "{name}, ₹{amount} હજુ બાકી છે{due}.{partial} ચુકવણી કરો. - {shop}",
+      overdue: "{name}, ₹{amount} ની ચુકવણી{due} pending છે.{partial} જલ્દી settle કરો. - {shop}",
     },
     strict: {
-      normal:  "{name}, ₹{amount} ની ચુકવણી{due} હજુ આવી નથી.{partial} તુરંત કરો. — {shop}",
-      overdue: "{name}, નોટિસ: ₹{amount} overdue છે{due}.{partial} આજે ભરો, નહીં તો આગળ કાર્યવાહી થશે. — {shop}",
+      normal:  "{name}, ₹{amount} ની ચુકવણી{due} હજુ આવી નથી.{partial} તુરંત કરો. - {shop}",
+      overdue: "{name}, નોટિસ: ₹{amount} overdue છે{due}.{partial} આજે ભરો, નહીં તો આગળ કાર્યવાહી થશે. - {shop}",
     },
     partialNote: " તમે પહેલાં કંઈ આપ્યું હતું, બાકી ₹{amount} pending છે.",
     dueOn:       " (ભરવાની તારીખ: {date})",
