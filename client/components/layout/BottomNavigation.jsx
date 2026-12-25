@@ -75,7 +75,7 @@ export default function BottomNavigation() {
     setIsOnline(navigator.onLine);
     setQueuedCount(getOfflineQueue().length);
 
-    if ((localStorage.getItem("srutik_sunlight") ?? localStorage.getItem("voicekhata_sunlight")) === "true") {
+    if (localStorage.getItem("srutik_sunlight") === "true") {
       document.documentElement.classList.add("sunlight");
     }
 

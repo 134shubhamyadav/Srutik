@@ -89,7 +89,7 @@ export default function SettingsPage() {
         phone: user.phone || "",
         email: user.email || "",
         profilePhoto: user.profilePhoto || "",
-        upiId: user.upiId || localStorage.getItem("srutik_upi_id") || localStorage.getItem("voicekhata_upi_id") || ""
+        upiId: user.upiId || localStorage.getItem("srutik_upi_id") || ""
       });
     }
   }, [user]);
@@ -130,12 +130,12 @@ export default function SettingsPage() {
       document.body.classList.remove('dark-theme');
       localStorage.setItem('theme', 'light');
 
-      const savedConfirm = localStorage.getItem('srutik_voice_confirm') ?? localStorage.getItem('voicekhata_voice_confirm');
+      const savedConfirm = localStorage.getItem('srutik_voice_confirm');
       if (savedConfirm !== null) {
         setVoiceConfirm(savedConfirm === 'true');
       }
-      setSunlightMode((localStorage.getItem('srutik_sunlight') ?? localStorage.getItem('voicekhata_sunlight')) === 'true');
-      const savedTts = localStorage.getItem('srutik_tts') ?? localStorage.getItem('voicekhata_tts');
+      setSunlightMode(localStorage.getItem('srutik_sunlight') === 'true');
+      const savedTts = localStorage.getItem('srutik_tts');
       if (savedTts !== null) setTtsEnabled(savedTts === 'true');
     }
   }, []);
@@ -199,7 +199,6 @@ export default function SettingsPage() {
     } else {
       localStorage.removeItem("srutik_upi_id");
     }
-    localStorage.removeItem("voicekhata_upi_id");
     setIsEditingProfile(false);
 
     if (completeMerchantOnboarding && user) {

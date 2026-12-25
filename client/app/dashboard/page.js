@@ -839,7 +839,7 @@ export default function Dashboard() {
             phone: parsed.phone || "",
             email: parsed.email || "",
             profilePhoto: parsed.profilePhoto || "",
-            upiId: parsed.upiId || localStorage.getItem("srutik_upi_id") || localStorage.getItem("voicekhata_upi_id") || "",
+            upiId: parsed.upiId || localStorage.getItem("srutik_upi_id") || "",
           });
         } catch {}
       }

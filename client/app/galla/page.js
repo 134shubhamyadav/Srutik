@@ -71,7 +71,7 @@ export default function GallaClosePage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       try {
-        const raw = localStorage.getItem(SNAPSHOT_KEY) || localStorage.getItem("voicekhata_galla_closes");
+        const raw = localStorage.getItem(SNAPSHOT_KEY);
         if (raw) setSnapshots(JSON.parse(raw));
       } catch {
         setSnapshots([]);

@@ -14,7 +14,7 @@ function makeIdempotencyKey() {
 export function getOfflineQueue() {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(QUEUE_KEY) || localStorage.getItem("voicekhata_offline_queue") || "[]";
+    const raw = localStorage.getItem(QUEUE_KEY) || "[]";
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -96,7 +96,6 @@ export async function flushOfflineQueue() {
   }
 
   localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-  localStorage.removeItem("voicekhata_offline_queue");
   window.dispatchEvent(new Event("srutik:queue-change"));
   return { synced, failed, remaining: remaining.length };
 }

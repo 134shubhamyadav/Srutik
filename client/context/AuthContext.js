@@ -47,12 +47,9 @@ export function AuthProvider({ children }) {
         // ignore invalid local staff snapshot
       }
 
-      const legacyToken = localStorage.getItem("voicekhata_token");
-      const savedToken = localStorage.getItem("srutik_token") || legacyToken;
+      const savedToken = localStorage.getItem("srutik_token");
 
       if (savedToken) {
-        localStorage.setItem("srutik_token", savedToken);
-        if (legacyToken) localStorage.removeItem("voicekhata_token");
         setToken(savedToken);
 
         // Pre-populate cached profile metadata for instant display,
@@ -136,7 +133,6 @@ export function AuthProvider({ children }) {
   const clearSession = useCallback(() => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("srutik_token");
-      localStorage.removeItem("voicekhata_token");
       localStorage.removeItem("merchant_profile");
       localStorage.removeItem("is_authenticated");
       localStorage.removeItem("srutik_active_staff");

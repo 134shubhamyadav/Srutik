@@ -40,7 +40,7 @@ async function request(endpoint, options = {}) {
 
   let token = null;
   if (typeof window !== "undefined") {
-    token = localStorage.getItem("srutik_token") || localStorage.getItem("voicekhata_token");
+    token = localStorage.getItem("srutik_token");
   }
 
   // Mutations invalidate cached reads so UI always stays fresh after writes

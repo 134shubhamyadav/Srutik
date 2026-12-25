@@ -114,8 +114,8 @@ const daysFromNowISO = (days) => {
 // ─── Store bootstrap & seeding ───────────────────────────────────────────────
 
 export function getStore() {
-  if (!globalThis.__voiceKhataStore) {
-    globalThis.__voiceKhataStore = {
+  if (!globalThis.__srutikStore) {
+    globalThis.__srutikStore = {
       users: [],
       customers: [],
       entries: [],
@@ -131,7 +131,7 @@ export function getStore() {
       seededUserIds: new Set(),
     };
   }
-  const s = globalThis.__voiceKhataStore;
+  const s = globalThis.__srutikStore;
   if (!s.suppliers) s.suppliers = [];
   if (!s.supplierEntries) s.supplierEntries = [];
   if (!s.catalog) s.catalog = [];

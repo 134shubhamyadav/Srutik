@@ -1321,7 +1321,7 @@ export default function CustomerDetail() {
       {/* Dynamic UPI Payment QR Code Modal */}
       <AnimatePresence>
         {isQrOpen && (() => {
-          const upiId = user?.upiId || (typeof window !== "undefined" ? (localStorage.getItem("srutik_upi_id") || localStorage.getItem("voicekhata_upi_id")) : "") || "merchant@upi";
+          const upiId = user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "merchant@upi";
           const shopName = user?.shopName || "Srutik Store";
           const amount = customer.pending > 0 ? customer.pending : "";
           const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${amount ? `&am=${amount}` : ""}&cu=INR&tn=${encodeURIComponent(`Settlement for ${customer.name}`)}`;
@@ -1494,7 +1494,7 @@ export default function CustomerDetail() {
         onClose={() => setStatementOpen(false)}
         customer={customer}
         shopName={user?.shopName || "Srutik Store"}
-        upiId={user?.upiId || (typeof window !== "undefined" ? (localStorage.getItem("srutik_upi_id") || localStorage.getItem("voicekhata_upi_id")) : "") || "merchant@upi"}
+        upiId={user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "merchant@upi"}
         mode={statementMode}
         entry={receiptEntry}
       />

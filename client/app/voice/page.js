@@ -356,7 +356,7 @@ export default function VoicePage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const savedTts = localStorage.getItem("srutik_tts") ?? localStorage.getItem("voicekhata_tts");
+      const savedTts = localStorage.getItem("srutik_tts");
       if (savedTts !== null) setTtsEnabled(savedTts === "true");
     }
   }, [user]);
@@ -522,7 +522,7 @@ export default function VoicePage() {
         speakFeedback(resultData);
         if (
           typeof window !== "undefined" &&
-          (localStorage.getItem("srutik_voice_confirm") ?? localStorage.getItem("voicekhata_voice_confirm")) === "false"
+          localStorage.getItem("srutik_voice_confirm") === "false"
         ) {
           router.push("/confirm?autoSave=true");
         } else {

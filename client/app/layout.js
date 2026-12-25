@@ -44,7 +44,7 @@ export default function RootLayout({ children }) {
           rel="stylesheet"
         />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <script dangerouslySetInnerHTML={{ __html: `document.documentElement.classList.remove('dark');try{localStorage.setItem('theme','light')}catch(e){};if(localStorage.getItem('srutik_sunlight')==='true' || localStorage.getItem('voicekhata_sunlight')==='true'){document.documentElement.classList.add('sunlight')}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `document.documentElement.classList.remove('dark');try{localStorage.setItem('theme','light')}catch(e){};if(localStorage.getItem('srutik_sunlight')==='true'){document.documentElement.classList.add('sunlight')}` }} />
       </head>
       <body>
         <AuthProvider>
