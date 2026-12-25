@@ -120,12 +120,13 @@ export function AuthProvider({ children }) {
     const publicRoutes = ["/", "/login", "/terms", "/privacy"];
     const isPassbook = typeof pathname === "string" && pathname.startsWith("/passbook/");
     const isPublic = publicRoutes.includes(pathname) || isPassbook;
+    const needsSetup = Boolean(user && (user.onboardingIncomplete || (!user.phone && user.email)));
 
     if (!user && !isPublic) {
       router.replace("/");
-    } else if (user && user.onboardingIncomplete && !isPublic) {
+    } else if (user && needsSetup && !isPublic) {
       router.replace("/");
-    } else if (user && isPublic && !isPassbook && !user.onboardingIncomplete) {
+    } else if (user && isPublic && !isPassbook && !needsSetup) {
       router.replace("/dashboard");
     }
   }, [user, loading, pathname, router]);
@@ -255,14 +256,14 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    clearSession();
     try {
       if (typeof apiClient.logout === "function") {
         await apiClient.logout();
       }
     } catch {
-      // proceed with clearing client session
+      // proceed even if logout request fails
     }
-    clearSession();
     router.replace("/");
   };
 

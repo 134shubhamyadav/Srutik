@@ -3,8 +3,8 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { Sparkles, ChevronRight, Phone, Store, Check, AlertCircle } from "lucide-react";
-import { signInWithPopup, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
+import { ChevronRight, Phone, Store, Check, AlertCircle } from "lucide-react";
+import { signInWithPopup, signOut, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
 import { getFirebaseAuth, isDemoAuthAllowed } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
@@ -25,6 +25,7 @@ export default function OnboardingPage() {
 
   const [shopName, setShopName] = useState("");
   const [ownerName, setOwnerName] = useState("");
+  const [setupPhone, setSetupPhone] = useState("");
   const [businessType, setBusinessType] = useState("Kirana");
   const language = "en";
 
@@ -36,10 +37,12 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     if (user) {
-      if (user.onboardingIncomplete) {
+      if (user.onboardingIncomplete || (!user.phone && user.email)) {
         setStep("merchant-setup");
         setOwnerName(user.name || "");
         setShopName(user.shopName || "");
+        setBusinessType(user.businessType || "Kirana");
+        setSetupPhone(user.phone ? String(user.phone).replace(/\D/g, "").slice(-10) : "");
       } else {
         window.location.href = "/dashboard";
       }
@@ -88,37 +91,17 @@ export default function OnboardingPage() {
       const result = await signInWithPopup(firebaseAuth, provider);
       const idToken = await result.user.getIdToken();
       const profile = await loginWithFirebaseToken(idToken);
-      if (profile.onboardingIncomplete) {
+      if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
         setOwnerName(profile.name || "Shop Owner");
+        setShopName(profile.shopName || "");
+        setBusinessType(profile.businessType || "Kirana");
+        setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
         setStep("merchant-setup");
       } else {
         window.location.href = "/dashboard";
       }
     } catch (err) {
       setOtpError("Login failed: " + err.message);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    const demoAllowed = await isDemoAuthAllowed();
-    if (!demoAllowed) {
-      setOtpError("Demo mode is disabled in production. Please sign in with your verified mobile or Google account.");
-      return;
-    }
-    try {
-      setOtpError("");
-      if (typeof window !== "undefined") {
-        localStorage.clear();
-      }
-      const profile = await loginWithFirebaseToken("demo-demouser@srutik.com");
-      if (profile.onboardingIncomplete) {
-        setOwnerName(profile.name || "Shop Owner");
-        setStep("merchant-setup");
-      } else {
-        window.location.href = "/dashboard";
-      }
-    } catch (err) {
-      setOtpError("Demo login failed: " + err.message);
     }
   };
 
@@ -241,6 +224,10 @@ export default function OnboardingPage() {
 
   const completeOnboarding = async () => {
     if (!shopName.trim()) return;
+    if (!user?.phone && setupPhone.length !== 10) {
+      setOtpError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
     const resolvedLanguage = normalizeLangCode(language);
     try {
       setOtpError("");
@@ -249,6 +236,7 @@ export default function OnboardingPage() {
         shopName: shopName.trim(),
         language: resolvedLanguage,
         businessType,
+        ...(!user?.phone ? { phone: setupPhone } : {}),
       });
       window.location.href = "/dashboard";
     } catch (err) {
@@ -279,12 +267,25 @@ export default function OnboardingPage() {
       {(step === "mobile-input" || step === "otp-verify" || step === "merchant-setup") && (
         <div className="w-full max-w-md mx-auto relative mb-2 shrink-0 rounded-b-3xl overflow-hidden border-b border-slate-200 bg-white">
           <button
-            onClick={() => {
-              if (step === "merchant-setup") logout();
-              else if (step === "otp-verify") setStep("mobile-input");
-              else if (step === "mobile-input") setStep("auth-selector");
+            type="button"
+            onClick={async () => {
+              setOtpError("");
+              if (step === "merchant-setup") {
+                try {
+                  const fa = await getFirebaseAuth();
+                  if (fa) await signOut(fa);
+                } catch {
+                  // ignore firebase signout error
+                }
+                await logout();
+                setStep("auth-selector");
+              } else if (step === "otp-verify") {
+                setStep("mobile-input");
+              } else if (step === "mobile-input") {
+                setStep("auth-selector");
+              }
             }}
-            className="absolute top-4 left-4 z-10 p-2 bg-white/95 rounded-full border border-slate-200 text-slate-800 cursor-pointer"
+            className="absolute top-4 left-4 z-20 p-2 bg-white/95 hover:bg-white rounded-full border border-slate-200 text-slate-800 cursor-pointer shadow-sm"
             aria-label="Go Back"
           >
             <ChevronRight className="rotate-180" size={20} />
@@ -296,8 +297,8 @@ export default function OnboardingPage() {
       <div className="relative z-10 flex-1 flex flex-col w-full max-w-md mx-auto px-5 py-6">
         <AnimatePresence mode="wait">
           {step === "auth-selector" && (
-            <motion.div key="auth-selector" {...transitionConfig} className="flex-1 flex flex-col justify-between">
-              <div className="relative rounded-3xl overflow-hidden border border-slate-200 bg-white p-6 text-center space-y-4 shadow-sm">
+            <motion.div key="auth-selector" {...transitionConfig} className="flex-1 flex flex-col justify-between gap-5">
+              <div className="relative flex-1 flex flex-col justify-between rounded-3xl overflow-hidden border border-slate-200 bg-white p-6 text-center shadow-sm">
                 {/* Subtle 12-language brand watermark background */}
                 <div
                   aria-hidden="true"
@@ -346,19 +347,19 @@ export default function OnboardingPage() {
                   <div className="absolute inset-x-8 bottom-6 h-32 rounded-full bg-white/75 blur-xl" />
                 </div>
 
-                <div className="relative z-10 w-full h-44 rounded-2xl overflow-hidden bg-gradient-to-br from-blue-50 to-amber-50 border border-slate-100 flex items-center justify-center">
+                <div className="relative z-10 w-full flex-1 min-h-[240px] sm:min-h-[280px] rounded-2xl overflow-hidden bg-gradient-to-br from-blue-50 to-amber-50 border border-slate-100 flex items-center justify-center">
                   <Image
                     src="/splash-graphic.png"
                     alt="Srutik Digital Khata"
                     fill
                     priority
-                    className="object-cover opacity-90"
+                    className="object-cover"
                   />
                 </div>
-                <div className="w-16 h-16 -mt-14 mx-auto relative rounded-2xl bg-white border-2 border-slate-200 shadow-lg flex items-center justify-center p-2 z-20">
-                  <img src="/logo.png" alt="Srutik Logo" className="w-full h-full object-contain rounded-xl" />
-                </div>
-                <div className="relative z-10 pt-1">
+                <div className="relative z-20 pt-3">
+                  <div className="w-16 h-16 -mt-11 mb-2 mx-auto relative rounded-2xl bg-white border-2 border-slate-200 shadow-lg flex items-center justify-center p-2">
+                    <img src="/logo.png" alt="Srutik Logo" className="w-full h-full object-contain rounded-xl" />
+                  </div>
                   <h1 className="text-3xl font-bold tracking-tight font-display text-slate-900">
                     Srutik
                   </h1>
@@ -371,23 +372,16 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
-              <div className="w-full pt-6 space-y-3">
-              {otpError && (
+              <div className="w-full shrink-0 space-y-3">
+                {otpError && (
                   <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl font-medium border border-red-200 flex items-center gap-2">
                     <AlertCircle size={15} className="shrink-0" /> {otpError}
                   </div>
                 )}
 
                 <button
-                  onClick={handleDemoLogin}
-                  className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Sparkles size={16} /> Try Instant Demo Store
-                </button>
-
-                <button
                   onClick={() => { setOtpError(""); setStep("mobile-input"); }}
-                  className="w-full py-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Phone size={16} /> Login with Mobile Number
                 </button>
@@ -405,9 +399,13 @@ export default function OnboardingPage() {
 
           {step === "mobile-input" && (
             <motion.div key="mobile-input" {...transitionConfig} className="flex-1 flex flex-col pt-2">
-              <div className="mb-6">
+              <div className="mb-5">
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1.5">Enter Mobile Number</h2>
                 <p className="text-xs text-slate-500">We will send a 6-digit code to open your shop khata.</p>
+              </div>
+
+              <div className="mb-4 p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 leading-relaxed">
+                <span className="font-bold">Testing Note:</span> Mobile number OTP login is currently for testing purpose only. Live SMS OTP is coming soon.
               </div>
 
               {otpError && (
@@ -532,7 +530,9 @@ export default function OnboardingPage() {
               <div className="mb-5">
                 <div className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 mb-2.5">
                   <Check size={12} className="text-emerald-700" />
-                  <span className="text-[11px] text-emerald-700 font-bold">Mobile Verified</span>
+                  <span className="text-[11px] text-emerald-700 font-bold">
+                    {user?.phone ? "Mobile Verified" : "Google Verified"}
+                  </span>
                 </div>
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1">Set Up Your Shop</h2>
                 <p className="text-xs text-slate-500">Pick your language so Srutik AI talks and writes in your local style.</p>
@@ -555,6 +555,22 @@ export default function OnboardingPage() {
                     className="w-full bg-white border border-slate-200 rounded-xl py-3 px-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
+
+                {!user?.phone && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1.5">Mobile Number</label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-xs border-r border-slate-200 pr-2.5">+91</span>
+                      <input
+                        type="tel"
+                        value={setupPhone}
+                        onChange={(e) => setSetupPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                        placeholder="98765 43210"
+                        className="w-full bg-white border border-slate-200 rounded-xl py-3 pl-14 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1.5">Shop Name</label>
@@ -597,7 +613,7 @@ export default function OnboardingPage() {
 
               <button
                 onClick={completeOnboarding}
-                disabled={!shopName.trim()}
+                disabled={!shopName.trim() || (!user?.phone && setupPhone.length !== 10)}
                 className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 Open My Shop Khata <ChevronRight size={16} />
