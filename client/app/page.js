@@ -393,7 +393,7 @@ export default function OnboardingPage() {
           )}
 
           {step === "mobile-input" && (
-            <motion.div {...transitionConfig} key="mobile-input" className="flex-1 flex flex-col pt-2">
+            <motion.div key="mobile-input" {...transitionConfig} className="flex-1 flex flex-col pt-2">
               <div className="mb-6">
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1.5">Enter Mobile Number</h2>
                 <p className="text-xs text-slate-500">We will send a 6-digit code to open your shop khata.</p>
@@ -449,7 +449,7 @@ export default function OnboardingPage() {
           )}
 
           {step === "otp-verify" && (
-            <motion.div {...transitionConfig} key="otp-verify" className="flex-1 flex flex-col pt-2">
+            <motion.div key="otp-verify" {...transitionConfig} className="flex-1 flex flex-col pt-2">
               <div className="mb-6">
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1.5">Enter 6-Digit OTP</h2>
                 <p className="text-sm text-slate-500">
@@ -517,7 +517,7 @@ export default function OnboardingPage() {
           )}
 
           {step === "merchant-setup" && (
-            <motion.div {...transitionConfig} key="merchant-setup" className="flex-1 flex flex-col pt-2 pb-4">
+            <motion.div key="merchant-setup" {...transitionConfig} className="flex-1 flex flex-col pt-2 pb-4">
               <div className="mb-5">
                 <div className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 mb-2.5">
                   <Check size={12} className="text-emerald-700" />
