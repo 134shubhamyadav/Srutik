@@ -54,11 +54,15 @@ const appConfig = {
   // JWT signing secret (no hardcoded fallback)
   jwtSecret: resolvedJwtSecret,
 
-  // AI provider credentials (truthful naming: Groq and Gemini are distinct providers)
+  // AI provider credentials (truthful naming: Groq, Gemini, OpenRouter, and Mistral are distinct providers)
   groqApiKey: process.env.GROQ_API_KEY || null,
   groqModel: process.env.GROQ_MODEL || "llama-3.1-8b-instant",
   geminiApiKey: process.env.GEMINI_API_KEY || null,
   geminiModel: process.env.GEMINI_MODEL || "gemini-1.5-flash",
+  openrouterApiKey: process.env.OPENROUTER_API_KEY || null,
+  openrouterModel: process.env.OPENROUTER_MODEL || "openrouter/auto",
+  mistralApiKey: process.env.MISTRAL_API_KEY || null,
+  mistralModel: process.env.MISTRAL_MODEL || "mistral-small-latest",
 
   // Explicit allowlist of trusted CORS origins
   corsOrigins: rawCorsOrigins,

@@ -6,7 +6,9 @@
  * Truthful multi-tier voice transaction parser for Indian merchants:
  *   1. Groq LLM (when GROQ_API_KEY is set) -> source: "groq"
  *   2. Google Gemini LLM (when GEMINI_API_KEY is set) -> source: "gemini"
- *   3. Deterministic rule-based parser (always available) -> source: "rule-based"
+ *   3. OpenRouter LLM (when OPENROUTER_API_KEY is set) -> source: "openrouter"
+ *   4. Mistral LLM (when MISTRAL_API_KEY is set) -> source: "mistral"
+ *   5. Deterministic rule-based parser (always available) -> source: "rule-based"
  *
  * Key guarantees:
  *   - Never invents an amount when extraction fails (returns amount: null + needsClarification: true).
@@ -129,6 +131,59 @@ const parseWithGemini = async (text) => {
     return null;
   }
 };
+
+/**
+ * Shared OpenAI-compatible chat-completions caller for OpenRouter and Mistral.
+ */
+const parseWithOpenAICompatible = async ({ text, apiKey, model, endpoint, source, extraHeaders = {} }) => {
+  if (!apiKey) return null;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...extraHeaders,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        messages: [{ role: "system", content: buildLlmPrompt(text) }],
+        response_format: { type: "json_object" },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content || "";
+    const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    return normalizeLlmOutput(JSON.parse(json), text, source);
+  } catch (err) {
+    console.warn(`[VoiceService] ${source} parse failed:`, err.message);
+    return null;
+  }
+};
+
+const parseWithOpenRouter = (text) =>
+  parseWithOpenAICompatible({
+    text,
+    apiKey: appConfig.openrouterApiKey,
+    model: appConfig.openrouterModel,
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    source: "openrouter",
+    extraHeaders: { "HTTP-Referer": appConfig.publicAppUrl, "X-Title": appConfig.shopName },
+  });
+
+const parseWithMistral = (text) =>
+  parseWithOpenAICompatible({
+    text,
+    apiKey: appConfig.mistralApiKey,
+    model: appConfig.mistralModel,
+    endpoint: "https://api.mistral.ai/v1/chat/completions",
+    source: "mistral",
+  });
 
 // ─── Rule-Based Parser ───────────────────────────────────────────────────────
 
@@ -460,7 +515,8 @@ function ruleBasedParse(text, baseDate = new Date()) {
 
 /**
  * processVoiceInput(text)
- * Tries configured LLM providers truthfully (Groq -> Gemini), falling back to rule-based parser.
+ * Tries configured LLM providers truthfully (Groq -> Gemini -> OpenRouter -> Mistral),
+ * falling back to the deterministic rule-based parser.
  */
 const processVoiceInput = async (text) => {
   const groqResult = await parseWithGroq(text);
@@ -468,6 +524,12 @@ const processVoiceInput = async (text) => {
 
   const geminiResult = await parseWithGemini(text);
   if (geminiResult) return geminiResult;
+
+  const openrouterResult = await parseWithOpenRouter(text);
+  if (openrouterResult) return openrouterResult;
+
+  const mistralResult = await parseWithMistral(text);
+  if (mistralResult) return mistralResult;
 
   return ruleBasedParse(text);
 };

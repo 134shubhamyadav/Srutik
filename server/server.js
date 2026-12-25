@@ -45,6 +45,18 @@ app.use(
 app.use(express.json({ limit: "2mb" }));
 app.use(morgan(appConfig.isProduction ? "combined" : "dev"));
 
+app.get("/api/health", (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  res.status(dbReady ? 200 : 503).json({
+    success: dbReady,
+    data: {
+      status: dbReady ? "healthy" : "database_disconnected",
+      database: dbReady ? "connected" : "disconnected",
+      mode: appConfig.isProduction ? "production" : appConfig.demoMode ? "dev-demo" : "development",
+    },
+  });
+});
+
 // Core API routes
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/customers", require("./routes/customerRoutes"));
@@ -67,18 +79,6 @@ app.get("/", (req, res) => {
       status: "online",
       version: "2.0.0",
       docs: "/api/health",
-    },
-  });
-});
-
-app.get("/api/health", (req, res) => {
-  const dbReady = mongoose.connection.readyState === 1;
-  res.status(dbReady ? 200 : 503).json({
-    success: dbReady,
-    data: {
-      status: dbReady ? "healthy" : "database_disconnected",
-      database: dbReady ? "connected" : "disconnected",
-      mode: appConfig.isProduction ? "production" : appConfig.demoMode ? "dev-demo" : "development",
     },
   });
 });

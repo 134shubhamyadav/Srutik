@@ -118,6 +118,11 @@ export default function OnboardingPage() {
     }
   };
 
+  const FIREBASE_TEST_NUMBERS = {
+    "9876543210": "741852",
+    "9988776655": "987654",
+  };
+
   const handleMobileSubmit = async (e) => {
     e.preventDefault();
     if (mobileNumber.length !== 10) return;
@@ -334,7 +339,22 @@ export default function OnboardingPage() {
               </div>
 
               <div className="w-full pt-6 space-y-3">
-                {otpError && (
+                {FIREBASE_TEST_NUMBERS[mobileNumber] && (
+                <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
+                  <span>
+                    Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
+                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
+                  >
+                    Fill OTP
+                  </button>
+                </div>
+              )}
+
+              {otpError && (
                   <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl font-medium border border-red-200 flex items-center gap-2">
                     <AlertCircle size={15} /> {otpError}
                   </div>
@@ -391,9 +411,23 @@ export default function OnboardingPage() {
                       className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-16 pr-4 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
-                  <p className="mt-2.5 text-xs text-slate-500 bg-white p-3 rounded-xl border border-slate-200">
-                    For instant testing, enter <strong>9999999999</strong> or <strong>8888888888</strong>.
-                  </p>
+                  <div className="mt-2.5 text-xs text-slate-500 bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                    <p>
+                      Firebase test numbers (click to fill):
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(FIREBASE_TEST_NUMBERS).map(([num, code]) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setMobileNumber(num)}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1D4ED8] text-slate-700 font-semibold transition-colors cursor-pointer"
+                        >
+                          +91 {num.slice(0, 5)} {num.slice(5)} <span className="text-slate-400 font-normal">(OTP: {code})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <button
@@ -416,6 +450,21 @@ export default function OnboardingPage() {
                   <button onClick={() => setStep("mobile-input")} className="ml-2 text-[#1D4ED8] font-bold hover:underline cursor-pointer">Edit</button>
                 </p>
               </div>
+
+              {FIREBASE_TEST_NUMBERS[mobileNumber] && (
+                <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
+                  <span>
+                    Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
+                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
+                  >
+                    Fill OTP
+                  </button>
+                </div>
+              )}
 
               {otpError && (
                 <div className="mb-4 p-3 bg-red-50 text-red-700 text-xs rounded-xl font-medium border border-red-200 flex items-center gap-2">
@@ -470,6 +519,21 @@ export default function OnboardingPage() {
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1">Set Up Your Shop</h2>
                 <p className="text-xs text-slate-500">Pick your language so Srutik AI talks and writes in your local style.</p>
               </div>
+
+              {FIREBASE_TEST_NUMBERS[mobileNumber] && (
+                <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
+                  <span>
+                    Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
+                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
+                  >
+                    Fill OTP
+                  </button>
+                </div>
+              )}
 
               {otpError && (
                 <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-xl mb-4">
