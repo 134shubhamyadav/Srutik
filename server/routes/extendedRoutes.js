@@ -17,9 +17,10 @@
 
 const express = require("express");
 const mongoose = require("mongoose");
-const { authMiddleware, requireRole } = require("../middleware/authMiddleware");
+const { authMiddleware, requireRole, requireOwnerUnlocked } = require("../middleware/authMiddleware");
 const { createRateLimiter } = require("../middleware/rateLimit");
 const asyncHandler = require("../middleware/asyncHandler");
+const { resolveBranchScope, extractBranchParam, applyBranchFilter, branchIdForCreate } = require("../utils/branchScope");
 
 const Customer = require("../models/Customer");
 const Entry = require("../models/Entry");
@@ -136,12 +137,12 @@ const recalcSupplier = async (supplierId, userId) => {
   return { payablePaise, totalPayable };
 };
 
-router.get("/suppliers", requireRole("owner"), asyncHandler(async (req, res) => {
+router.get("/suppliers", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   const items = await Supplier.find({ userId: req.user.id, isActive: true }).sort({ totalPayablePaise: -1 }).lean();
   res.json({ success: true, data: { items } });
 }));
 
-router.post("/suppliers", requireRole("owner"), asyncHandler(async (req, res) => {
+router.post("/suppliers", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   const { name, phone, category, dueDate } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Supplier name is required." });
   const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
@@ -156,7 +157,7 @@ router.post("/suppliers", requireRole("owner"), asyncHandler(async (req, res) =>
   res.status(201).json({ success: true, data: supplier });
 }));
 
-router.get("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+router.get("/suppliers/:id", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ success: false, message: "Invalid supplier ID." });
   }
@@ -166,7 +167,7 @@ router.get("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res)
   res.json({ success: true, data: { supplier, entries } });
 }));
 
-router.post("/suppliers/:id/entries", requireRole("owner"), asyncHandler(async (req, res) => {
+router.post("/suppliers/:id/entries", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ success: false, message: "Invalid supplier ID." });
   }
@@ -193,7 +194,7 @@ router.post("/suppliers/:id/entries", requireRole("owner"), asyncHandler(async (
   res.status(201).json({ success: true, data: { entry, supplier } });
 }));
 
-router.patch("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+router.patch("/suppliers/:id", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ success: false, message: "Invalid supplier ID." });
   }
@@ -219,7 +220,7 @@ router.patch("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, re
   res.json({ success: true, data: supplier });
 }));
 
-router.delete("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+router.delete("/suppliers/:id", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ success: false, message: "Invalid supplier ID." });
   }
@@ -230,22 +231,10 @@ router.delete("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, r
 
 // ─── Catalog & Stock Rate Book (with Barcode / QR & Expiry Tracking) ────────
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const normalizeBranchId = async (rawBranch, userId) => {
-  if (!rawBranch || rawBranch === "all" || rawBranch === "main") return null;
-  if (!mongoose.Types.ObjectId.isValid(rawBranch)) return null;
-  const branch = await ShopBranch.findOne({ _id: rawBranch, userId, isActive: true }).select("_id").lean();
-  return branch ? branch._id : null;
-};
 
 router.get("/catalog", asyncHandler(async (req, res) => {
-  const filter = { userId: req.user.id, isActive: true };
-  const rawBranch = req.query.branchId || req.headers["x-branch-id"];
-  if (rawBranch === "main") {
-    filter.branchId = null;
-  } else if (rawBranch && rawBranch !== "all" && mongoose.Types.ObjectId.isValid(rawBranch)) {
-    const owned = await normalizeBranchId(rawBranch, req.user.id);
-    if (owned) filter.branchId = owned;
-  }
+  const scope = await resolveBranchScope(extractBranchParam(req), req.user.id);
+  const filter = applyBranchFilter({ userId: req.user.id, isActive: true }, scope);
   const items = await CatalogItem.find(filter).sort({ name: 1 }).lean();
   res.json({ success: true, data: { items } });
 }));
@@ -274,7 +263,8 @@ router.post("/catalog", asyncHandler(async (req, res) => {
   const rateCheck = validatePositiveRupees(rate);
   if (!rateCheck.valid) return res.status(400).json({ success: false, message: rateCheck.message });
   const cleanExpiry = expiryDate && ISO_DATE_RE.test(String(expiryDate).trim()) ? String(expiryDate).trim() : null;
-  const resolvedBranchId = await normalizeBranchId(branchId || req.headers["x-branch-id"], req.user.id);
+  const scope = await resolveBranchScope(extractBranchParam(req, branchId), req.user.id);
+  const resolvedBranchId = branchIdForCreate(scope);
   const item = await CatalogItem.create({
     userId: req.user.id,
     branchId: resolvedBranchId,
@@ -672,27 +662,15 @@ router.delete("/staff/:id", requireRole("owner"), asyncHandler(async (req, res) 
 }));
 
 // ─── Galla Close Snapshots (Persistent, Branch-Scoped) ───────────────────────
-router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandler(async (req, res) => {
+router.post("/dashboard/galla-close/snapshot", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   const dateKey = req.body?.date || toISTDateKey();
-  const rawBranch =
-    req.body?.branchId !== undefined && req.body?.branchId !== null && req.body?.branchId !== ""
-      ? req.body.branchId
-      : req.headers["x-branch-id"];
-  let branchId = null;
-  if (rawBranch && rawBranch !== "all" && rawBranch !== "main") {
-    if (!mongoose.Types.ObjectId.isValid(rawBranch)) {
-      return res.status(400).json({ success: false, message: "Invalid branchId." });
-    }
-    const ownedBranch = await ShopBranch.findOne({ _id: rawBranch, userId: req.user.id, isActive: true }).select("_id").lean();
-    if (!ownedBranch) {
-      return res.status(404).json({ success: false, message: "Branch not found." });
-    }
-    branchId = ownedBranch._id;
-  }
+  const scope = await resolveBranchScope(extractBranchParam(req, req.body?.branchId), req.user.id);
+  const branchId = branchIdForCreate(scope);
   const { start, end } = getISTDayBounds(dateKey);
-  const entryFilter = { userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } };
-  if (rawBranch === "main") entryFilter.branchId = null;
-  else if (branchId) entryFilter.branchId = branchId;
+  const entryFilter = applyBranchFilter(
+    { userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } },
+    scope
+  );
   const dayEntries = await Entry.find(entryFilter).lean();
 
   const sumP = (fn) => dayEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
@@ -743,7 +721,7 @@ router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandle
 }));
 
 // ─── Honest Analytics Overview (no fabricated floors or fake probabilities) ───
-router.get("/ml/overview", requireRole("owner"), asyncHandler(async (req, res) => {
+router.get("/ml/overview", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   const [customers, entries] = await Promise.all([
     Customer.find({ userId: req.user.id, isActive: true }).lean(),
     Entry.find({ userId: req.user.id, deletedAt: null }).lean(),
@@ -870,7 +848,7 @@ router.post(
 );
 
 // ─── Evening Shop Report Digest ───────────────────────────────────────────────
-router.get("/reports/eod-digest", requireRole("owner"), asyncHandler(async (req, res) => {
+router.get("/reports/eod-digest", requireRole("owner"), requireOwnerUnlocked, asyncHandler(async (req, res) => {
   const targetDate = req.query.date || toISTDateKey();
   const { start, end } = getISTDayBounds(targetDate);
   const [owner, customers, suppliers, dayEntries] = await Promise.all([

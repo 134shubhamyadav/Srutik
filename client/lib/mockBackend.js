@@ -97,6 +97,32 @@ export function verifySessionToken(token) {
   }
 }
 
+export const OWNER_UNLOCK_TTL_SECONDS = 15 * 60;
+
+export function signOwnerUnlockToken(userId) {
+  const secret = getSessionSecret();
+  const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const exp = Math.floor(Date.now() / 1000) + OWNER_UNLOCK_TTL_SECONDS;
+  const body = base64url(JSON.stringify({ id: String(userId), purpose: "owner_unlock", exp }));
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(`${header}.${body}`)
+    .digest("base64")
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
+  return `${header}.${body}.${sig}`;
+}
+
+export function verifyOwnerUnlockToken(token, expectedUserId) {
+  const decoded = verifySessionToken(token);
+  return Boolean(
+    decoded &&
+      decoded.purpose === "owner_unlock" &&
+      String(decoded.id) === String(expectedUserId)
+  );
+}
+
 const makeId = () => crypto.randomBytes(12).toString("hex");
 
 const daysAgoISO = (days) => {
@@ -260,8 +286,11 @@ export function populateEntry(entry) {
   const customer = entry.customerId
     ? store.customers.find((c) => c._id === entry.customerId)
     : null;
+  const mode = entry.paymentMethod ?? entry.paymentMode ?? null;
   return {
     ...entry,
+    paymentMode: entry.type === "credit" ? null : mode,
+    paymentMethod: entry.type === "credit" ? "cash" : mode,
     customerId: customer
       ? {
           _id: customer._id,
@@ -635,18 +664,36 @@ function detectType(text) {
     const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`\\b${esc}\\b`, "i").test(t);
   };
-  if (CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) return "cashbook_out";
-  if (CASHBOOK_IN_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) return "cashbook_in";
+  const hasExplicitUdhaar =
+    /\b(?:udhaar|udhar|credit|baaki|baki|lene\s+hain|lena\s+hai|owes|borrow|lent|took\s+credit|udhaar\s+likho)\b|उधार|बाकी|लेने\s+हैं/u.test(t);
+
+  if ((CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) && !hasExplicitUdhaar) {
+    return "cashbook_out";
+  }
+  if ((CASHBOOK_IN_WORDS.some(hasWord) || t.includes("बेचा") || t.includes("बेची") || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) && !hasExplicitUdhaar) {
+    return "cashbook_in";
+  }
   if (FUTURE_RETURN_PHRASES.some(hasWord)) return "credit";
+
+  const hasSeLiyePayment =
+    !hasExplicitUdhaar &&
+    (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|aaye|aaya|vasul|vasuli)\b/i.test(t) ||
+      /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|आए|आया|वसूले|वसूल)(?=$|[\s.,!?।])/u.test(t));
+
   const explicitCreditGiven =
     /(?:उधार\s*(?:लिया|लिए|ली|दिया|दिए|घेतले)|को\s+(?:[\d₹rs.,\s]+)?(?:उधार|दिया|दिए|दिये))|\b(?:udhaar\s+(?:liya|liye|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/iu.test(
       t
     );
-  if (!explicitCreditGiven && (PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord))) {
+  if (
+    !explicitCreditGiven &&
+    (hasSeLiyePayment || PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord))
+  ) {
     return "payment";
   }
-  if (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord)) return "credit";
-  return "credit";
+  if (!hasSeLiyePayment && (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord))) {
+    return "credit";
+  }
+  return null;
 }
 
 export function detectPaymentMode(text) {
@@ -766,16 +813,27 @@ export function parseVoiceBatchTranscript(text) {
     .map((s) => s.trim())
     .filter((s) => s.length >= 2);
 
-  const items = segments
-    .map((seg) => parseVoiceTranscript(seg))
-    .filter((item) => item.amount > 0);
-
-  if (items.length <= 1) {
-    const single = items[0] || parseVoiceTranscript(raw);
+  if (segments.length <= 1) {
+    const single = parseVoiceTranscript(raw);
     return { isBatch: false, items: [single] };
   }
 
-  return { isBatch: true, items };
+  const items = segments.slice(0, 10).map((seg) => {
+    const item = parseVoiceTranscript(seg);
+    const missingAmount = !(Number(item?.amount || 0) > 0);
+    const missingType = !["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+    const missingCustomer =
+      !missingType &&
+      (item.type === "credit" || item.type === "payment") &&
+      !String(item.customerName || "").trim();
+    return {
+      ...item,
+      raw: item.raw || seg,
+      needsClarification: Boolean(item.needsClarification || missingAmount || missingType || missingCustomer),
+    };
+  });
+
+  return { isBatch: items.length > 1, items };
 }
 
 export { makeId };

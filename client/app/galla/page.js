@@ -435,7 +435,9 @@ export default function GallaClosePage() {
                           {entry.type}
                         </td>
                         <td className="py-2.5 px-2 uppercase text-[10px] font-bold text-[#4285F4]">
-                          {entry.paymentMode || (entry.type === "credit" ? "-" : "cash")}
+                          {entry.type === "credit"
+                            ? "-"
+                            : entry.paymentMethod || entry.paymentMode || "Unspecified"}
                         </td>
                         <td
                           className={`py-2.5 pl-2 text-right font-bold tabular-nums ${
@@ -494,7 +496,7 @@ export default function GallaClosePage() {
       {eodDigest && (
         <div
           onClick={() => setEodDigest(null)}
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

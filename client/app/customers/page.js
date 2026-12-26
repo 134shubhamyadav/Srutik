@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { Search, Plus, Clock, AlertCircle, Users, Star, CalendarClock, Truck, GitMerge, Loader2 } from "lucide-react";
@@ -103,7 +103,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
 }
 
 export default function CustomersPage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, activeBranchId, loading: authLoading } = useAuth();
   const { t } = useT();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -112,13 +112,18 @@ export default function CustomersPage() {
   const [mergingKey, setMergingKey] = useState("");
   const [mergeFeedback, setMergeFeedback] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
+  const custSeqRef = useRef(0);
   const router = useRouter();
 
   useEffect(() => {
     if (authLoading || !user) return;
+    setCustomers([]);
+    setLoading(true);
     async function loadCustomers() {
+      const seq = ++custSeqRef.current;
       try {
         const response = await apiClient.getCustomers();
+        if (seq !== custSeqRef.current) return;
         if (response.success && response.data && response.data.items) {
           const mapped = response.data.items.map((c, i) => {
             const initials = c.name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2);
@@ -155,7 +160,7 @@ export default function CustomersPage() {
       } catch (err) {
         console.warn("Could not load customers:", err);
       } finally {
-        setLoading(false);
+        if (seq === custSeqRef.current) setLoading(false);
       }
     }
 
@@ -177,7 +182,7 @@ export default function CustomersPage() {
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("srutik:branch-changed", handleFocus);
     };
-  }, [authLoading, user?.id, user?._id, refreshTick]);
+  }, [authLoading, user?.id, user?._id, activeBranchId, refreshTick]);
 
   const duplicatePairs = findDuplicateCustomerPairs(customers);
   const isOwner = user?.role !== "munim";
@@ -230,7 +235,7 @@ export default function CustomersPage() {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => router.push("/suppliers")}
-                className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:border-[#1D4ED8]/50"
+                className="px-3.5 min-h-[44px] py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:border-[#1D4ED8]/50"
               >
                 <Truck size={14} className="text-[#1D4ED8]" /> {t("navSuppliers", "Suppliers")}
               </button>
@@ -238,7 +243,7 @@ export default function CustomersPage() {
                 whileTap={{ scale: 0.93 }}
                 onClick={() => router.push("/confirm?manual=true")}
                 aria-label="Add customer entry"
-                className="w-10 h-10 bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl flex items-center justify-center cursor-pointer shadow-sm outline-none"
+                className="w-11 h-11 bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl flex items-center justify-center cursor-pointer shadow-sm outline-none"
               >
                 <Plus size={18} className="text-white" />
               </motion.button>
@@ -256,8 +261,8 @@ export default function CustomersPage() {
             />
           </div>
 
-          {/* Filters — compact spacing on mobile so all 5 labels fit cleanly without clipping */}
-          <div className="flex gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 pr-2 no-scrollbar">
+          {/* Filters — wraps cleanly on 320px viewports with >=44px touch targets */}
+          <div className="flex flex-wrap gap-1.5 sm:gap-2 pb-1">
             {[
               ["all", "All"],
               ["overdue", "Pending"],
@@ -268,7 +273,7 @@ export default function CustomersPage() {
               <button
                 key={val}
                 onClick={() => setFilter(val)}
-                className={`flex-shrink-0 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${
+                className={`min-h-[44px] px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${
                   filter === val
                     ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
                     : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"

@@ -9,6 +9,33 @@
 
 const jwt = require("jsonwebtoken");
 const appConfig = require("../config/appConfig");
+const User = require("../models/User");
+
+const OWNER_UNLOCK_TTL_SECONDS = 15 * 60;
+
+const signOwnerUnlockToken = (userId) =>
+  jwt.sign(
+    {
+      id: String(userId),
+      purpose: "owner_unlock",
+    },
+    appConfig.jwtSecret,
+    { algorithm: "HS256", expiresIn: OWNER_UNLOCK_TTL_SECONDS }
+  );
+
+const verifyOwnerUnlockToken = (token, expectedUserId) => {
+  if (!token || typeof token !== "string") return false;
+  try {
+    const decoded = jwt.verify(token, appConfig.jwtSecret, { algorithms: ["HS256"] });
+    return Boolean(
+      decoded &&
+        decoded.purpose === "owner_unlock" &&
+        String(decoded.id) === String(expectedUserId)
+    );
+  } catch {
+    return false;
+  }
+};
 
 function parseCookieHeader(cookieHeader, targetName) {
   if (!cookieHeader || typeof cookieHeader !== "string") return null;
@@ -100,4 +127,56 @@ const requireRole = (...allowedRoles) => (req, res, next) => {
   return next();
 };
 
-module.exports = { authMiddleware, requireRole };
+/**
+ * Server-side Owner Desk PIN lock guard.
+ * When the merchant has enabled Owner Desk Lock (ownerLockEnabled && ownerPinHash),
+ * sensitive Owner Desk API endpoints require a valid short-lived X-Owner-Unlock-Token
+ * issued by POST /api/auth/owner-lock/verify for the same merchant.
+ */
+const requireOwnerUnlocked = async (req, res, next) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ success: false, message: "Authentication required." });
+    }
+    if (req.user.role === "munim") {
+      return res.status(403).json({
+        success: false,
+        code: "OWNER_ONLY",
+        message: "Only the shop owner can access Owner Desk.",
+      });
+    }
+    const owner = await User.findById(req.user.id)
+      .select("ownerLockEnabled ownerPinHash")
+      .lean();
+    if (!owner) {
+      return res.status(401).json({ success: false, message: "Account not found." });
+    }
+    const lockActive = Boolean(owner.ownerLockEnabled && owner.ownerPinHash);
+    if (!lockActive) {
+      return next();
+    }
+    const unlockToken = req.headers["x-owner-unlock-token"];
+    if (!verifyOwnerUnlockToken(unlockToken, req.user.id)) {
+      return res.status(403).json({
+        success: false,
+        code: "OWNER_LOCKED",
+        message: "Owner Desk is locked. Enter your Owner PIN to continue.",
+      });
+    }
+    return next();
+  } catch {
+    return res.status(503).json({
+      success: false,
+      message: "Unable to verify Owner Desk lock status right now.",
+    });
+  }
+};
+
+module.exports = {
+  authMiddleware,
+  requireRole,
+  signOwnerUnlockToken,
+  verifyOwnerUnlockToken,
+  requireOwnerUnlocked,
+  OWNER_UNLOCK_TTL_SECONDS,
+};

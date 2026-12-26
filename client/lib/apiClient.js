@@ -22,6 +22,18 @@ const GET_CACHE_TTL_MS = 10_000;
 const responseCache = new Map();
 const inFlightGets = new Map();
 
+// Strictly in-memory Owner Desk unlock token (never persisted to localStorage)
+let ownerUnlockToken = null;
+
+export function setOwnerUnlockToken(nextToken) {
+  ownerUnlockToken = nextToken && typeof nextToken === "string" ? nextToken : null;
+  responseCache.clear();
+}
+
+export function getOwnerUnlockToken() {
+  return ownerUnlockToken;
+}
+
 export function clearApiCache() {
   responseCache.clear();
 }
@@ -72,6 +84,9 @@ async function request(endpoint, options = {}) {
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
+  if (ownerUnlockToken && !headers["X-Owner-Unlock-Token"]) {
+    headers["X-Owner-Unlock-Token"] = ownerUnlockToken;
+  }
   if (activeBranchId && activeBranchId !== "all" && !headers["X-Branch-Id"]) {
     headers["X-Branch-Id"] = activeBranchId;
   }
@@ -120,9 +135,16 @@ async function request(endpoint, options = {}) {
         err.isNetworkError = false;
         err.data = result;
         if (response.status === 401) {
+          ownerUnlockToken = null;
           responseCache.clear();
           if (typeof window !== "undefined" && !endpoint.startsWith("/auth/verify-token")) {
             window.dispatchEvent(new CustomEvent("srutik:unauthorized"));
+          }
+        } else if (response.status === 403 && result?.code === "OWNER_LOCKED") {
+          ownerUnlockToken = null;
+          responseCache.clear();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("srutik:owner-locked"));
           }
         } else if (!silent) {
           console.error(`[API ${response.status}] ${endpoint} →`, err.message);

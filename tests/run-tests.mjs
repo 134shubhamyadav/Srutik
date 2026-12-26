@@ -1766,8 +1766,363 @@ test("QA UI sanity: BUG-05, BUG-06, BUG-07 bundle gate, BUG-09, BUG-10, BUG-11",
   assert.ok(gallaUi.includes("data?.otherReceived"), "Galla UI must surface otherReceived when > 0");
 });
 
+test("Audit Remediation #1: Multi-branch isolation across customers, entries, dashboard, galla, and catalog + strict 404 on unknown/foreign branch", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("audit-branch-1");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-br-1", name: "Owner Br", phone: "9810000001", shopName: "Main Shop", language: "en", createdAt: new Date().toISOString() };
+    const otherUser = { _id: "u-br-2", name: "Other Owner", phone: "9810000002", shopName: "Foreign Shop", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner, otherUser);
+    const t1 = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+    const t2 = mockMod.signSessionToken({ id: otherUser._id, role: "owner", actorName: otherUser.name });
+
+    const b1Res = await callRoute(routeMod, "POST", "branches", { token: t1, body: { name: "Branch One" } });
+    const b2Res = await callRoute(routeMod, "POST", "branches", { token: t1, body: { name: "Branch Two" } });
+    const bForeignRes = await callRoute(routeMod, "POST", "branches", { token: t2, body: { name: "Foreign Branch" } });
+    assert.equal(b1Res.status, 201);
+    assert.equal(b2Res.status, 201);
+    assert.equal(bForeignRes.status, 201);
+    const b1 = b1Res.body.data._id;
+    const b2 = b2Res.body.data._id;
+    const bForeign = bForeignRes.body.data._id;
+
+    // Create 1 customer & credit entry per branch
+    const c1 = await callRoute(routeMod, "POST", "customers", { token: t1, body: { name: "B1 Buyer", phone: "9811111101", branchId: b1 } });
+    const c2 = await callRoute(routeMod, "POST", "customers", { token: t1, body: { name: "B2 Buyer", phone: "9811111102", branchId: b2 } });
+    assert.equal(c1.status, 201);
+    assert.equal(c2.status, 201);
+
+    await callRoute(routeMod, "POST", "entries", {
+      token: t1,
+      body: { customerId: c1.body.data._id, type: "credit", amount: 1012.5, branchId: b1 },
+    });
+    await callRoute(routeMod, "POST", "entries", {
+      token: t1,
+      body: { customerId: c2.body.data._id, type: "payment", amount: 250, paymentMethod: "upi", branchId: b2 },
+    });
+    const cat1 = await callRoute(routeMod, "POST", "catalog", { token: t1, body: { name: "Branch1 Tea", rate: 50, branchId: b1 } });
+    const cat2 = await callRoute(routeMod, "POST", "catalog", { token: t1, body: { name: "Branch2 Rice", rate: 80, branchId: b2 } });
+    assert.equal(cat1.status, 201);
+    assert.equal(cat2.status, 201);
+
+    // Branch 1 vs Branch 2 summary isolation
+    const sum1 = await callRoute(routeMod, "GET", `dashboard/summary?branchId=${b1}`, { token: t1 });
+    assert.equal(sum1.status, 200);
+    assert.equal(sum1.body.data.totalPending, 1012.5);
+    assert.equal(sum1.body.data.totalCustomers, 1);
+
+    const sum2 = await callRoute(routeMod, "GET", `dashboard/summary?branchId=${b2}`, { token: t1 });
+    assert.equal(sum2.status, 200);
+    assert.equal(sum2.body.data.totalPending, 0);
+    assert.equal(sum2.body.data.totalCustomers, 1);
+    assert.equal(sum2.body.data.totalCollected, 250);
+
+    // Header X-Branch-Id also scopes /customers & /catalog
+    const custB2 = await callRoute(routeMod, "GET", "customers", { token: t1, headers: { "x-branch-id": b2 } });
+    assert.equal(custB2.status, 200);
+    assert.equal(custB2.body.data.items.length, 1);
+    assert.equal(custB2.body.data.items[0].name, "B2 Buyer");
+
+    const catB1 = await callRoute(routeMod, "GET", `catalog?branchId=${b1}`, { token: t1 });
+    assert.equal(catB1.status, 200);
+    assert.equal(catB1.body.data.items.length, 1);
+    assert.equal(catB1.body.data.items[0].name, "Branch1 Tea");
+
+    // Foreign or unknown branchId MUST fail closed with 404
+    for (const ep of [
+      `customers?branchId=${bForeign}`,
+      `entries?branchId=no-such-branch`,
+      `dashboard/summary?branchId=${bForeign}`,
+      `catalog?branchId=no-such-branch`,
+    ]) {
+      const bad = await callRoute(routeMod, "GET", ep, { token: t1 });
+      assert.equal(bad.status, 404, `Expected 404 for ${ep}, got ${bad.status}`);
+    }
+
+    // Server branchScope utility rejects malformed/foreign ObjectIds in source
+    const scopeSrc = fs.readFileSync(path.resolve("server/utils/branchScope.js"), "utf8");
+    assert.ok(scopeSrc.includes("mongoose.Types.ObjectId.isValid") && scopeSrc.includes("400") && scopeSrc.includes("404"));
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Audit Remediation #2: Voice Hindi direction ('se 500 liye', 'cash mein becha'), incomplete batch preservation, and atomic batch guard", async () => {
+  const base = new Date("2026-12-26T10:00:00+05:30");
+
+  // 1. Canonical server voiceService.js
+  const pPay = ruleBasedParse("Suresh se 500 liye.", base);
+  assert.equal(pPay.customerName, "Suresh");
+  assert.equal(pPay.amount, 500);
+  assert.equal(pPay.type, "payment");
+  assert.equal(pPay.needsClarification, false);
+
+  const pSale = ruleBasedParse("Aaj 250 ka maal cash mein becha", base);
+  assert.equal(pSale.amount, 250);
+  assert.equal(pSale.type, "cashbook_in");
+  assert.equal(pSale.isCashbook, true);
+
+  const pAmb = ruleBasedParse("Ramesh 500", base);
+  assert.equal(pAmb.type, null);
+  assert.equal(pAmb.needsClarification, true);
+
+  // 2. Client mockBackend + fallback HTTP routes /voice/parse-batch & /entries/batch
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("audit-voice-2");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-vc-1", name: "Voice Owner", phone: "9820000001", shopName: "Voice Mart", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+    const b1 = (await callRoute(routeMod, "POST", "branches", { token, body: { name: "Voice Branch" } })).body.data._id;
+
+    const batchMixed = await callRoute(routeMod, "POST", "voice/parse-batch", {
+      token,
+      body: { text: "Ramesh ko 200 diye aur Suresh se 500 liye." },
+    });
+    assert.equal(batchMixed.status, 200);
+    assert.equal(batchMixed.body.data.isBatch, true);
+    assert.equal(batchMixed.body.data.items.length, 2);
+    assert.equal(batchMixed.body.data.items[0].customerName, "Ramesh");
+    assert.equal(batchMixed.body.data.items[0].type, "credit");
+    assert.equal(batchMixed.body.data.items[0].amount, 200);
+    assert.equal(batchMixed.body.data.items[1].customerName, "Suresh");
+    assert.equal(batchMixed.body.data.items[1].type, "payment");
+    assert.equal(batchMixed.body.data.items[1].amount, 500);
+
+    // Incomplete second clause MUST be preserved & flagged for clarification (not silently dropped!)
+    const batchIncomplete = await callRoute(routeMod, "POST", "voice/parse-batch", {
+      token,
+      body: { text: "Ramesh ko 200 diye aur Suresh" },
+    });
+    assert.equal(batchIncomplete.status, 200);
+    assert.equal(batchIncomplete.body.data.items.length, 2);
+    assert.equal(batchIncomplete.body.data.items[1].needsClarification, true);
+    assert.equal(batchIncomplete.body.data.items[1].amount, null);
+
+    // Atomic POST /entries/batch rejects ANY unresolved item without partial writes
+    const badBatchSave = await callRoute(routeMod, "POST", "entries/batch", {
+      token,
+      body: {
+        branchId: b1,
+        entries: [
+          { customerName: "Valid Buyer", type: "credit", amount: 200 },
+          { customerName: null, type: null, amount: 500, needsClarification: true },
+        ],
+      },
+    });
+    assert.equal(badBatchSave.status, 400);
+    assert.equal(badBatchSave.body.code, "BATCH_VALIDATION_FAILED");
+    assert.equal(store.entries.length, 0, "Failed batch must create zero entries");
+    assert.equal(store.customers.length, 0, "Failed batch must create zero customers");
+
+    // Resolved batch creates all entries & customers scoped to branchId
+    const goodBatchSave = await callRoute(routeMod, "POST", "entries/batch", {
+      token,
+      body: {
+        branchId: b1,
+        entries: [
+          { customerName: "Ramesh", type: "credit", amount: 200 },
+          { customerName: "Suresh", type: "payment", amount: 500, paymentMode: "upi" },
+        ],
+      },
+    });
+    assert.equal(goodBatchSave.status, 201);
+    assert.equal(store.entries.length, 2);
+    assert.ok(store.entries.every((e) => e.branchId === b1));
+    assert.equal(store.entries[1].paymentMethod, "upi");
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Audit Remediation #3 & #4: Payment method persistence, overpayment advance FIFO, and Owner Desk PIN server enforcement", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("audit-owner-3");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-pin-1", name: "Owner PIN", phone: "9830000001", shopName: "PIN Mart", language: "en", createdAt: new Date().toISOString() };
+    const other = { _id: "u-pin-2", name: "Other PIN", phone: "9830000002", shopName: "Other Mart", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner, other);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+    const otherUnlock = mockMod.signOwnerUnlockToken(other._id);
+
+    // Enable Owner Desk PIN Lock
+    const setLock = await callRoute(routeMod, "POST", "auth/owner-lock/setup", {
+      token,
+      body: { enabled: true, newPin: "4321" },
+    });
+    assert.equal(setLock.status, 200);
+    assert.equal(setLock.body.data.enabled, true);
+
+    const protectedPaths = [
+      "dashboard/galla-close",
+      "insights",
+      "suppliers",
+      "ml/overview",
+      "reports/eod-digest",
+    ];
+    for (const p of protectedPaths) {
+      const blocked = await callRoute(routeMod, "GET", p, { token });
+      assert.equal(blocked.status, 403, `Expected 403 OWNER_LOCKED on ${p}, got ${blocked.status}`);
+      assert.equal(blocked.body.code, "OWNER_LOCKED");
+
+      const crossUser = await callRoute(routeMod, "GET", p, {
+        token,
+        headers: { "x-owner-unlock-token": otherUnlock },
+      });
+      assert.equal(crossUser.status, 403, `Cross-user unlock token must fail 403 on ${p}`);
+    }
+
+    // Wrong PIN -> 403
+    const wrongPin = await callRoute(routeMod, "POST", "auth/owner-lock/verify", { token, body: { pin: "0000" } });
+    assert.equal(wrongPin.status, 403);
+
+    // Right PIN -> issues short-lived ownerUnlockToken -> unlocks protected endpoints
+    const rightPin = await callRoute(routeMod, "POST", "auth/owner-lock/verify", { token, body: { pin: "4321" } });
+    assert.equal(rightPin.status, 200);
+    const unlockToken = rightPin.body.data.ownerUnlockToken;
+    assert.ok(unlockToken && unlockToken.split(".").length === 3);
+
+    for (const p of protectedPaths) {
+      const unlocked = await callRoute(routeMod, "GET", p, {
+        token,
+        headers: { "x-owner-unlock-token": unlockToken },
+      });
+      assert.equal(unlocked.status, 200, `Expected 200 on ${p} with valid ownerUnlockToken, got ${unlocked.status}`);
+    }
+
+    // Payment method on /entries/:id/pay + credit->partial->overpayment advance check + reminder ₹0 guard
+    const cRes = await callRoute(routeMod, "POST", "customers", { token, body: { name: "Kiran", phone: "9833333301" } });
+    const custId = cRes.body.data._id;
+
+    // Customer with ₹0 pending MUST be blocked from reminder creation (400 NO_PENDING_BALANCE)
+    const zeroRem = await callRoute(routeMod, "POST", "reminders/send", {
+      token,
+      body: { customerId: custId, tone: "polite", message: "Custom bypass attempt" },
+    });
+    assert.equal(zeroRem.status, 400);
+    assert.equal(zeroRem.body.code, "NO_PENDING_BALANCE");
+
+    const creditRes = await callRoute(routeMod, "POST", "entries", {
+      token,
+      body: { customerId: custId, type: "credit", amount: 1000 },
+    });
+    const creditId = creditRes.body.data.entry._id;
+
+    // Pay ₹400 via bank -> outstanding ₹600, paymentMethod persisted
+    const partPay = await callRoute(routeMod, "POST", `entries/${creditId}/pay`, {
+      token,
+      body: { paidAmount: 400, paymentMethod: "bank" },
+    });
+    assert.equal(partPay.status, 200);
+    assert.equal(partPay.body.data.paymentEntry.paymentMode, "bank");
+    assert.equal(partPay.body.data.paymentEntry.paymentMethod, "bank");
+    const detailsMid = await callRoute(routeMod, "GET", `customers/${custId}/details`, { token });
+    assert.equal(detailsMid.body.data.customer.totalOwed, 600);
+
+    // Overpay ₹800 -> outstanding ₹0, advance ₹200
+    const overPay = await callRoute(routeMod, "POST", "entries", {
+      token,
+      body: { customerId: custId, type: "payment", amount: 800, paymentMethod: "upi" },
+    });
+    assert.equal(overPay.status, 201);
+    const detailsAfter = await callRoute(routeMod, "GET", `customers/${custId}/details`, { token });
+    assert.equal(detailsAfter.body.data.customer.totalOwed, 0);
+    assert.equal(detailsAfter.body.data.customer.advanceBalance, 200);
+
+    // Settled entry reminder blocked -> 400 ENTRY_ALREADY_PAID
+    const paidRem = await callRoute(routeMod, "POST", "reminders/send", {
+      token,
+      body: { customerId: custId, entryId: creditId, tone: "firm" },
+    });
+    assert.equal(paidRem.status, 400);
+    assert.ok(["ENTRY_ALREADY_PAID", "NO_PENDING_BALANCE"].includes(paidRem.body.code));
+
+    // Galla opening cash ₹1,000 + cash in ₹500 + cash out ₹200 -> ₹1,300 expected drawer
+    const todayKey = istDate.toISTDateKey(new Date());
+    await callRoute(routeMod, "POST", "entries", { token, body: { type: "cashbook_in", amount: 500, paymentMethod: "cash" } });
+    await callRoute(routeMod, "POST", "entries", { token, body: { type: "cashbook_out", amount: 200, paymentMethod: "cash" } });
+    await callRoute(routeMod, "POST", "dashboard/galla-close/snapshot", {
+      token,
+      headers: { "x-owner-unlock-token": unlockToken },
+      body: { date: todayKey, openingCash: 1000 },
+    });
+    const gallaClose = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}`, {
+      token,
+      headers: { "x-owner-unlock-token": unlockToken },
+    });
+    assert.equal(gallaClose.status, 200);
+    assert.equal(gallaClose.body.data.expectedDrawerCash, 1300);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Audit Remediation #5: Mobile z-index layering, responsive filter chips, OwnerLockGate PIN bridge, and UX guard checks", () => {
+  const barcodeSrc = fs.readFileSync(path.resolve("client/components/catalog/BarcodeScannerModal.jsx"), "utf8");
+  assert.ok(barcodeSrc.includes("z-[80]"), "BarcodeScannerModal must render above BottomNavigation");
+
+  const branchSwitcherSrc = fs.readFileSync(path.resolve("client/components/layout/BranchSwitcher.jsx"), "utf8");
+  assert.ok(branchSwitcherSrc.includes("z-[60]"), "BranchSwitcher dropdown must render above dashboard cards");
+
+  const dashSrc = fs.readFileSync(path.resolve("client/app/dashboard/page.js"), "utf8");
+  assert.ok(dashSrc.includes("activeBranchId") && dashSrc.includes("dashSeqRef") && dashSrc.includes("relative z-30"));
+
+  const custSrc = fs.readFileSync(path.resolve("client/app/customers/page.js"), "utf8");
+  assert.ok(custSrc.includes("activeBranchId") && custSrc.includes("custSeqRef") && custSrc.includes("flex-wrap") && custSrc.includes("min-h-[44px]"));
+
+  const custDetailSrc = fs.readFileSync(path.resolve("client/app/customers/[id]/page.js"), "utf8");
+  assert.ok(custDetailSrc.includes("srutik:ledger-updated") && custDetailSrc.includes("loadSeqRef"));
+  assert.ok(!custDetailSrc.includes('router.push("/success?amount=" + encodeURIComponent(payAmount)'), "Fake offline UPI redirect must stay removed");
+
+  const voiceSrc = fs.readFileSync(path.resolve("client/app/voice/page.js"), "utf8");
+  assert.ok(voiceSrc.includes("isBatchReady") && voiceSrc.includes("Needs Clarification") && !voiceSrc.includes('"Walk-in Customer"'));
+
+  const gallaSrc = fs.readFileSync(path.resolve("client/app/galla/page.js"), "utf8");
+  assert.ok(gallaSrc.includes("paymentMethod || entry.paymentMode"));
+
+  const ownerGateSrc = fs.readFileSync(path.resolve("client/components/security/OwnerLockGate.jsx"), "utf8");
+  assert.ok(ownerGateSrc.includes("getOwnerUnlockToken"));
+
+  const suppliersSrc = fs.readFileSync(path.resolve("client/app/suppliers/page.js"), "utf8");
+  assert.ok(suppliersSrc.includes("selectSeqRef") && suppliersSrc.includes("paymentMode"));
+
+  const remindersSrc = fs.readFileSync(path.resolve("client/app/reminders/page.js"), "utf8");
+  assert.ok(remindersSrc.includes("selectedCustHasDue") && remindersSrc.includes("z-[81]"));
+
+  const bottomNavSrc = fs.readFileSync(path.resolve("client/components/layout/BottomNavigation.jsx"), "utf8");
+  assert.ok(bottomNavSrc.includes("min-w-0") && bottomNavSrc.includes("whitespace-nowrap"));
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });
+
 
 

@@ -30,6 +30,7 @@ const { normalizeIndianPhone10 } = require("../utils/phone");
 const { parseISTDate } = require("../utils/istDate");
 const { generatePassbookToken } = require("../utils/crypto");
 const { findMatchingCustomer } = require("../utils/nameMatcher");
+const { resolveBranchScope, extractBranchParam, applyBranchFilter, branchIdForCreate } = require("../utils/branchScope");
 
 const DUPLICATE_WINDOW_MS = 10 * 1000;
 const ALLOWED_TYPES = ["credit", "payment", "cashbook_in", "cashbook_out", "adjustment"];
@@ -47,7 +48,7 @@ const isDuplicateEntry = async (userId, customerId, amountPaise) => {
   return Boolean(existing);
 };
 
-const resolveCustomer = async ({ customerId, customerName, userId, phone }, session, res) => {
+const resolveCustomer = async ({ customerId, customerName, userId, phone, branchId = null }, session, res) => {
   if (customerId) {
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
       res.status(400).json({ success: false, message: "Invalid customerId." });
@@ -99,6 +100,7 @@ const resolveCustomer = async ({ customerId, customerName, userId, phone }, sess
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const payload = {
       userId,
+      branchId: branchId || null,
       name: cleanName,
       phone: normalizedPhone,
       riskScore: "low",
@@ -172,6 +174,8 @@ const createEntry = asyncHandler(async (req, res) => {
     }
   }
 
+  const branchScope = await resolveBranchScope(extractBranchParam(req, req.body?.branchId), userId);
+  const resolvedBranchId = branchIdForCreate(branchScope);
   const isCashbook = type === "cashbook_in" || type === "cashbook_out";
   const paymentMethod = type === "credit" ? "cash" : normalizePaymentMethod(req.body || {});
   const parsedDueDate = dueDate ? parseISTDate(dueDate) : null;
@@ -182,6 +186,7 @@ const createEntry = asyncHandler(async (req, res) => {
       const entry = await Entry.create({
         customerId: null,
         userId,
+        branchId: resolvedBranchId,
         amountPaise: amtCheck.amountPaise,
         amount: amtCheck.amountRupees,
         remainingPaise: 0,
@@ -327,7 +332,7 @@ const createEntry = asyncHandler(async (req, res) => {
   try {
     const txOut = await connectDB.runWithOptionalTransaction(async (session) => {
       const resolved = await resolveCustomer(
-        { customerId, customerName, userId, phone: resolvedPhone },
+        { customerId, customerName, userId, phone: resolvedPhone, branchId: resolvedBranchId },
         session,
         res
       );
@@ -344,11 +349,14 @@ const createEntry = asyncHandler(async (req, res) => {
             : "pending"
           : "paid";
 
+      const entryBranch = resolvedBranchId || customer.branchId || null;
+
       const [entry] = await Entry.create(
         [
           {
             customerId: customer._id,
             userId,
+            branchId: entryBranch,
             amountPaise: amtCheck.amountPaise,
             amount: amtCheck.amountRupees,
             remainingPaise: type === "credit" ? amtCheck.amountPaise : 0,
@@ -457,88 +465,179 @@ const createEntry = asyncHandler(async (req, res) => {
   }
 });
 
-// POST /api/entries/batch
+// POST /api/entries/batch — strictly pre-validated & atomic (rejects unresolved items with zero partial writes)
 const createEntriesBatch = asyncHandler(async (req, res) => {
   const userId = req.user.id;
   const { entries: batch } = req.body || {};
   if (!Array.isArray(batch) || batch.length === 0) {
     return res.status(400).json({ success: false, message: "entries array is required." });
   }
-  const capped = batch.slice(0, 50);
-  const created = [];
-  const errors = [];
+  if (batch.length > 50) {
+    return res.status(400).json({ success: false, message: "A batch cannot exceed 50 entries." });
+  }
 
-  for (let i = 0; i < capped.length; i++) {
-    const item = capped[i];
-    const amtCheck = validatePositiveRupees(item?.amount);
+  const branchScope = await resolveBranchScope(extractBranchParam(req, req.body?.branchId), userId);
+  const resolvedBranchId = branchIdForCreate(branchScope);
+
+  const errors = [];
+  const validated = [];
+
+  for (let i = 0; i < batch.length; i += 1) {
+    const item = batch[i] || {};
+    if (item.needsClarification === true) {
+      errors.push({ index: i, message: "Entry needs clarification before saving." });
+      continue;
+    }
+    const rawType = typeof item.type === "string" ? item.type.trim() : "";
+    if (!rawType || !ALLOWED_TYPES.includes(rawType)) {
+      errors.push({ index: i, message: "Valid entry type is required (credit, payment, cashbook_in, cashbook_out)." });
+      continue;
+    }
+    const amtCheck = validatePositiveRupees(item.amount);
     if (!amtCheck.valid) {
       errors.push({ index: i, message: amtCheck.message });
       continue;
     }
-    const type = ALLOWED_TYPES.includes(item.type) ? item.type : "credit";
-    const isCashbook = type === "cashbook_in" || type === "cashbook_out";
-    const paymentMethod = type === "credit" ? "cash" : normalizePaymentMethod(item);
-    const parsedDueDate = item.dueDate ? parseISTDate(item.dueDate) : null;
-
-    let customerId = null;
+    const isCashbook = rawType === "cashbook_in" || rawType === "cashbook_out";
     if (!isCashbook) {
-      let cust = null;
-      if (item.customerId && mongoose.Types.ObjectId.isValid(item.customerId)) {
-        cust = await Customer.findOne({ _id: item.customerId, userId, isActive: true });
-      }
-      if (!cust && item.customerName && String(item.customerName).trim()) {
-        const cleanName = String(item.customerName).trim().slice(0, 100);
-        const nameRegex = new RegExp(`^${cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-        cust = await Customer.findOne({ userId, name: nameRegex, isActive: true });
-        if (!cust) {
-          const activeCustomers = await Customer.find({ userId, isActive: true });
-          cust = findMatchingCustomer(activeCustomers, cleanName);
-        }
-        if (!cust) {
-          cust = await Customer.create({
-            userId,
-            name: cleanName,
-            phone: item.phone ? normalizeIndianPhone10(item.phone) : null,
-            passbookToken: generatePassbookToken(),
-            passbookExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          });
-        }
-      }
-      if (!cust) {
-        errors.push({ index: i, message: "customerId or customerName is required." });
+      const hasCustId = item.customerId && mongoose.Types.ObjectId.isValid(item.customerId);
+      const hasCustName = typeof item.customerName === "string" && item.customerName.trim().length > 0;
+      if (!hasCustId && !hasCustName) {
+        errors.push({ index: i, message: "Customer name or ID is required." });
         continue;
       }
-      customerId = cust._id;
+      if (item.customerId && !hasCustId) {
+        errors.push({ index: i, message: "Invalid customerId." });
+        continue;
+      }
     }
+    if (item.phone !== undefined && item.phone !== null && String(item.phone).trim() !== "") {
+      if (!normalizeIndianPhone10(item.phone)) {
+        errors.push({ index: i, message: "Enter a valid 10-digit Indian mobile number." });
+        continue;
+      }
+    }
+    const itemBranchScope =
+      item.branchId !== undefined && item.branchId !== null && String(item.branchId).trim() !== ""
+        ? await resolveBranchScope(item.branchId, userId)
+        : branchScope;
 
-    const entry = await Entry.create({
-      userId,
-      customerId,
-      amountPaise: amtCheck.amountPaise,
-      amount: amtCheck.amountRupees,
-      remainingPaise: type === "credit" ? amtCheck.amountPaise : 0,
-      remainingAmount: type === "credit" ? amtCheck.amountRupees : 0,
-      type,
-      status: type === "credit" ? "pending" : "paid",
-      settledAt: type === "credit" ? null : new Date(),
-      paymentMethod,
-      dueDate: parsedDueDate,
+    validated.push({
+      index: i,
+      type: rawType,
+      isCashbook,
+      amtCheck,
+      paymentMethod: rawType === "credit" ? "cash" : normalizePaymentMethod(item),
+      parsedDueDate: item.dueDate ? parseISTDate(item.dueDate) : null,
+      customerId: item.customerId || null,
+      customerName: item.customerName ? String(item.customerName).trim().slice(0, 100) : null,
+      phone: item.phone ? normalizeIndianPhone10(item.phone) : null,
       note: item.note ? String(item.note).trim().slice(0, 500) : null,
       voiceTranscript: item.voiceTranscript ? String(item.voiceTranscript).trim().slice(0, 1000) : null,
-      recordedBy: req.user.actorName || "Owner Desk",
-      recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+      branchId: branchIdForCreate(itemBranchScope) ?? resolvedBranchId,
     });
+  }
 
-    if (customerId) {
-      await reconcileCustomerLedger(customerId);
-      await calculateRisk(customerId);
+  if (errors.length > 0) {
+    return res.status(400).json({
+      success: false,
+      code: "BATCH_VALIDATION_FAILED",
+      message: "Batch rejected: resolve flagged entries before saving.",
+      errors,
+    });
+  }
+
+  const txOut = await connectDB.runWithOptionalTransaction(async (session) => {
+    const created = [];
+    const touchedCustomerIds = new Set();
+
+    for (const v of validated) {
+      let customerId = null;
+      let entryBranch = v.branchId || null;
+      if (!v.isCashbook) {
+        let cust = null;
+        if (v.customerId) {
+          const q = Customer.findOne({ _id: v.customerId, userId, isActive: true });
+          if (session) q.session(session);
+          cust = await q;
+          if (!cust) {
+            const err = new Error(`Customer not found for entry #${v.index + 1}.`);
+            err.statusCode = 404;
+            err.isOperational = true;
+            throw err;
+          }
+        } else {
+          const nameRegex = new RegExp(`^${v.customerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+          const q = Customer.findOne({ userId, name: nameRegex, isActive: true });
+          if (session) q.session(session);
+          cust = await q;
+          if (!cust) {
+            const listQ = Customer.find({ userId, isActive: true });
+            if (session) listQ.session(session);
+            const activeCustomers = await listQ;
+            cust = findMatchingCustomer(activeCustomers, v.customerName);
+          }
+          if (!cust) {
+            const [createdCust] = await Customer.create(
+              [
+                {
+                  userId,
+                  branchId: entryBranch,
+                  name: v.customerName,
+                  phone: v.phone,
+                  passbookToken: generatePassbookToken(),
+                  passbookExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+                },
+              ],
+              session ? { session } : {}
+            );
+            cust = createdCust;
+          }
+        }
+        customerId = cust._id;
+        entryBranch = entryBranch || cust.branchId || null;
+        touchedCustomerIds.add(String(customerId));
+      }
+
+      const [entry] = await Entry.create(
+        [
+          {
+            userId,
+            branchId: entryBranch,
+            customerId,
+            amountPaise: v.amtCheck.amountPaise,
+            amount: v.amtCheck.amountRupees,
+            remainingPaise: v.type === "credit" ? v.amtCheck.amountPaise : 0,
+            remainingAmount: v.type === "credit" ? v.amtCheck.amountRupees : 0,
+            type: v.type,
+            status: v.type === "credit" ? "pending" : "paid",
+            settledAt: v.type === "credit" ? null : new Date(),
+            paymentMethod: v.paymentMethod,
+            dueDate: v.parsedDueDate,
+            note: v.note,
+            voiceTranscript: v.voiceTranscript,
+            recordedBy: req.user.actorName || "Owner Desk",
+            recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+          },
+        ],
+        session ? { session } : {}
+      );
+      created.push(entry);
     }
-    created.push(entry);
+
+    for (const cid of touchedCustomerIds) {
+      await reconcileCustomerLedger(cid, session);
+    }
+    return { created, touchedCustomerIds: Array.from(touchedCustomerIds) };
+  });
+
+  for (const cid of txOut.touchedCustomerIds) {
+    await calculateRisk(cid);
   }
 
   return res.status(201).json({
     success: true,
-    data: { items: created, count: created.length, errors },
+    data: { items: txOut.created, count: txOut.created.length, errors: [] },
   });
 });
 
@@ -559,7 +658,8 @@ const getEntries = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: "Invalid sort field." });
   }
 
-  const filter = { userId: req.user.id, deletedAt: null };
+  const branchScope = await resolveBranchScope(extractBranchParam(req), req.user.id);
+  const filter = applyBranchFilter({ userId: req.user.id, deletedAt: null }, branchScope);
   if (customerId) {
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
       return res.status(400).json({ success: false, message: "Invalid customerId." });

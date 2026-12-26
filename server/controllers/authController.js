@@ -17,6 +17,7 @@ const StaffMember = require("../models/StaffMember");
 const appConfig = require("../config/appConfig");
 const { hashSecret, verifySecret } = require("../utils/crypto");
 const { normalizeIndianPhoneE164 } = require("../utils/phone");
+const { signOwnerUnlockToken, OWNER_UNLOCK_TTL_SECONDS } = require("../middleware/authMiddleware");
 
 const SUPPORTED_LANG_CODES = new Set([
   "en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or",
@@ -477,7 +478,7 @@ const verifyOwnerLockPin = async (req, res) => {
     const user = await User.findById(req.user.id).select("ownerPinHash ownerLockEnabled pinFailedAttempts pinLockedUntil");
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
     if (!user.ownerPinHash || !user.ownerLockEnabled) {
-      return res.json({ success: true, data: { verified: true } });
+      return res.json({ success: true, data: { verified: true, lockEnabled: false } });
     }
     if (isPinLocked(user)) {
       return res.status(429).json({
@@ -495,7 +496,16 @@ const verifyOwnerLockPin = async (req, res) => {
       });
     }
     await clearPinFailure(user);
-    return res.json({ success: true, data: { verified: true } });
+    const ownerUnlockToken = signOwnerUnlockToken(req.user.id);
+    return res.json({
+      success: true,
+      data: {
+        verified: true,
+        lockEnabled: true,
+        ownerUnlockToken,
+        expiresInSeconds: OWNER_UNLOCK_TTL_SECONDS,
+      },
+    });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to verify PIN." });
   }

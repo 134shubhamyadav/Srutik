@@ -22,6 +22,9 @@ import {
   verifySecret,
   generatePassbookToken,
   maskPhone,
+  OWNER_UNLOCK_TTL_SECONDS,
+  signOwnerUnlockToken,
+  verifyOwnerUnlockToken,
 } from "@/lib/mockBackend";
 import { buildMLOverview } from "@/lib/mlEngine";
 import { runSrutikAI } from "@/lib/srutikSlm";
@@ -72,21 +75,30 @@ function checkOwnerLockRateLimit(key, limit = 8, windowMs = 60_000) {
 }
 
 const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-function resolveActiveBranch(request, store, userId, explicitBranch = null) {
-  const raw = explicitBranch ?? new URL(request.url).searchParams.get("branchId") ?? request.headers.get("x-branch-id") ?? "all";
-  if (!raw || raw === "all") return "all";
-  if (raw === "main") return "main";
-  const found = store.branches.find((b) => b._id === raw && b.userId === userId && b.isActive !== false);
-  return found ? found._id : "all";
+function resolveBranchScope(request, store, userId, explicitBranch = null) {
+  const url = new URL(request.url);
+  const raw = explicitBranch !== undefined && explicitBranch !== null
+    ? explicitBranch
+    : url.searchParams.get("branchId") ?? request.headers.get("x-branch-id") ?? "all";
+  const clean = typeof raw === "string" ? raw.trim() : String(raw || "").trim();
+  if (!clean || clean === "all") return { branch: "all", error: null };
+  if (clean === "main") return { branch: "main", error: null };
+  const found = store.branches.find((b) => b._id === clean && b.userId === userId && b.isActive !== false);
+  if (!found) {
+    return {
+      branch: null,
+      error: json({ success: false, message: "Branch not found or access denied." }, 404),
+    };
+  }
+  return { branch: found._id, error: null };
 }
 function matchBranch(doc, activeBranch) {
   if (!activeBranch || activeBranch === "all") return true;
   if (activeBranch === "main") return !doc.branchId;
   return doc.branchId === activeBranch;
 }
-function branchIdForCreate(request, store, userId, explicitBranch = null) {
-  const active = resolveActiveBranch(request, store, userId, explicitBranch);
-  return active === "all" || active === "main" ? null : active;
+function branchIdForCreate(branch) {
+  return branch === "all" || branch === "main" ? null : branch;
 }
 
 async function proxyToCanonicalBackend(request, segments) {
@@ -118,6 +130,7 @@ async function proxyToCanonicalBackend(request, segments) {
     "idempotency-key",
     "x-requested-with",
     "x-branch-id",
+    "x-owner-unlock-token",
     "cookie",
     "accept",
   ];
@@ -778,13 +791,25 @@ async function handle(request, { params }) {
       }
       const { pin } = await readBody(request);
       if (!user.ownerPinHash || !user.ownerLockEnabled) {
-        return json({ success: true, data: { verified: true } });
+        return json({
+          success: true,
+          data: { verified: true, lockEnabled: false, ownerUnlockToken: null, expiresInSeconds: 0 },
+        });
       }
       const cleanPin = String(pin || "").trim();
       if (!/^\d{4,6}$/.test(cleanPin) || !verifySecret(cleanPin, user.ownerPinHash)) {
         return json({ success: false, message: "Incorrect Owner PIN." }, 403);
       }
-      return json({ success: true, data: { verified: true } });
+      const ownerUnlockToken = signOwnerUnlockToken(user._id);
+      return json({
+        success: true,
+        data: {
+          verified: true,
+          lockEnabled: true,
+          ownerUnlockToken,
+          expiresInSeconds: OWNER_UNLOCK_TTL_SECONDS,
+        },
+      });
     }
 
     if (segments[1] === "owner-lock" && segments[2] === "biometric" && method === "POST") {
@@ -826,6 +851,22 @@ async function handle(request, { params }) {
   const userId = user._id;
   seedMerchantData(userId);
 
+  const requireOwnerUnlocked = () => {
+    if (actor.role === "munim") {
+      return json({ success: false, code: "OWNER_ONLY", message: "Owner access required." }, 403);
+    }
+    if (user.ownerLockEnabled && user.ownerPinHash) {
+      const unlockToken = (request.headers.get("x-owner-unlock-token") || "").trim();
+      if (!verifyOwnerUnlockToken(unlockToken, userId)) {
+        return json(
+          { success: false, code: "OWNER_LOCKED", message: "Owner Desk PIN verification required." },
+          403
+        );
+      }
+    }
+    return null;
+  };
+
   // ── /api/voice/parse & /api/voice/parse-batch ──────────────────────────
   if (segments[0] === "voice" && segments[1] === "parse" && method === "POST") {
     const { text } = await readBody(request);
@@ -856,7 +897,8 @@ async function handle(request, { params }) {
     // GET /api/customers (no N+1 recalculation on read; balances maintained on writes)
     if (segments.length === 1 && method === "GET") {
       const sort = url.searchParams.get("sort");
-      const activeBranch = resolveActiveBranch(request, store, userId);
+      const { branch: activeBranch, error: branchErr } = resolveBranchScope(request, store, userId);
+      if (branchErr) return branchErr;
       let items = store.customers.filter((c) => c.userId === userId && c.isActive !== false && matchBranch(c, activeBranch));
       if (sort === "highDue") items.sort((a, b) => (b.totalOwed || 0) - (a.totalOwed || 0));
       else if (sort === "recentActivity") items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -953,7 +995,12 @@ async function handle(request, { params }) {
           return json({ success: false, message: `Phone number is already assigned to ${dupPhone.name}.` }, 409);
         }
       }
-      const activeUserCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+      const { branch: resolvedBranch, error: branchErr } = resolveBranchScope(request, store, userId, branchId);
+      if (branchErr) return branchErr;
+      const targetBranchId = branchIdForCreate(resolvedBranch);
+      const activeUserCustomers = store.customers.filter(
+        (c) => c.userId === userId && c.isActive !== false && (c.branchId || null) === targetBranchId
+      );
       const existingMatch = findMatchingCustomer(activeUserCustomers, cleanName);
       if (existingMatch && !forceCreate) {
         return json({ success: true, data: existingMatch, matchedExisting: true }, 200);
@@ -963,7 +1010,7 @@ async function handle(request, { params }) {
       const customer = {
         _id: makeId(),
         userId,
-        branchId: branchIdForCreate(request, store, userId, branchId),
+        branchId: targetBranchId,
         name: cleanName,
         phone: normalizedPhone,
         totalOwed: 0,
@@ -1177,34 +1224,143 @@ async function handle(request, { params }) {
 
     // POST /api/entries/batch
     if (segments[1] === "batch" && segments.length === 2 && method === "POST") {
-      const { entries: batch } = await readBody(request);
+      const body = await readBody(request);
+      const { entries: batch } = body;
       if (!Array.isArray(batch) || batch.length === 0) {
         return json({ success: false, message: "entries array is required." }, 400);
       }
-      const created = [];
-      const now = new Date().toISOString();
-      for (const item of batch) {
+      if (batch.length > 10) {
+        return json({ success: false, message: "Maximum 10 batch entries allowed per request." }, 400);
+      }
+
+      const { branch: requestBranch, error: reqBranchErr } = resolveBranchScope(request, store, userId, body.branchId);
+      if (reqBranchErr) return reqBranchErr;
+
+      const errors = [];
+      const prepared = [];
+      const activeUsers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i] || {};
+        if (item.needsClarification === true) {
+          errors.push({ index: i, message: `Entry #${i + 1} still needs clarification.` });
+          continue;
+        }
+        const type = item.type;
+        if (!["credit", "payment", "cashbook_in", "cashbook_out"].includes(type)) {
+          errors.push({ index: i, message: `Entry #${i + 1} has missing or invalid transaction type.` });
+          continue;
+        }
         const numAmount = Number(item.amount);
-        if (!numAmount || isNaN(numAmount) || numAmount <= 0) continue;
-        const type = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type)
-          ? item.type
-          : "credit";
-        const paymentMode = type === "credit" ? null : item.paymentMode || "cash";
+        const amountPaise = Number.isFinite(numAmount) ? rupeesToPaise(numAmount) : 0;
+        if (!Number.isFinite(numAmount) || numAmount <= 0 || amountPaise <= 0) {
+          errors.push({ index: i, message: `Entry #${i + 1} must have a positive amount.` });
+          continue;
+        }
+        let itemBranch = requestBranch;
+        if (item.branchId !== undefined) {
+          const { branch: b, error: bErr } = resolveBranchScope(request, store, userId, item.branchId);
+          if (bErr) return bErr;
+          itemBranch = b;
+        }
+
+        const rawMode = item.paymentMethod ?? item.paymentMode;
+        const paymentMode =
+          type === "credit" ? null : ["cash", "upi", "bank", "other"].includes(rawMode) ? rawMode : "cash";
 
         if (type === "cashbook_in" || type === "cashbook_out") {
+          prepared.push({
+            index: i,
+            item,
+            type,
+            amountPaise,
+            numAmount: paiseToRupees(amountPaise),
+            paymentMode,
+            branchId: branchIdForCreate(itemBranch),
+            customer: null,
+          });
+          continue;
+        }
+
+        let customer = null;
+        if (item.customerId) {
+          customer = activeUsers.find((c) => c._id === item.customerId);
+          if (!customer) {
+            errors.push({ index: i, message: `Entry #${i + 1} references an unknown customer.` });
+            continue;
+          }
+        } else {
+          const cleanName = typeof item.customerName === "string" ? item.customerName.trim() : "";
+          if (!cleanName) {
+            errors.push({ index: i, message: `Entry #${i + 1} requires a customer name.` });
+            continue;
+          }
+          customer = findMatchingCustomer(activeUsers, cleanName);
+          if (!customer && item.phone) {
+            const normPhone = normalizeIndianPhone10(item.phone);
+            if (!normPhone) {
+              errors.push({ index: i, message: `Entry #${i + 1} has an invalid 10-digit Indian phone.` });
+              continue;
+            }
+            const dupPhone = activeUsers.find((c) => c.phone && normalizeIndianPhone10(c.phone) === normPhone);
+            if (dupPhone) {
+              errors.push({ index: i, message: `Entry #${i + 1} phone already belongs to ${dupPhone.name}.` });
+              continue;
+            }
+          }
+        }
+
+        prepared.push({
+          index: i,
+          item,
+          type,
+          amountPaise,
+          numAmount: paiseToRupees(amountPaise),
+          paymentMode,
+          branchId: branchIdForCreate(itemBranch),
+          customer,
+          newCustomerName: customer ? null : String(item.customerName).trim(),
+          newCustomerPhone: customer || !item.phone ? null : normalizeIndianPhone10(item.phone),
+        });
+      }
+
+      if (errors.length > 0) {
+        return json(
+          {
+            success: false,
+            code: "BATCH_VALIDATION_FAILED",
+            message: errors[0].message,
+            errors,
+          },
+          400
+        );
+      }
+
+      const created = [];
+      const touchedCustomerIds = new Set();
+      const now = new Date().toISOString();
+      const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
+
+      for (const p of prepared) {
+        if (p.type === "cashbook_in" || p.type === "cashbook_out") {
           const entry = {
             _id: makeId(),
             userId,
+            branchId: p.branchId,
             customerId: null,
-            amount: numAmount,
+            amount: p.numAmount,
+            amountPaise: p.amountPaise,
             remainingAmount: 0,
-            type,
-            paymentMode,
+            remainingPaise: 0,
+            type: p.type,
+            paymentMode: p.paymentMode,
+            paymentMethod: p.paymentMode,
             status: "paid",
-            dueDate: item.dueDate || null,
-            note: item.note || null,
-            voiceTranscript: item.voiceTranscript || null,
+            dueDate: p.item.dueDate || null,
+            note: p.item.note || null,
+            voiceTranscript: p.item.voiceTranscript || null,
             proofUrl: null,
+            recordedBy: actor.name,
             deletedAt: null,
             history: [],
             createdAt: now,
@@ -1215,20 +1371,25 @@ async function handle(request, { params }) {
           continue;
         }
 
-        let customer = null;
-        if (item.customerId) {
-          customer = store.customers.find((c) => c._id === item.customerId && c.userId === userId);
-        }
-        if (!customer && item.customerName && String(item.customerName).trim()) {
-          const userCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
-          customer = findMatchingCustomer(userCustomers, String(item.customerName).trim());
+        let customer = p.customer;
+        if (!customer) {
+          const liveUsers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+          customer = findMatchingCustomer(liveUsers, p.newCustomerName);
           if (!customer) {
             customer = {
               _id: makeId(),
               userId,
-              name: String(item.customerName).trim(),
-              phone: item.phone || null,
+              branchId: p.branchId,
+              name: p.newCustomerName,
+              phone: p.newCustomerPhone,
               totalOwed: 0,
+              totalOwedPaise: 0,
+              advanceBalance: 0,
+              advancePaise: 0,
+              creditLimit: 10000,
+              passbookToken: generatePassbookToken(),
+              passbookExpiresAt: new Date(Date.now() + expiryDays * 86400000).toISOString(),
+              passbookRevoked: false,
               riskScore: "low",
               pinned: false,
               promiseDate: null,
@@ -1240,31 +1401,40 @@ async function handle(request, { params }) {
             store.customers.push(customer);
           }
         }
-        if (!customer) continue;
 
         const entry = {
           _id: makeId(),
           userId,
+          branchId: p.branchId ?? customer.branchId ?? null,
           customerId: customer._id,
-          amount: numAmount,
-          remainingAmount: type === "credit" ? numAmount : 0,
-          type,
-          paymentMode,
-          status: type === "credit" ? "pending" : "paid",
-          dueDate: item.dueDate || null,
-          note: item.note || (type === "credit" ? "Voice batch credit" : `Payment via ${paymentMode}`),
-          voiceTranscript: item.voiceTranscript || null,
+          amount: p.numAmount,
+          amountPaise: p.amountPaise,
+          remainingAmount: p.type === "credit" ? p.numAmount : 0,
+          remainingPaise: p.type === "credit" ? p.amountPaise : 0,
+          type: p.type,
+          paymentMode: p.paymentMode,
+          paymentMethod: p.paymentMode || "cash",
+          status: p.type === "credit" ? "pending" : "paid",
+          dueDate: p.item.dueDate || null,
+          note: p.item.note || (p.type === "credit" ? "Voice batch credit" : `Payment via ${p.paymentMode}`),
+          voiceTranscript: p.item.voiceTranscript || null,
           proofUrl: null,
+          recordedBy: actor.name,
           deletedAt: null,
           history: [],
           createdAt: now,
           updatedAt: now,
         };
         store.entries.push(entry);
-        selfHealCustomerBalances(customer._id);
-        calculateRisk(customer._id);
+        touchedCustomerIds.add(customer._id);
         created.push(populateEntry(entry));
       }
+
+      for (const cid of touchedCustomerIds) {
+        selfHealCustomerBalances(cid);
+        calculateRisk(cid);
+      }
+
       return json({ success: true, data: { items: created, count: created.length } }, 201);
     }
 
@@ -1286,8 +1456,10 @@ async function handle(request, { params }) {
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 20);
       const sort = url.searchParams.get("sort") || "-createdAt";
+      const { branch: activeBranch, error: branchErr } = resolveBranchScope(request, store, userId);
+      if (branchErr) return branchErr;
 
-      let items = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+      let items = store.entries.filter((e) => e.userId === userId && !e.deletedAt && matchBranch(e, activeBranch));
       if (customerId) items = items.filter((e) => e.customerId === customerId);
       if (type) items = items.filter((e) => e.type === type);
       if (status) items = items.filter((e) => e.status === status);
@@ -1341,9 +1513,12 @@ async function handle(request, { params }) {
         }
       }
 
+      const rawInputMode = body.paymentMethod ?? rawMode;
       const paymentMode =
-        type === "credit" ? null : ["cash", "upi", "bank", "other"].includes(rawMode) ? rawMode : "cash";
-      const entryBranchId = branchIdForCreate(request, store, userId, body.branchId);
+        type === "credit" ? null : ["cash", "upi", "bank", "other"].includes(rawInputMode) ? rawInputMode : "cash";
+      const { branch: resolvedBranch, error: branchErr } = resolveBranchScope(request, store, userId, body.branchId);
+      if (branchErr) return branchErr;
+      const entryBranchId = branchIdForCreate(resolvedBranch);
       const now = new Date().toISOString();
       if (type === "cashbook_in" || type === "cashbook_out") {
         const entry = {
@@ -1614,20 +1789,23 @@ async function handle(request, { params }) {
         }
       }
 
+      const validMode = ["cash", "upi", "bank", "other"].includes(paymentMethod) ? paymentMethod : "cash";
       const now = new Date().toISOString();
       const paymentEntry = {
         _id: makeId(),
         userId,
+        branchId: entry.branchId ?? null,
         customerId: entry.customerId,
         linkedEntryId: entry._id,
         amount: numPaid,
         amountPaise: rupeesToPaise(numPaid),
         remainingAmount: 0,
         type: "payment",
-        paymentMode: ["cash", "upi", "bank", "other"].includes(paymentMethod) ? paymentMethod : "cash",
+        paymentMode: validMode,
+        paymentMethod: validMode,
         status: "paid",
         dueDate: null,
-        note: `Payment via ${paymentMethod}`,
+        note: `Payment via ${validMode}`,
         deletedAt: null,
         history: [],
         createdAt: now,
@@ -1665,7 +1843,8 @@ async function handle(request, { params }) {
 
   // ── /api/dashboard/* ───────────────────────────────────────────────────
   if (segments[0] === "dashboard") {
-    const activeBranch = resolveActiveBranch(request, store, userId);
+    const { branch: activeBranch, error: branchErr } = resolveBranchScope(request, store, userId);
+    if (branchErr) return branchErr;
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false && matchBranch(c, activeBranch));
     const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt && matchBranch(e, activeBranch));
     for (const c of customers) {
@@ -1798,7 +1977,8 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "galla-close" && segments[2] === "snapshot" && method === "POST") {
-      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+      const lockErr = requireOwnerUnlocked();
+      if (lockErr) return lockErr;
       const body = await readBody(request);
       const targetDate = body?.date || toISTDateKey(new Date());
       const rawBranch = body?.branchId || request.headers.get("x-branch-id");
@@ -1871,7 +2051,8 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "galla-close" && method === "GET") {
-      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+      const lockErr = requireOwnerUnlocked();
+      if (lockErr) return lockErr;
       const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
       const rawBranch = url.searchParams.get("branchId") || request.headers.get("x-branch-id");
       let branchKey = null;
@@ -1937,7 +2118,8 @@ async function handle(request, { params }) {
 
   // ── /api/insights ──────────────────────────────────────────────────────
   if (segments[0] === "insights" && method === "GET") {
-    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+    const lockErr = requireOwnerUnlocked();
+    if (lockErr) return lockErr;
     const RISK_ORDER = { high: 3, medium: 2, low: 1 };
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     for (const c of customers) {
@@ -1980,7 +2162,32 @@ async function handle(request, { params }) {
       const { customerId, entryId, tone = "polite", language, message } = await readBody(request);
       const customer = store.customers.find((c) => c._id === customerId && c.userId === userId);
       if (!customer) return json({ success: false, message: "Customer not found or access denied." }, 404);
-      const entry = entryId ? store.entries.find((e) => e._id === entryId && !e.deletedAt) : null;
+      customer.totalOwed = selfHealCustomerBalances(customer._id);
+      const entry = entryId
+        ? store.entries.find((e) => e._id === entryId && e.userId === userId && e.customerId === customer._id && !e.deletedAt)
+        : null;
+      if (entryId && !entry) {
+        return json({ success: false, message: "Entry not found for this customer." }, 404);
+      }
+      if (entry && entry.type === "credit") {
+        const remPaise = entry.remainingPaise ?? rupeesToPaise(entry.remainingAmount ?? entry.amount);
+        if (entry.status === "paid" || remPaise <= 0) {
+          return json(
+            { success: false, code: "ENTRY_ALREADY_PAID", message: "This udhaar entry is already paid." },
+            400
+          );
+        }
+      }
+      if (rupeesToPaise(customer.totalOwed || 0) <= 0) {
+        return json(
+          {
+            success: false,
+            code: "NO_PENDING_BALANCE",
+            message: "Customer has ₹0 pending balance. Cannot send a payment reminder.",
+          },
+          400
+        );
+      }
       const finalMessage =
         message ||
         buildReminderMessage(
@@ -2049,7 +2256,8 @@ async function handle(request, { params }) {
 
   // ── /api/suppliers (Vyapari / Wholesaler Khata) ────────────────────────
   if (segments[0] === "suppliers") {
-    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+    const lockErr = requireOwnerUnlocked();
+    if (lockErr) return lockErr;
     if (segments.length === 1 && method === "GET") {
       const items = store.suppliers
         .filter((s) => s.userId === userId && s.isActive !== false)
@@ -2149,7 +2357,8 @@ async function handle(request, { params }) {
   // ── /api/catalog (Rate Book, Barcode / QR & Expiry Tracking) ───────────
   if (segments[0] === "catalog") {
     if (segments.length === 1 && method === "GET") {
-      const activeBranch = resolveActiveBranch(request, store, userId);
+      const { branch: activeBranch, error: branchErr } = resolveBranchScope(request, store, userId);
+      if (branchErr) return branchErr;
       const items = store.catalog
         .filter((i) => i.userId === userId && matchBranch(i, activeBranch))
         .sort((a, b) => a.name.localeCompare(b.name));
@@ -2171,11 +2380,13 @@ async function handle(request, { params }) {
       if (!name || !String(name).trim() || !Number(rate)) {
         return json({ success: false, message: "Item name and rate are required." }, 400);
       }
+      const { branch: resolvedBranch, error: branchErr } = resolveBranchScope(request, store, userId, branchId);
+      if (branchErr) return branchErr;
       const cleanExpiry = expiryDate && ISO_DATE_ONLY_RE.test(String(expiryDate).trim()) ? String(expiryDate).trim() : null;
       const item = {
         _id: makeId(),
         userId,
-        branchId: branchIdForCreate(request, store, userId, branchId),
+        branchId: branchIdForCreate(resolvedBranch),
         name: String(name).trim(),
         rate: Number(rate),
         unit: String(unit).trim() || "pcs",
@@ -2476,7 +2687,8 @@ async function handle(request, { params }) {
 
   // ── /api/ml/overview ─────────────────────────────────────────────────────
   if (segments[0] === "ml" && segments[1] === "overview" && method === "GET") {
-    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+    const lockErr = requireOwnerUnlocked();
+    if (lockErr) return lockErr;
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
     for (const c of customers) {
@@ -2546,7 +2758,8 @@ async function handle(request, { params }) {
 
   // ── /api/reports/eod-digest (One-Tap Evening Shop WhatsApp Summary) ──────
   if (segments[0] === "reports" && segments[1] === "eod-digest" && method === "GET") {
-    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
+    const lockErr = requireOwnerUnlocked();
+    if (lockErr) return lockErr;
     const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);

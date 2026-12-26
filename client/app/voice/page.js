@@ -468,16 +468,23 @@ export default function VoicePage() {
 
         if (multiItems) {
           setBatchItems(
-            multiItems.map((item, idx) => ({
-              id: `b-${idx}-${Date.now()}`,
-              customerName: item.customerName || "",
-              amount: item.amount ? String(item.amount) : "",
-              type: item.type || "credit",
-              paymentMode: item.paymentMode || "cash",
-              dueDate: item.dueDate || "",
-              note: item.note || "",
-              confidence: Math.round((item.confidence || 0.8) * 100),
-            }))
+            multiItems.map((item, idx) => {
+              const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type)
+                ? item.type
+                : "";
+              return {
+                id: `b-${idx}-${Date.now()}`,
+                customerName: item.customerName || "",
+                amount: item.amount ? String(item.amount) : "",
+                type: validType,
+                paymentMode: item.paymentMode || item.paymentMethod || "cash",
+                dueDate: item.dueDate || "",
+                note: item.note || "",
+                needsClarification: Boolean(item.needsClarification || !validType || !(Number(item.amount) > 0)),
+                clarificationMessage: item.clarificationMessage || "",
+                confidence: Math.round((item.confidence || 0.8) * 100),
+              };
+            })
           );
           if (typeof navigator !== "undefined" && navigator.vibrate) {
             navigator.vibrate(25);
@@ -709,34 +716,57 @@ export default function VoicePage() {
     router.push("/confirm");
   };
 
+  const isBatchItemReady = (item) => {
+    const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+    const validAmt = Number(item?.amount) > 0;
+    const validCust =
+      validType && (item.type.startsWith("cashbook") || Boolean(String(item.customerName || "").trim()));
+    return !item?.needsClarification && validType && validAmt && validCust;
+  };
+
+  const isBatchReady = batchItems.length > 0 && batchItems.every(isBatchItemReady);
+
   const handleSaveBatch = async () => {
-    const valid = batchItems.filter((item) => Number(item.amount) > 0);
-    if (valid.length === 0) {
-      setBatchError("Add at least one entry with a valid amount.");
+    if (batchItems.length === 0) {
+      setBatchError("Add at least one entry to save.");
+      return;
+    }
+    const unresolvedIndex = batchItems.findIndex((item) => !isBatchItemReady(item));
+    if (unresolvedIndex !== -1) {
+      setBatchError(
+        `Entry #${unresolvedIndex + 1} needs clarification (type, customer name, and positive amount) before saving.`
+      );
       return;
     }
     setSavingBatch(true);
     setBatchError("");
     try {
-      const payload = valid.map((item) => ({
-        customerName: item.customerName.trim() || "Walk-in Customer",
+      const payload = batchItems.map((item) => ({
+        customerName: item.type.startsWith("cashbook") ? undefined : item.customerName.trim(),
         amount: Number(item.amount),
         type: item.type,
         paymentMode: item.type === "credit" ? null : item.paymentMode || "cash",
+        paymentMethod: item.type === "credit" ? "cash" : item.paymentMode || "cash",
         dueDate: item.dueDate || null,
-        note: item.note?.trim() || `${item.type} via voice batch`,
+        note:
+          item.note?.trim() ||
+          (item.type.startsWith("cashbook") ? item.customerName?.trim() || `${item.type} via voice batch` : `${item.type} via voice batch`),
         status: item.type === "credit" ? "pending" : "paid",
+        needsClarification: false,
       }));
       const res = await apiClient.createEntriesBatch(payload);
       if (res?.success) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
         localStorage.setItem(
           "recent_transaction",
           JSON.stringify({
-            customer: `${valid.length} entries saved`,
-            amount: valid.reduce((s, x) => s + Number(x.amount || 0), 0),
+            customer: `${batchItems.length} entries saved`,
+            amount: batchItems.reduce((s, x) => s + Number(x.amount || 0), 0),
             type: "payment",
             dueDate: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-            note: payload.map((p) => `${p.customerName} ₹${p.amount}`).join(", "),
+            note: batchItems.map((p) => `${p.customerName || p.type} ₹${p.amount}`).join(", "),
             raw: transcript,
           })
         );
@@ -752,7 +782,19 @@ export default function VoicePage() {
   };
 
   const updateBatchItem = (id, patch) => {
-    setBatchItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+    setBatchItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const next = { ...it, ...patch };
+        const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(next.type);
+        const validAmt = Number(next.amount) > 0;
+        const validCust = validType && (next.type.startsWith("cashbook") || Boolean(String(next.customerName || "").trim()));
+        if (validType && validAmt && validCust) {
+          next.needsClarification = false;
+        }
+        return next;
+      })
+    );
   };
 
   const removeBatchItem = (id) => {
@@ -884,12 +926,16 @@ export default function VoicePage() {
               <>
                 <h2
                   className={`text-2xl font-bold font-display mb-1 ${
-                    batchItems.length > 0 || isParsedReady
+                    (batchItems.length > 0 ? isBatchReady : isParsedReady)
                       ? "text-emerald-700 dark:text-emerald-400"
                       : "text-amber-600 dark:text-amber-400"
                   }`}
                 >
-                  {batchItems.length > 0 || isParsedReady
+                  {batchItems.length > 0
+                    ? isBatchReady
+                      ? t.extracted
+                      : "Needs Clarification"
+                    : isParsedReady
                     ? t.extracted
                     : parsed.isQuery
                     ? "Not a Ledger Entry"
@@ -898,7 +944,11 @@ export default function VoicePage() {
                     : "Needs Clarification"}
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  {batchItems.length > 0 || isParsedReady
+                  {batchItems.length > 0
+                    ? isBatchReady
+                      ? t.subExtracted
+                      : "One or more entries have missing customer, amount, or type. Resolve highlighted cards before saving."
+                    : isParsedReady
                     ? t.subExtracted
                     : parsed.isQuery
                     ? "This sounds like a question, not a credit or payment entry. Speak a ledger entry instead."
@@ -949,20 +999,33 @@ export default function VoicePage() {
             )}
 
             <div className="space-y-3 max-h-[42vh] overflow-y-auto pr-0.5">
-              {batchItems.map((item, idx) => (
+              {batchItems.map((item, idx) => {
+                const itemReady = isBatchItemReady(item);
+                return (
                 <div
                   key={item.id}
-                  className="p-3 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                  className={`p-3 rounded-xl border space-y-2.5 ${
+                    itemReady
+                      ? "bg-[#F6F8FB] dark:bg-slate-950 border-slate-200 dark:border-slate-800"
+                      : "bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-700"
+                  }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-500">
-                      Entry #{idx + 1}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Entry #{idx + 1}
+                      </span>
+                      {!itemReady && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                          Needs Clarification
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => removeBatchItem(item.id)}
-                      className="text-slate-400 hover:text-rose-500 cursor-pointer p-1"
-                      aria-label="Remove entry"
+                      className="text-slate-400 hover:text-rose-500 cursor-pointer p-1 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                      aria-label={`Remove entry ${idx + 1}`}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -970,13 +1033,15 @@ export default function VoicePage() {
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
+                      aria-label={`Entry ${idx + 1} customer or label`}
                       value={item.customerName}
                       onChange={(e) => updateBatchItem(item.id, { customerName: e.target.value })}
-                      placeholder="Customer"
+                      placeholder={item.type?.startsWith("cashbook") ? "Category / Label" : "Customer"}
                       className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
                     />
                     <input
                       type="number"
+                      aria-label={`Entry ${idx + 1} amount`}
                       value={item.amount}
                       onChange={(e) => updateBatchItem(item.id, { amount: e.target.value })}
                       placeholder="₹ Amount"
@@ -985,10 +1050,14 @@ export default function VoicePage() {
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <select
+                      aria-label={`Entry ${idx + 1} type`}
                       value={item.type}
                       onChange={(e) => updateBatchItem(item.id, { type: e.target.value })}
-                      className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none"
+                      className={`px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none ${
+                        item.type ? "border-slate-200 dark:border-slate-800" : "border-amber-400"
+                      }`}
                     >
+                      <option value="" disabled>Select type...</option>
                       <option value="credit">Udhaar (Credit)</option>
                       <option value="payment">Jama (Payment)</option>
                       <option value="cashbook_in">Cash Sale (In)</option>
@@ -996,6 +1065,7 @@ export default function VoicePage() {
                     </select>
                     {item.type !== "credit" ? (
                       <select
+                        aria-label={`Entry ${idx + 1} payment mode`}
                         value={item.paymentMode || "cash"}
                         onChange={(e) => updateBatchItem(item.id, { paymentMode: e.target.value })}
                         className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none"
@@ -1007,6 +1077,7 @@ export default function VoicePage() {
                     ) : (
                       <input
                         type="text"
+                        aria-label={`Entry ${idx + 1} note`}
                         value={item.note}
                         onChange={(e) => updateBatchItem(item.id, { note: e.target.value })}
                         placeholder="Note"
@@ -1015,8 +1086,15 @@ export default function VoicePage() {
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
+
+            {!isBatchReady && (
+              <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                Resolve all highlighted entries (select type, customer name, and amount) to enable saving.
+              </p>
+            )}
 
             <div className="flex gap-2.5 pt-1">
               <button
@@ -1031,8 +1109,8 @@ export default function VoicePage() {
               </button>
               <button
                 onClick={handleSaveBatch}
-                disabled={savingBatch}
-                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                disabled={savingBatch || !isBatchReady}
+                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Check size={16} />
                 {savingBatch ? "Saving..." : `Save All ${batchItems.length} Entries`}

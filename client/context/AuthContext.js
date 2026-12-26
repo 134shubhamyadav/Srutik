@@ -11,7 +11,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { apiClient, clearApiCache } from "@/lib/apiClient";
+import { apiClient, clearApiCache, setOwnerUnlockToken } from "@/lib/apiClient";
 import { normalizeLangCode } from "@/lib/languages";
 import { verifyOwnerBiometric } from "@/lib/ownerLock";
 
@@ -187,14 +187,22 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  // 1b. Handle mid-session 401 expiration cleanly without console spam
+  // 1b. Handle mid-session 401 expiration and 403 OWNER_LOCKED cleanly
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onUnauthorized = () => {
       clearSession();
     };
+    const onOwnerLocked = () => {
+      setOwnerUnlockToken(null);
+      setOwnerUnlocked(false);
+    };
     window.addEventListener("srutik:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("srutik:unauthorized", onUnauthorized);
+    window.addEventListener("srutik:owner-locked", onOwnerLocked);
+    return () => {
+      window.removeEventListener("srutik:unauthorized", onUnauthorized);
+      window.removeEventListener("srutik:owner-locked", onOwnerLocked);
+    };
   }, []);
 
   // 1c. Keep <html lang="..."> aligned with the active merchant language
@@ -230,6 +238,7 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("srutik_active_staff");
       localStorage.removeItem("srutik_active_branch_id");
     }
+    setOwnerUnlockToken(null);
     clearApiCache();
     setUser(null);
     setToken(null);
@@ -294,6 +303,9 @@ export function AuthProvider({ children }) {
   const unlockOwnerWithPin = useCallback(async (pin) => {
     const res = await apiClient.verifyOwnerLock(pin);
     if (res?.success && res.data?.verified) {
+      if (res.data.ownerUnlockToken) {
+        setOwnerUnlockToken(res.data.ownerUnlockToken);
+      }
       setOwnerUnlocked(true);
       return true;
     }
@@ -310,6 +322,7 @@ export function AuthProvider({ children }) {
   }, [ownerLock.credentialId]);
 
   const lockOwnerDesk = useCallback(() => {
+    setOwnerUnlockToken(null);
     if (ownerLock.enabled) {
       setOwnerUnlocked(false);
     }
@@ -325,10 +338,16 @@ export function AuthProvider({ children }) {
   // Auto-lock Owner Desk after 5 minutes of inactivity when lock is enabled
   useEffect(() => {
     if (!ownerLock.enabled || !ownerUnlocked || typeof window === "undefined") return;
-    let timer = setTimeout(() => setOwnerUnlocked(false), OWNER_IDLE_LOCK_MS);
+    let timer = setTimeout(() => {
+      setOwnerUnlockToken(null);
+      setOwnerUnlocked(false);
+    }, OWNER_IDLE_LOCK_MS);
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => setOwnerUnlocked(false), OWNER_IDLE_LOCK_MS);
+      timer = setTimeout(() => {
+        setOwnerUnlockToken(null);
+        setOwnerUnlocked(false);
+      }, OWNER_IDLE_LOCK_MS);
     };
     const events = ["pointerdown", "keydown", "touchstart"];
     events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
@@ -524,12 +524,13 @@ const dashboardTranslations = {
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user, activeStaff, loading: authLoading } = useAuth();
+  const { user, activeStaff, activeBranchId, loading: authLoading } = useAuth();
   const rawLang = user?.language || "en";
   const lang = dashboardTranslations[rawLang] ? rawLang : "en";
   const t = dashboardTranslations[lang];
   const { t: tr } = useT();
   const langMeta = getLanguageMeta(rawLang);
+  const dashSeqRef = useRef(0);
 
   const [loading, setLoading] = useState(true);
   const [totalPending, setTotalPending] = useState(0);
@@ -855,7 +856,20 @@ export default function Dashboard() {
 
     if (authLoading || !user) return;
 
+    // Clear stale branch-scoped figures immediately when branch changes
+    setTotalPending(0);
+    setTotalCollected(0);
+    setCollectionRate(0);
+    setTotalCustomersCount(0);
+    setOverdueCustomersCount(0);
+    setFollowUpCount(0);
+    setRecentActivityList([]);
+    setFollowUpCustomers([]);
+    setPinnedCustomers([]);
+    setPromisedCustomers([]);
+
     async function loadDashboard() {
+      const seq = ++dashSeqRef.current;
       try {
         const [response, supRes, overviewRes, custResponse] = await Promise.all([
           apiClient.getDashboardSummary(),
@@ -863,6 +877,7 @@ export default function Dashboard() {
           apiClient.getMLOverview().catch(() => null),
           apiClient.getCustomers().catch(() => null),
         ]);
+        if (seq !== dashSeqRef.current) return;
         if (supRes?.success && supRes?.data) {
           const items = supRes.data.items || [];
           const payable = supRes.data.totalPayable ?? items.reduce((s, x) => s + Number(x.totalPayable || 0), 0);
@@ -933,6 +948,7 @@ export default function Dashboard() {
             );
           }
       } catch {
+        if (seq !== dashSeqRef.current) return;
         setTotalPending(0);
         setTotalCollected(0);
         setCollectionRate(0);
@@ -941,8 +957,10 @@ export default function Dashboard() {
         setFollowUpCount(0);
         setRecentActivityList([]);
         setFollowUpCustomers([]);
+        setPinnedCustomers([]);
+        setPromisedCustomers([]);
       } finally {
-        setLoading(false);
+        if (seq === dashSeqRef.current) setLoading(false);
       }
     }
 
@@ -959,7 +977,7 @@ export default function Dashboard() {
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("srutik:branch-changed", handleFocus);
     };
-  }, [authLoading, user?.id, user?._id]);
+  }, [authLoading, user?.id, user?._id, activeBranchId]);
 
   if (loading) {
     return (
@@ -988,7 +1006,7 @@ export default function Dashboard() {
       <FloatingBlobs />
       <div className="max-w-6xl mx-auto">
         {/* Clean Shop Header */}
-        <div className="relative z-10 px-4 sm:px-5 pt-6 pb-4">
+        <div className="relative z-30 px-4 sm:px-5 pt-6 pb-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs text-slate-500 font-medium truncate">
@@ -1025,7 +1043,7 @@ export default function Dashboard() {
           <div className="lg:hidden mt-3">
             <BranchSwitcher compact />
           </div>
-          <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} />
+          <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} activeBranchId={activeBranchId} />
         </div>
 
         {/* Main To Collect / To Pay Cash Ledger */}
@@ -2268,13 +2286,13 @@ export default function Dashboard() {
                 animate={{ opacity: 0.45 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setReportOpen(false)}
-                className="fixed inset-0 bg-slate-950 z-50"
+                className="fixed inset-0 bg-slate-950 z-[80]"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.96, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                className="fixed inset-x-4 top-1/2 -translate-y-1/2 max-w-md mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-2xl z-50 space-y-4"
+                className="fixed inset-x-4 top-1/2 -translate-y-1/2 max-w-md mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-2xl z-[80] space-y-4"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
@@ -2340,7 +2358,7 @@ export default function Dashboard() {
   );
 }
 
-function ExpiryDashboardChip({ router, user, authLoading }) {
+function ExpiryDashboardChip({ router, user, authLoading, activeBranchId }) {
   const [counts, setCounts] = useState({ expired: 0, expiring: 0 });
 
   useEffect(() => {
@@ -2372,7 +2390,7 @@ function ExpiryDashboardChip({ router, user, authLoading }) {
       active = false;
       window.removeEventListener("srutik:branch-changed", load);
     };
-  }, [authLoading, user?.id, user?._id]);
+  }, [authLoading, user?.id, user?._id, activeBranchId]);
 
   if (counts.expired === 0 && counts.expiring === 0) return null;
 

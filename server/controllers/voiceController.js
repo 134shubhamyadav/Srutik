@@ -52,14 +52,27 @@ const parseVoiceBatch = asyncHandler(async (req, res) => {
     return res.status(200).json({ success: true, data: { isBatch: false, items: [single] } });
   }
 
-  const parsedAll = await Promise.all(segments.slice(0, 10).map((seg) => processVoiceInput(seg)));
-  const items = parsedAll.filter((item) => Number(item?.amount || 0) > 0);
-  if (items.length <= 1) {
-    const single = items[0] || (await processVoiceInput(raw));
-    return res.status(200).json({ success: true, data: { isBatch: false, items: [single] } });
-  }
+  const parsedAll = await Promise.all(
+    segments.slice(0, 10).map(async (seg) => {
+      const item = await processVoiceInput(seg);
+      const missingAmount = !(Number(item?.amount || 0) > 0);
+      const missingType = !["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+      const missingCustomer =
+        !missingType &&
+        (item.type === "credit" || item.type === "payment") &&
+        !String(item.customerName || "").trim();
+      return {
+        ...item,
+        raw: item?.raw || seg,
+        needsClarification: Boolean(item?.needsClarification || missingAmount || missingType || missingCustomer),
+      };
+    })
+  );
 
-  return res.status(200).json({ success: true, data: { isBatch: true, items } });
+  return res.status(200).json({
+    success: true,
+    data: { isBatch: parsedAll.length > 1, items: parsedAll },
+  });
 });
 
 module.exports = { parseVoice, parseVoiceBatch };

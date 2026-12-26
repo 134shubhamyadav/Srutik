@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Lock, Fingerprint, Delete, ShieldCheck, ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { getOwnerUnlockToken } from "@/lib/apiClient";
 
 export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = "Enter your Owner PIN or use Fingerprint / Face ID to view private shop numbers.", children }) {
   const router = useRouter();
@@ -49,6 +50,9 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
     setError("");
     try {
       await unlockOwnerWithBiometric();
+      if (ownerLock?.enabled && !getOwnerUnlockToken()) {
+        setError("Device biometric confirmed — enter your Owner PIN once to verify your session.");
+      }
     } catch (err) {
       setError(err?.message || "Biometric check failed. Use your PIN instead.");
     } finally {

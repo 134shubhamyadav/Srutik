@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, Plus, ArrowUpRight, ArrowDownLeft, X, CheckCircle2, Phone, Search, Pencil } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
@@ -17,31 +17,43 @@ export default function SuppliersPage() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [newSup, setNewSup] = useState({ name: "", phone: "", category: "Wholesale", dueDate: "" });
   const [editingSup, setEditingSup] = useState(null);
   const [editError, setEditError] = useState("");
   const [formError, setFormError] = useState("");
-  const [entryForm, setEntryForm] = useState({ type: "purchase", amount: "", note: "", invoiceRef: "" });
+  const [entryError, setEntryError] = useState("");
+  const [entryForm, setEntryForm] = useState({ type: "purchase", amount: "", note: "", invoiceRef: "", paymentMode: "cash" });
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
+  const selectSeqRef = useRef(0);
 
   const loadSuppliers = async (preserveId) => {
+    const seq = ++selectSeqRef.current;
     try {
       const res = await apiClient.getSuppliers();
+      if (seq !== selectSeqRef.current) return;
       const items = res?.data?.items || [];
       setSuppliers(items);
       const target = preserveId || selectedId || items[0]?._id;
       if (target) {
         setSelectedId(target);
+        setDetailLoading(true);
         const det = await apiClient.getSupplierDetails(target);
+        if (seq !== selectSeqRef.current) return;
         if (det?.success) setDetail(det.data);
+      } else {
+        setDetail(null);
       }
     } catch {
-      setSuppliers([]);
+      if (seq === selectSeqRef.current) setSuppliers([]);
     } finally {
-      setLoading(false);
+      if (seq === selectSeqRef.current) {
+        setLoading(false);
+        setDetailLoading(false);
+      }
     }
   };
 
@@ -62,9 +74,18 @@ export default function SuppliersPage() {
   }, [suppliers, search]);
 
   const selectSupplier = async (id) => {
+    const seq = ++selectSeqRef.current;
     setSelectedId(id);
-    const det = await apiClient.getSupplierDetails(id);
-    if (det?.success) setDetail(det.data);
+    setDetail(null);
+    setEntryError("");
+    setDetailLoading(true);
+    try {
+      const det = await apiClient.getSupplierDetails(id);
+      if (seq !== selectSeqRef.current) return;
+      if (det?.success) setDetail(det.data);
+    } finally {
+      if (seq === selectSeqRef.current) setDetailLoading(false);
+    }
   };
 
   const handleCreateSupplier = async (e) => {
@@ -120,15 +141,27 @@ export default function SuppliersPage() {
   const handleAddEntry = async (e) => {
     e.preventDefault();
     if (!selectedId || !Number(entryForm.amount) || busy) return;
+    setEntryError("");
     setBusy(true);
     try {
-      const res = await apiClient.addSupplierEntry(selectedId, entryForm);
+      const payload = {
+        type: entryForm.type,
+        amount: Number(entryForm.amount),
+        note: entryForm.note,
+        invoiceRef: entryForm.invoiceRef,
+        paymentMode: entryForm.type === "payment" ? entryForm.paymentMode || "cash" : undefined,
+      };
+      const res = await apiClient.addSupplierEntry(selectedId, payload);
       if (res?.success) {
-        setEntryForm({ type: "purchase", amount: "", note: "", invoiceRef: "" });
+        setEntryForm((prev) => ({ type: "purchase", amount: "", note: "", invoiceRef: "", paymentMode: prev.paymentMode || "cash" }));
         setToast(entryForm.type === "purchase" ? "Stock bill saved." : "Supplier payment saved.");
         setTimeout(() => setToast(""), 2500);
         await loadSuppliers(selectedId);
+      } else {
+        setEntryError(res?.message || "Could not save entry.");
       }
+    } catch (err) {
+      setEntryError(err?.message || "Could not save entry.");
     } finally {
       setBusy(false);
     }
@@ -251,7 +284,11 @@ export default function SuppliersPage() {
 
             {/* Right Ledger + Entry Creator */}
             <Card className="lg:col-span-7 p-5 space-y-5">
-              {detail?.supplier ? (
+              {detailLoading ? (
+                <div className="py-12 text-center text-xs font-semibold text-slate-500">
+                  Loading supplier ledger...
+                </div>
+              ) : detail?.supplier ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
                     <div className="min-w-0">
@@ -302,7 +339,7 @@ export default function SuppliersPage() {
                       <button
                         type="button"
                         onClick={() => setEntryForm((f) => ({ ...f, type: "purchase" }))}
-                        className={`flex-1 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                        className={`flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                           entryForm.type === "purchase"
                             ? "bg-red-600 text-white"
                             : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
@@ -313,7 +350,7 @@ export default function SuppliersPage() {
                       <button
                         type="button"
                         onClick={() => setEntryForm((f) => ({ ...f, type: "payment" }))}
-                        className={`flex-1 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                        className={`flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                           entryForm.type === "payment"
                             ? "bg-emerald-600 text-white"
                             : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
@@ -323,9 +360,42 @@ export default function SuppliersPage() {
                       </button>
                     </div>
 
+                    {entryForm.type === "payment" && (
+                      <div>
+                        <span className="block text-[10px] font-bold text-slate-500 mb-1.5">Payment Mode</span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { id: "cash", label: "Cash" },
+                            { id: "upi", label: "UPI" },
+                            { id: "bank", label: "Bank" },
+                          ].map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setEntryForm((f) => ({ ...f, paymentMode: m.id }))}
+                              className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                                entryForm.paymentMode === m.id
+                                  ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                                  : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {entryError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+                        {entryError}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <input
                         type="number"
+                        aria-label="Supplier entry amount"
                         required
                         min="1"
                         placeholder="Amount ₹"
@@ -335,6 +405,7 @@ export default function SuppliersPage() {
                       />
                       <input
                         type="text"
+                        aria-label="Supplier entry note or bill number"
                         placeholder="Bill No. / Note"
                         value={entryForm.note}
                         onChange={(e) => setEntryForm((f) => ({ ...f, note: e.target.value }))}
@@ -345,7 +416,7 @@ export default function SuppliersPage() {
                     <button
                       type="submit"
                       disabled={busy}
-                      className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[44px] py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
                       Save Entry
                     </button>
@@ -363,7 +434,14 @@ export default function SuppliersPage() {
                           className="flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 last:border-0"
                         >
                           <div>
-                            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{tx.note}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{tx.note}</p>
+                              {!isPurchase && tx.paymentMode && (
+                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-[#1D4ED8] border border-blue-200">
+                                  {tx.paymentMode}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500 mt-0.5">
                               {new Date(tx.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ·{" "}
                               {tx.recordedBy || "Owner Desk"}
@@ -396,7 +474,7 @@ export default function SuppliersPage() {
       {showAdd && (
         <div
           onClick={() => setShowAdd(false)}
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <form
             onClick={(e) => e.stopPropagation()}
@@ -405,7 +483,7 @@ export default function SuppliersPage() {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">Add Wholesaler / Supplier</h3>
-              <button type="button" onClick={() => setShowAdd(false)} className="p-1.5 text-slate-400 cursor-pointer">
+              <button type="button" onClick={() => setShowAdd(false)} aria-label="Close add supplier modal" className="p-1.5 text-slate-400 cursor-pointer">
                 <X size={16} />
               </button>
             </div>
@@ -414,28 +492,40 @@ export default function SuppliersPage() {
                 {formError}
               </div>
             )}
-            <input
-              type="text"
-              required
-              placeholder="Wholesaler / Agency Name"
-              value={newSup.name}
-              onChange={(e) => setNewSup((s) => ({ ...s, name: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
-            <input
-              type="text"
-              placeholder="Category (e.g. Grains, Dairy, Kirana)"
-              value={newSup.category}
-              onChange={(e) => setNewSup((s) => ({ ...s, category: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
-            <input
-              type="tel"
-              placeholder="Phone (+91...)"
-              value={newSup.phone}
-              onChange={(e) => setNewSup((s) => ({ ...s, phone: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
+            <div>
+              <label htmlFor="add-sup-name" className="block text-[10px] font-bold text-slate-500 mb-1">Wholesaler / Agency Name</label>
+              <input
+                id="add-sup-name"
+                type="text"
+                required
+                placeholder="Wholesaler / Agency Name"
+                value={newSup.name}
+                onChange={(e) => setNewSup((s) => ({ ...s, name: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="add-sup-cat" className="block text-[10px] font-bold text-slate-500 mb-1">Category</label>
+              <input
+                id="add-sup-cat"
+                type="text"
+                placeholder="Category (e.g. Grains, Dairy, Kirana)"
+                value={newSup.category}
+                onChange={(e) => setNewSup((s) => ({ ...s, category: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="add-sup-phone" className="block text-[10px] font-bold text-slate-500 mb-1">Phone</label>
+              <input
+                id="add-sup-phone"
+                type="tel"
+                placeholder="Phone (+91...)"
+                value={newSup.phone}
+                onChange={(e) => setNewSup((s) => ({ ...s, phone: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
             <button
               type="submit"
               disabled={busy}
@@ -451,7 +541,7 @@ export default function SuppliersPage() {
       {editingSup && (
         <div
           onClick={() => setEditingSup(null)}
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <form
             onClick={(e) => e.stopPropagation()}
@@ -460,7 +550,7 @@ export default function SuppliersPage() {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Wholesaler / Supplier</h3>
-              <button type="button" onClick={() => setEditingSup(null)} className="p-1.5 text-slate-400 cursor-pointer">
+              <button type="button" onClick={() => setEditingSup(null)} aria-label="Close edit supplier modal" className="p-1.5 text-slate-400 cursor-pointer">
                 <X size={16} />
               </button>
             </div>
@@ -469,28 +559,40 @@ export default function SuppliersPage() {
                 {editError}
               </div>
             )}
-            <input
-              type="text"
-              required
-              placeholder="Wholesaler / Agency Name"
-              value={editingSup.name}
-              onChange={(e) => setEditingSup((s) => ({ ...s, name: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
-            <input
-              type="text"
-              placeholder="Category"
-              value={editingSup.category}
-              onChange={(e) => setEditingSup((s) => ({ ...s, category: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
-            <input
-              type="tel"
-              placeholder="10-digit Phone (optional)"
-              value={editingSup.phone}
-              onChange={(e) => setEditingSup((s) => ({ ...s, phone: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-            />
+            <div>
+              <label htmlFor="edit-sup-name" className="block text-[10px] font-bold text-slate-500 mb-1">Wholesaler / Agency Name</label>
+              <input
+                id="edit-sup-name"
+                type="text"
+                required
+                placeholder="Wholesaler / Agency Name"
+                value={editingSup.name}
+                onChange={(e) => setEditingSup((s) => ({ ...s, name: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-sup-cat" className="block text-[10px] font-bold text-slate-500 mb-1">Category</label>
+              <input
+                id="edit-sup-cat"
+                type="text"
+                placeholder="Category"
+                value={editingSup.category}
+                onChange={(e) => setEditingSup((s) => ({ ...s, category: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-sup-phone" className="block text-[10px] font-bold text-slate-500 mb-1">10-digit Phone (optional)</label>
+              <input
+                id="edit-sup-phone"
+                type="tel"
+                placeholder="10-digit Phone (optional)"
+                value={editingSup.phone}
+                onChange={(e) => setEditingSup((s) => ({ ...s, phone: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
             <button
               type="submit"
               disabled={busy}

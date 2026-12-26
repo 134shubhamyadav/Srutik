@@ -20,6 +20,18 @@ const sendReminderHandler = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "Customer not found or access denied." });
   }
 
+  const customerOwedPaise =
+    typeof customer.totalOwedPaise === "number"
+      ? Math.round(customer.totalOwedPaise)
+      : Math.round(Number(customer.totalOwed || 0) * 100);
+  if (customerOwedPaise <= 0) {
+    return res.status(400).json({
+      success: false,
+      code: "NO_PENDING_BALANCE",
+      message: "Cannot send a payment reminder when the pending balance is ₹0.",
+    });
+  }
+
   let resolvedEntryId = entryId || null;
   if (!resolvedEntryId && !message) {
     const activeEntry = await Entry.findOne({
@@ -41,6 +53,24 @@ const sendReminderHandler = asyncHandler(async (req, res) => {
 
   if (resolvedEntryId && !mongoose.Types.ObjectId.isValid(resolvedEntryId)) {
     return res.status(400).json({ success: false, message: "Invalid entryId" });
+  }
+
+  if (resolvedEntryId) {
+    const targetEntry = await Entry.findOne({ _id: resolvedEntryId, userId, customerId, deletedAt: null }).lean();
+    if (!targetEntry) {
+      return res.status(404).json({ success: false, message: "Credit entry not found." });
+    }
+    const remPaise =
+      typeof targetEntry.remainingPaise === "number"
+        ? Math.round(targetEntry.remainingPaise)
+        : Math.round(Number(targetEntry.remainingAmount ?? targetEntry.amount ?? 0) * 100);
+    if (remPaise <= 0 || targetEntry.status === "paid") {
+      return res.status(400).json({
+        success: false,
+        code: "ENTRY_ALREADY_PAID",
+        message: "Cannot send a payment reminder for an already settled entry.",
+      });
+    }
   }
 
   const reminder = await sendReminder({

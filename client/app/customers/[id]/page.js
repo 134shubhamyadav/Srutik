@@ -1,6 +1,6 @@
 "use client";
 import { useParams, useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Mic, Bell, Phone, MessageCircle, TrendingUp, TrendingDown, Clock, CheckCircle, AlertCircle, IndianRupee, QrCode, Copy, X, Star, FileText, Pencil, Trash2, History, CalendarClock, RotateCcw, ShieldCheck, Share2, Split, Sparkles, Image as ImageIcon } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -156,6 +156,7 @@ export default function CustomerDetail() {
 
   const [customer, setCustomer] = useState(null);
   const [loading, setLoading] = useState(true);
+  const loadSeqRef = useRef(0);
 
   // Edit customer details drawer states
   const [isEditing, setIsEditing] = useState(false);
@@ -287,19 +288,35 @@ export default function CustomerDetail() {
         amount: amountNum,
         type: entryType,
         paymentMode: isPayment ? paymentMode : null,
+        paymentMethod: isPayment ? paymentMode : "cash",
         note: paymentNotes.trim() || (isPayment ? `${paymentMode.toUpperCase()} payment received` : `Credit given`),
         idempotencyKey: idemKey,
       };
 
       const response = await apiClient.createEntry(payload, { idempotencyKey: idemKey });
       if (response.success) {
+        if (response.data?.customer) {
+          setCustomer((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  pending: Number(response.data.customer.totalOwed ?? prev.pending),
+                  advanceBalance: Number(response.data.customer.advanceBalance ?? prev.advanceBalance ?? 0),
+                }
+              : prev
+          );
+        }
+        await loadCustomerDetails();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
         localStorage.setItem('recent_transaction', JSON.stringify({
           customer: customer.name,
           amount: amountNum,
           type: entryType,
           dueDate: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
           note: payload.note,
-          raw: isPayment ? `Paid ₹${amountNum} in cash` : `Credit of ₹${amountNum} given`
+          raw: isPayment ? `Paid ₹${amountNum} via ${paymentMode.toUpperCase()}` : `Credit of ₹${amountNum} given`
         }));
         
         setIsRecordingPayment(false);
@@ -317,42 +334,40 @@ export default function CustomerDetail() {
 
   const handleSimulateUPI = () => {
     setSimulatingUPI(true);
-    
+    setPaymentError("");
+
     setTimeout(async () => {
       try {
         const amountNum = 500;
         const payload = {
           customerId: id,
           amount: amountNum,
-          type: 'payment',
-          paymentMode: 'upi',
-          note: 'Payment received via UPI',
+          type: "payment",
+          paymentMode: "upi",
+          paymentMethod: "upi",
+          note: "Payment received via UPI",
         };
 
         const response = await apiClient.createEntry(payload);
         if (response.success) {
-          localStorage.setItem('recent_transaction', JSON.stringify({
+          await loadCustomerDetails();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+          }
+          localStorage.setItem("recent_transaction", JSON.stringify({
             customer: customer.name,
             amount: amountNum,
-            type: 'payment',
-            dueDate: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+            type: "payment",
+            dueDate: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
             note: payload.note,
-            raw: `Paytm UPI payment of ₹500`
+            raw: "Paytm UPI payment of ₹500",
           }));
           router.push("/success");
         } else {
-          throw new Error("Failed simulation");
+          throw new Error(response.message || "UPI payment failed");
         }
       } catch (err) {
-        localStorage.setItem('recent_transaction', JSON.stringify({
-          customer: customer.name,
-          amount: 500,
-          type: 'payment',
-          dueDate: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-          note: 'Payment received via Paytm UPI',
-          raw: 'Paytm UPI payment of ₹500'
-        }));
-        router.push("/success");
+        setPaymentError(err?.message || "Could not record UPI payment. Please try again.");
       } finally {
         setSimulatingUPI(false);
       }
@@ -360,6 +375,7 @@ export default function CustomerDetail() {
   };
 
   const handleWhatsAppReminder = () => {
+    if (!customer || Number(customer.pending || 0) <= 0) return;
     setReminderTone("friendly");
     const initialMsg = generatePresetMessage(customer.name, customer.pending || 0, "friendly");
     setReminderMsg(initialMsg);
@@ -397,14 +413,18 @@ export default function CustomerDetail() {
   };
 
   const loadCustomerDetails = async () => {
+    const seq = ++loadSeqRef.current;
     try {
       const custRes = await apiClient.getCustomerById(id);
+      if (seq !== loadSeqRef.current) return;
       if (custRes.success && custRes.data) {
         const c = custRes.data;
         const initials = String(c.name || "C").trim().split(/\s+/).filter(Boolean).map(n => n[0]).join("").toUpperCase().substring(0, 2) || "C";
         
         const entriesRes = await apiClient.getEntries({ customerId: id });
+        if (seq !== loadSeqRef.current) return;
         const instRes = await apiClient.getInstallments(id).catch(() => null);
+        if (seq !== loadSeqRef.current) return;
         if (instRes?.success && Array.isArray(instRes.data?.items)) {
           setInstallments(instRes.data.items);
         }
@@ -436,6 +456,7 @@ export default function CustomerDetail() {
         let remindersList = [];
         try {
           const remindersRes = await apiClient.getCustomerReminders(id);
+          if (seq !== loadSeqRef.current) return;
           if (remindersRes.success && Array.isArray(remindersRes.data)) {
             remindersList = remindersRes.data.map(r => ({
               id: r._id,
@@ -444,7 +465,7 @@ export default function CustomerDetail() {
               message: r.message
             }));
           }
-        } catch (e) {
+        } catch {
           console.warn("Could not fetch reminders history");
         }
 
@@ -483,10 +504,10 @@ export default function CustomerDetail() {
         setPromiseDate(c.promiseDate || "");
         setPromiseNote(c.promiseNote || "");
       }
-    } catch (err) {
-      console.warn("Could not fetch customer details from API, using offline mock data.");
+    } catch {
+      console.warn("Could not fetch customer details from API.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   };
 
@@ -541,12 +562,16 @@ export default function CustomerDetail() {
         amount: amt,
         type: editEntryType,
         paymentMode: editEntryType === "credit" ? null : editEntryMode,
+        paymentMethod: editEntryType === "credit" ? "cash" : editEntryMode,
         note: editEntryNote.trim(),
         status: editEntryStatus,
       });
       if (res?.success) {
         setEditingEntry(null);
         await loadCustomerDetails();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
       }
     } finally {
       setSavingEntryEdit(false);
@@ -559,6 +584,9 @@ export default function CustomerDetail() {
       if (res?.success) {
         setDeletedTx(tx);
         await loadCustomerDetails();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
       }
     } catch {
       // ignore
@@ -571,6 +599,9 @@ export default function CustomerDetail() {
       await apiClient.restoreEntry(deletedTx.id);
       setDeletedTx(null);
       await loadCustomerDetails();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+      }
     } catch {
       // ignore
     }
@@ -579,6 +610,9 @@ export default function CustomerDetail() {
   useEffect(() => {
     if (authLoading || !user) return;
     loadCustomerDetails();
+    const onRefresh = () => loadCustomerDetails();
+    window.addEventListener("srutik:ledger-updated", onRefresh);
+    return () => window.removeEventListener("srutik:ledger-updated", onRefresh);
   }, [id, authLoading, user?.id, user?._id]);
 
   if (!customer) {
@@ -663,6 +697,9 @@ export default function CustomerDetail() {
       const res = await apiClient.payInstallmentPart(id, planId, partIndex, "cash");
       if (res?.success) {
         await loadCustomerDetails();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
       }
     } catch {
       // ignore
@@ -772,9 +809,10 @@ export default function CustomerDetail() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }} className="grid grid-cols-3 gap-2 mb-3.5">
           <button
             type="button"
+            disabled={(customer.pending || 0) <= 0}
             onClick={handleWhatsAppReminder}
-            style={{ backgroundColor: "#059669", color: "#ffffff" }}
-            className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
+            style={{ backgroundColor: (customer.pending || 0) <= 0 ? "#cbd5e1" : "#059669", color: (customer.pending || 0) <= 0 ? "#64748b" : "#ffffff" }}
+            className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 disabled:cursor-not-allowed text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
           </button>
@@ -1178,7 +1216,7 @@ export default function CustomerDetail() {
       {/* Cash Payment Drawer slide-up */}
       <AnimatePresence>
         {isRecordingPayment && (
-          <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.45 }}
@@ -1293,7 +1331,7 @@ export default function CustomerDetail() {
       {/* Slide-Up Message Review & Verification Drawer */}
       <AnimatePresence>
         {isReminderOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.45 }}
@@ -1392,7 +1430,7 @@ export default function CustomerDetail() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsQrOpen(false)}
-              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+              className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
             >
               <motion.div
                 key="upi-qr-card"
@@ -1465,7 +1503,7 @@ export default function CustomerDetail() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setEditingEntry(null)}
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               key="edit-entry-card"

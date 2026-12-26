@@ -243,6 +243,7 @@ export default function UnifiedTransactionForm() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [transactionType, setTransactionType] = useState("credit");
+  const [paymentMode, setPaymentMode] = useState("cash");
   const [dueDate, setDueDate] = useState("");
   const [note, setNote] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -325,6 +326,8 @@ export default function UnifiedTransactionForm() {
         setScanOpen(true);
       }
 
+      const modeParam = searchParams.get("mode");
+      const validModes = ["cash", "upi", "bank", "other"];
       const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
       const hasExplicitQuery = Boolean(nameParam || amountParam || transcriptParam || noteParam || (typeParam && validTypes.includes(typeParam)));
       const rawIntent = localStorage.getItem('voice_intent');
@@ -335,6 +338,7 @@ export default function UnifiedTransactionForm() {
         if (nameParam) setCustomerName(nameParam);
         if (amountParam && Number(amountParam) > 0) setAmount(String(amountParam));
         if (noteParam) setNote(noteParam);
+        if (modeParam && validModes.includes(modeParam)) setPaymentMode(modeParam);
         if (typeParam && validTypes.includes(typeParam)) {
           setTransactionType(typeParam);
           if (typeParam === 'payment') setDueDate(toISTDateKey(new Date()));
@@ -353,6 +357,9 @@ export default function UnifiedTransactionForm() {
           setAmount(parsed.amount && Number(parsed.amount) > 0 ? String(parsed.amount) : "");
           const tType = validTypes.includes(parsed.type) ? parsed.type : "credit";
           setTransactionType(tType);
+          if (parsed.paymentMode && validModes.includes(parsed.paymentMode)) {
+            setPaymentMode(parsed.paymentMode);
+          }
           setNote(parsed.note || "");
           setConfidence(parsed.confidence || 0);
           setVoiceRawText(parsed.raw || "");
@@ -439,6 +446,8 @@ export default function UnifiedTransactionForm() {
       payload = {
         amount: parsedAmount,
         type: transactionType,
+        paymentMode: transactionType === "credit" ? null : paymentMode,
+        paymentMethod: transactionType === "credit" ? "cash" : paymentMode,
         dueDate: !isCashbook && dueDate ? new Date(`${dueDate}T00:00:00+05:30`).toISOString() : null,
         note: note.trim() || (isCashbook ? customerName.trim() : transactionType === "credit" ? "Credit entry" : "Payment received"),
         voiceTranscript: isVoiceEntry ? voiceRawText : "Manual entry creation",
@@ -465,6 +474,9 @@ export default function UnifiedTransactionForm() {
 
       const response = await apiClient.createEntry(payload, { idempotencyKey: idemKey });
       if (response.success) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
         localStorage.removeItem('voice_intent');
         localStorage.setItem('recent_transaction', JSON.stringify({
           id: response.data?.entry?._id || null,
@@ -904,7 +916,7 @@ export default function UnifiedTransactionForm() {
 
         {/* 1. Customer Name or Category Input & Suggestions */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <label className="block text-xs font-semibold text-slate-600 mb-2">
+          <label htmlFor="confirm-customer" className="block text-xs font-semibold text-slate-600 mb-2">
             {isCashbook ? t.categoryLabel : t.customerLabel}
           </label>
           <div className="relative customer-select-container">
@@ -914,6 +926,7 @@ export default function UnifiedTransactionForm() {
               <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 z-10" />
             )}
             <input 
+              id="confirm-customer"
               type="text"
               value={customerName}
               onFocus={() => { if (!isCashbook) setShowDropdown(true); }}
@@ -928,6 +941,7 @@ export default function UnifiedTransactionForm() {
             {!isCashbook && (
               <button
                 type="button"
+                aria-label="Toggle customer dropdown"
                 onClick={() => setShowDropdown(!showDropdown)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 outline-none focus:outline-none cursor-pointer z-10"
               >
@@ -974,10 +988,11 @@ export default function UnifiedTransactionForm() {
 
           {isNewCustomerEntry && (
             <div className="mt-3">
-              <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-1.5">
+              <label htmlFor="confirm-phone" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-1.5">
                 Phone Number for New Customer (Optional)
               </label>
               <input
+                id="confirm-phone"
                 type="tel"
                 inputMode="numeric"
                 maxLength={10}
@@ -1010,10 +1025,11 @@ export default function UnifiedTransactionForm() {
 
         {/* 2. Amount Input & Suggestions */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-          <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.amountLabel}</label>
+          <label htmlFor="confirm-amount" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.amountLabel}</label>
           <div className="relative">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-xs">₹</span>
             <input 
+              id="confirm-amount"
               type="number"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -1090,10 +1106,37 @@ export default function UnifiedTransactionForm() {
           </div>
         </div>
 
+        {/* 3b. Payment Mode selector for cash/digital receipts & expenses */}
+        {transactionType !== "credit" && (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+            <span className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">Payment Mode</span>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: "cash", label: "Cash" },
+                { id: "upi", label: "UPI" },
+                { id: "bank", label: "Bank" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPaymentMode(m.id)}
+                  className={`min-h-[44px] py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    paymentMode === m.id
+                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                      : "bg-[#F6F8FB] dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 4. Due Date Selector */}
         {!isCashbook && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-            <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
+            <label htmlFor="confirm-date" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
               {transactionType === 'payment' ? "Payment Date" : t.dueDateLabel}
             </label>
             <div className="relative h-10">
@@ -1106,6 +1149,7 @@ export default function UnifiedTransactionForm() {
                 </span>
               </div>
               <input
+                id="confirm-date"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
@@ -1139,10 +1183,11 @@ export default function UnifiedTransactionForm() {
 
         {/* 5. Notes Input */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-          <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.notesLabel}</label>
+          <label htmlFor="confirm-note" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">{t.notesLabel}</label>
           <div className="relative">
             <Edit3 size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input 
+              id="confirm-note"
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}

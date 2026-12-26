@@ -129,6 +129,7 @@ export default function RemindersPage() {
   const [createTone, setCreateTone] = useState("polite");
   const createLang = activeLang;
   const [createMsg, setCreateMsg] = useState("");
+  const [createError, setCreateError] = useState("");
 
   // Follow-Up Queue Stepper
   const [queueOpen, setQueueOpen] = useState(false);
@@ -141,6 +142,11 @@ export default function RemindersPage() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingReminder, setEditingReminder] = useState(null);
   const [editMsg, setEditMsg] = useState("");
+  const [editError, setEditError] = useState("");
+
+  const selectedCustHasDue = Boolean(
+    selectedCust && Number(selectedCust.totalOwed || 0) > 0 && Number(custBalance || 0) > 0
+  );
 
   async function loadReminders() {
     try {
@@ -248,6 +254,7 @@ export default function RemindersPage() {
   };
 
   const handleSelectCustomer = (custId) => {
+    setCreateError("");
     const cust = customers.find(c => c._id === custId);
     if (cust) {
       setSelectedCust(cust);
@@ -269,6 +276,7 @@ export default function RemindersPage() {
   };
 
   const handleCustomBalanceChange = (val) => {
+    setCreateError("");
     const amountNum = parseFloat(val) || 0;
     setCustBalance(amountNum);
     if (selectedCust) {
@@ -278,6 +286,15 @@ export default function RemindersPage() {
 
   const handleCreateSubmit = async () => {
     if (!selectedCust) return;
+    if (!selectedCustHasDue) {
+      setCreateError(
+        Number(selectedCust.totalOwed || 0) <= 0
+          ? `${selectedCust.name} has ₹0 pending balance.`
+          : "Reminder amount must be greater than ₹0."
+      );
+      return;
+    }
+    setCreateError("");
     try {
       const response = await apiClient.sendReminder(selectedCust._id, null, createTone, createMsg, createLang);
       if (response.success && response.data) {
@@ -288,21 +305,24 @@ export default function RemindersPage() {
         setSelectedCust(null);
         setCustBalance(0);
         setCreateMsg("");
+        setCreateError("");
         loadReminders();
       }
     } catch (err) {
-      console.error("Failed to create reminder:", err.message);
+      setCreateError(err?.message || "Failed to send reminder.");
     }
   };
 
   const handleEditClick = (reminder) => {
     setEditingReminder(reminder);
     setEditMsg(reminder.message);
+    setEditError("");
     setIsEditOpen(true);
   };
 
   const handleEditSubmit = async () => {
     if (!editingReminder) return;
+    setEditError("");
     try {
       const response = await apiClient.sendReminder(
         editingReminder.customerId,
@@ -317,11 +337,12 @@ export default function RemindersPage() {
         setIsEditOpen(false);
         setEditingReminder(null);
         setEditMsg("");
+        setEditError("");
         // Reload history
         loadReminders();
       }
     } catch (err) {
-      console.error("Failed to update and send reminder:", err.message);
+      setEditError(err?.message || "Failed to update and send reminder.");
     }
   };
 
@@ -353,7 +374,10 @@ export default function RemindersPage() {
           </div>
           <motion.button 
             whileTap={{ scale: 0.95 }}
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => {
+              setCreateError("");
+              setIsCreateOpen(true);
+            }}
             className="flex items-center gap-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer border-0 outline-none"
           >
             <Plus size={14} /> New Reminder
@@ -502,9 +526,9 @@ export default function RemindersPage() {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsCreateOpen(false)}
-              className="fixed inset-0 bg-black/60 z-55"
+              className="fixed inset-0 bg-black/60 z-[80]"
             />
-            <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none">
+            <div className="fixed inset-0 z-[81] flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none">
             <motion.div
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -517,6 +541,7 @@ export default function RemindersPage() {
                 <h3 className="text-lg font-bold text-slate-800 dark:text-white">New WhatsApp Reminder</h3>
                 <button 
                   onClick={() => setIsCreateOpen(false)}
+                  aria-label="Close new reminder drawer"
                   className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer border-0"
                 >
                   <X size={16} />
@@ -526,10 +551,11 @@ export default function RemindersPage() {
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Select Customer</label>
+                  <label htmlFor="rem-customer" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Select Customer</label>
                   <select
+                    id="rem-customer"
                     onChange={(e) => handleSelectCustomer(e.target.value)}
-                    defaultValue=""
+                    value={selectedCust?._id || ""}
                     className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] cursor-pointer"
                   >
                     <option value="" disabled className="bg-white dark:bg-slate-900 text-slate-400">-- Select Customer --</option>
@@ -541,11 +567,26 @@ export default function RemindersPage() {
                   </select>
                 </div>
 
+                {selectedCust && !selectedCustHasDue && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800/60 px-3.5 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                    {Number(selectedCust.totalOwed || 0) <= 0
+                      ? `${selectedCust.name} has ₹0 pending balance. Payment reminders can only be sent when a balance is due.`
+                      : "Enter a reminder amount greater than ₹0 to send a payment reminder."}
+                  </div>
+                )}
+
+                {createError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800/60 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {createError}
+                  </div>
+                )}
+
                 {selectedCust && (
                   <>
                     <div>
-                      <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Remind Amount (₹)</label>
+                      <label htmlFor="rem-amount" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Remind Amount (₹)</label>
                       <input
+                        id="rem-amount"
                         type="number"
                         value={custBalance}
                         onChange={(e) => handleCustomBalanceChange(e.target.value)}
@@ -576,8 +617,9 @@ export default function RemindersPage() {
 
                     {/* Editable Custom Message */}
                     <div>
-                      <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-normal block mb-1.5">Reminder Message (Editable)</label>
+                      <label htmlFor="rem-msg" className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-normal block mb-1.5">Reminder Message (Editable)</label>
                       <textarea
+                        id="rem-msg"
                         rows={6}
                         value={createMsg}
                         onChange={(e) => setCreateMsg(e.target.value)}
@@ -597,9 +639,9 @@ export default function RemindersPage() {
                 </button>
                 <button
                   onClick={handleCreateSubmit}
-                  disabled={!selectedCust}
+                  disabled={!selectedCustHasDue}
                   className={`flex-1 py-3.5 font-bold text-xs rounded-xl shadow-md flex items-center justify-center gap-1.5 cursor-pointer transition-all border-0 outline-none focus:outline-none ${
-                    selectedCust
+                    selectedCustHasDue
                       ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-100 dark:shadow-none"
                       : "bg-slate-200 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-800/60 shadow-none cursor-not-allowed"
                   }`}
@@ -622,9 +664,9 @@ export default function RemindersPage() {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsEditOpen(false)}
-              className="fixed inset-0 bg-black/60 z-55"
+              className="fixed inset-0 bg-black/60 z-[80]"
             />
-            <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none">
+            <div className="fixed inset-0 z-[81] flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none">
             <motion.div
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -637,6 +679,7 @@ export default function RemindersPage() {
                 <h3 className="text-lg font-bold text-slate-800 dark:text-white">Edit & Resend Reminder</h3>
                 <button 
                   onClick={() => setIsEditOpen(false)}
+                  aria-label="Close edit reminder drawer"
                   className="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500 cursor-pointer border-0"
                 >
                   <X size={16} />
@@ -652,9 +695,16 @@ export default function RemindersPage() {
                   </p>
                 </div>
 
+                {editError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800/60 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {editError}
+                  </div>
+                )}
+
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-normal block mb-1.5">Reminder Message (Editable)</label>
+                  <label htmlFor="rem-edit-msg" className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-normal block mb-1.5">Reminder Message (Editable)</label>
                   <textarea
+                    id="rem-edit-msg"
                     rows={6}
                     value={editMsg}
                     onChange={(e) => setEditMsg(e.target.value)}

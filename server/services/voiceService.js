@@ -471,8 +471,8 @@ function classifyType(text, customerName) {
     /\b(?:kharcha|kharch|expense|spent|bought|petrol|diesel|fuel|rent|kiraya|kiraaya|salary|pagar|wages|electricity|chai|tea|nashta|samosa|snack|transport|maintenance|bhada|bhade|doodh\s+ke.*cash|cash\s+mein\s+diye)\b/u.test(lower) ||
     /खर्च|खर्चा|किराया|पेट्रोल|सैलरी|भाडे|चाय|नाश्ता/u.test(lower);
   const isCashbookIn =
-    /\b(?:sales|bikri|income|revenue|kamai|aamdani|galla|vikri|utpanna|profit|dhanda)\b/u.test(lower) ||
-    /बिक्री|कमाई|गल्ला|उत्पन्न/u.test(lower);
+    /\b(?:sales|bikri|becha|bechi|income|revenue|kamai|aamdani|galla|vikri|utpanna|profit|dhanda)\b/u.test(lower) ||
+    /बिक्री|बेचा|बेची|कमाई|गल्ला|उत्पन्न/u.test(lower);
 
   // Explicit shop cash expenses (no customer udhaar intent)
   const hasExplicitUdhaar = /\b(?:udhaar|udhar|credit|baaki|baki|lene\s+hain|lena\s+hai|owes|borrow|lent|took\s+credit|udhaar\s+likho)\b|उधार|बाकी|लेने\s+हैं/u.test(lower);
@@ -494,20 +494,27 @@ function classifyType(text, customerName) {
     return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
   }
 
-  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Ramesh ne paanch sau diye", "Suresh ne 1000 wapas kiye")
+  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh se 500 liye", "Ramesh ne paanch sau diye")
+  const hasSeLiyePayment =
+    !hasExplicitUdhaar &&
+    (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|aaye|aaya|vasul|vasuli)\b/i.test(lower) ||
+      /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|आए|आया|वसूले|वसूल)(?=$|[\s.,!?।])/u.test(lower));
+
   const hasPaymentReceived =
+    hasSeLiyePayment ||
     /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
     /जमा|वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)|वसूली|मिला|आया|चुका\s*(?:दिया|दिए)|चुकता|भुगतान|परत\s*(?:दिले|आले)|आले/u.test(lower) ||
-    /\bne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja|bheje|jama|wapas|vapas)\b/i.test(lower) && !/\bne\s+(?:[\w₹.,\s]+\s+)?(?:udhaar|udhar|credit)\s+(?:liya|liye|diya|diye)\b/i.test(lower) ||
+    (/\bne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja|bheje|jama|wapas|vapas)\b/i.test(lower) && !/\bne\s+(?:[\w₹.,\s]+\s+)?(?:udhaar|udhar|credit)\s+(?:liya|liye|diya|diye)\b/i.test(lower)) ||
     /(?:^|[\s\u0900-\u097F])(?:ने|जी\s+ने)\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिला|दिले)(?=$|[\s.,!?।])/u.test(lower);
 
   // Explicit credit GIVEN to customer ("Ramesh ko 500 diye", "Ramesh ne udhaar liya", "Ramesh se 1000 lene hain")
   const hasCreditGiven =
     hasExplicitUdhaar ||
-    /\b(?:ko\s+(?:[\d₹rs.,\s\w]+\s+)?(?:diya|diye|de\s+diya)|diya|dile|ghetle|liya|le\s+gaya|le\s+liya|lene\s+hain|lena\s+hai|owes|gave|give|borrowed|lent)\b/u.test(lower) ||
-    /उधार|लिया|लिए|दे\s+दिया|लेने\s+हैं|को\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये)/u.test(lower);
+    (!hasSeLiyePayment &&
+      (/\b(?:ko\s+(?:[\d₹rs.,\s\w]+\s+)?(?:diya|diye|de\s+diya)|diya|diye|dile|ghetle|liya|liye|le\s+gaya|le\s+liya|lene\s+hain|lena\s+hai|owes|gave|give|borrowed|lent)\b/u.test(lower) ||
+        /उधार|लिया|लिए|दे\s+दिया|लेने\s+हैं|को\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये)/u.test(lower)));
 
-  // Priority: "X ne ... diya/diye/wapas diye/kiye/adjust" -> payment
+  // Priority: "X ne ... diya/diye/wapas" or "X se <amt> liye" -> payment
   if (
     hasPaymentReceived &&
     !/\b(?:udhaar\s+(?:liya|liye|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/i.test(lower) &&
@@ -521,9 +528,9 @@ function classifyType(text, customerName) {
     return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
   }
 
-  // Settle/adjust without amount or clear customer -> ambiguous confirmation
+  // Ambiguous phrasing MUST stay null so the merchant explicitly confirms direction
   return {
-    type: customerName ? "credit" : null,
+    type: null,
     isAdvance: false,
     isCashbook: false,
     ambiguous: true,

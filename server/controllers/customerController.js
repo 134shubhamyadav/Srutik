@@ -15,6 +15,7 @@ const { normalizeIndianPhone10 } = require("../utils/phone");
 const { generatePassbookToken } = require("../utils/crypto");
 const { rupeesToPaise, paiseToRupees } = require("../utils/money");
 const { findMatchingCustomer } = require("../utils/nameMatcher");
+const { resolveBranchScope, extractBranchParam, applyBranchFilter, branchIdForCreate } = require("../utils/branchScope");
 
 const RISK_ORDER = { high: 3, medium: 2, low: 1 };
 
@@ -50,9 +51,17 @@ const createCustomer = asyncHandler(async (req, res) => {
     : 10000;
   const limitPaise = rupeesToPaise(limitRupees);
 
+  const branchParam = extractBranchParam(req, req.body?.branchId);
+  const branchScope = await resolveBranchScope(branchParam, userId);
+  const resolvedBranchId = branchIdForCreate(branchScope);
+
   const cleanName = String(name).trim().slice(0, 100);
-  // Prevent cross-script duplicate customer cards (e.g. "रमेश" and "Ramesh")
-  const existingActive = await Customer.find({ userId, isActive: true }).lean();
+  // Prevent cross-script duplicate customer cards within the target branch
+  const existingActive = await Customer.find({
+    userId,
+    isActive: true,
+    branchId: resolvedBranchId,
+  }).lean();
   const matched = findMatchingCustomer(existingActive, cleanName);
   if (matched && !req.body?.forceCreate) {
     return res.status(200).json({
@@ -65,6 +74,7 @@ const createCustomer = asyncHandler(async (req, res) => {
   try {
     const customer = await Customer.create({
       userId,
+      branchId: resolvedBranchId,
       name: cleanName,
       phone: normalizedPhone,
       creditLimitPaise: limitPaise,
@@ -96,7 +106,11 @@ const getCustomers = asyncHandler(async (req, res) => {
   else if (sort === "recentActivity") sortOption = { updatedAt: -1 };
   else if (sort === "createdAt") sortOption = { createdAt: -1 };
 
-  const customers = await Customer.find({ userId, isActive: true }).sort(sortOption).lean();
+  const branchParam = extractBranchParam(req);
+  const branchScope = await resolveBranchScope(branchParam, userId);
+  const filter = applyBranchFilter({ userId, isActive: true }, branchScope);
+
+  const customers = await Customer.find(filter).sort(sortOption).lean();
 
   if (sort === "risk") {
     customers.sort(

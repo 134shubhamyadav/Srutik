@@ -257,8 +257,8 @@ export default function BottomNavigation() {
       </aside>
 
       {/* Mobile Floating Bottom Navigation */}
-      <div className="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-50 px-4 pb-4">
-        <div className="bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl rounded-[24px] shadow-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 relative flex items-center justify-between">
+      <div className="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl rounded-[24px] shadow-lg border border-slate-200 dark:border-slate-800 px-2 py-1.5 relative flex items-center justify-between gap-0.5">
           {mobileTabs.map((tab) => {
             const targets = tab.matchPaths || [tab.path];
             const isActive = targets.some((p) => pathname.startsWith(p));
@@ -282,7 +282,7 @@ export default function BottomNavigation() {
               <button
                 key={tab.path}
                 onClick={() => router.push(tab.path)}
-                className="relative flex flex-col items-center justify-center min-w-[58px] py-1.5 rounded-xl transition-all cursor-pointer outline-none focus:outline-none"
+                className="relative flex-1 min-w-0 flex flex-col items-center justify-center min-h-[44px] px-1 py-1.5 rounded-xl transition-all cursor-pointer outline-none focus:outline-none"
               >
                 {isActive && (
                   <motion.div
@@ -293,14 +293,14 @@ export default function BottomNavigation() {
                 )}
                 <Icon
                   size={18}
-                  className={`relative z-10 mb-1 transition-all duration-200 ${
+                  className={`relative z-10 mb-0.5 shrink-0 transition-all duration-200 ${
                     isActive
                       ? "text-[#1D4ED8] dark:text-blue-400"
                       : "text-slate-400 dark:text-slate-500"
                   }`}
                 />
                 <span
-                  className={`relative z-10 text-[10px] font-bold tracking-tight transition-colors ${
+                  className={`relative z-10 max-w-full truncate text-[10px] leading-tight font-bold tracking-tight transition-colors ${
                     isActive ? "text-[#1D4ED8] dark:text-blue-400" : "text-slate-500 dark:text-slate-400"
                   }`}
                 >

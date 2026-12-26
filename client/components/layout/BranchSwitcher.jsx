@@ -48,7 +48,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 sm:right-auto sm:w-64 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-1.5 space-y-0.5">
+        <div className="absolute left-0 right-0 sm:right-auto sm:w-64 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-[60] p-1.5 space-y-0.5">
           {isMulti && (
             <button
               type="button"

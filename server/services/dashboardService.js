@@ -13,6 +13,7 @@ const GallaClose = require("../models/GallaClose");
 const ShopBranch = require("../models/ShopBranch");
 const { getISTDayBounds, toISTDateKey, addDaysIST } = require("../utils/istDate");
 const { paiseToRupees, rupeesToPaise } = require("../utils/money");
+const { resolveBranchScope, applyBranchFilter } = require("../utils/branchScope");
 
 const toObjectId = (id) => {
   try {
@@ -50,15 +51,19 @@ const getRelativeTimeString = (date) => {
   );
 };
 
-const getDashboardSummaryData = async (userId) => {
+const getDashboardSummaryData = async (userId, rawBranchId = null) => {
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("Valid userId is required");
 
-  const activeCustomerIds = await Customer.find({ userId: userObjId, isActive: true }).distinct("_id");
+  const scope = await resolveBranchScope(rawBranchId, userObjId);
+  const customerMatch = applyBranchFilter({ userId: userObjId, isActive: true }, scope);
+  const entryBaseMatch = applyBranchFilter({ userId: userObjId, deletedAt: null }, scope);
+
+  const activeCustomerIds = await Customer.find(customerMatch).distinct("_id");
   const now = new Date();
   const [customerAgg, creditsAgg, paymentsAgg, overdueIds, recentEntries] = await Promise.all([
     Customer.aggregate([
-      { $match: { userId: userObjId, isActive: true } },
+      { $match: customerMatch },
       {
         $group: {
           _id: null,
@@ -70,7 +75,7 @@ const getDashboardSummaryData = async (userId) => {
       },
     ]),
     Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "credit", customerId: { $in: activeCustomerIds } } },
+      { $match: { ...entryBaseMatch, type: "credit", customerId: { $in: activeCustomerIds } } },
       {
         $group: {
           _id: null,
@@ -84,7 +89,7 @@ const getDashboardSummaryData = async (userId) => {
       },
     ]),
     Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "payment", customerId: { $in: activeCustomerIds } } },
+      { $match: { ...entryBaseMatch, type: "payment", customerId: { $in: activeCustomerIds } } },
       {
         $group: {
           _id: null,
@@ -93,8 +98,7 @@ const getDashboardSummaryData = async (userId) => {
       },
     ]),
     Entry.distinct("customerId", {
-      userId: userObjId,
-      deletedAt: null,
+      ...entryBaseMatch,
       type: "credit",
       customerId: { $in: activeCustomerIds },
       $and: [
@@ -102,7 +106,7 @@ const getDashboardSummaryData = async (userId) => {
         { $or: [{ status: "overdue" }, { dueDate: { $lt: now }, status: { $ne: "paid" } }] },
       ],
     }),
-    Entry.find({ userId: userObjId, deletedAt: null })
+    Entry.find(entryBaseMatch)
       .populate("customerId", "name phone")
       .sort({ createdAt: -1 })
       .limit(5)
@@ -151,16 +155,18 @@ const getDashboardSummaryData = async (userId) => {
   };
 };
 
-const getDashboardInsightsData = async (userId) => {
+const getDashboardInsightsData = async (userId, rawBranchId = null) => {
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("Valid userId is required");
 
-  const summary = await getDashboardSummaryData(userId);
-  const activeCustomerIds = await Customer.find({ userId: userObjId, isActive: true }).distinct("_id");
+  const scope = await resolveBranchScope(rawBranchId, userObjId);
+  const summary = await getDashboardSummaryData(userId, rawBranchId);
+  const customerMatch = applyBranchFilter({ userId: userObjId, isActive: true }, scope);
+  const entryBaseMatch = applyBranchFilter({ userId: userObjId, deletedAt: null }, scope);
+  const activeCustomerIds = await Customer.find(customerMatch).distinct("_id");
   const now = new Date();
   const oldestOverdue = await Entry.findOne({
-    userId: userObjId,
-    deletedAt: null,
+    ...entryBaseMatch,
     type: "credit",
     customerId: { $in: activeCustomerIds },
     $and: [
@@ -198,9 +204,14 @@ const getDashboardInsightsData = async (userId) => {
   };
 };
 
-const getBusinessSummary = async (userId) => {
+const getBusinessSummary = async (userId, rawBranchId = null) => {
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("userId is required");
+
+  const scope = await resolveBranchScope(rawBranchId, userObjId);
+  const customerMatch = applyBranchFilter({ userId: userObjId, isActive: true }, scope);
+  const entryBaseMatch = applyBranchFilter({ userId: userObjId, deletedAt: null }, scope);
+  const activeCustomerIds = await Customer.find(customerMatch).distinct("_id");
 
   const todayKey = toISTDateKey();
   const { start: todayStart, end: todayEnd } = getISTDayBounds(todayKey);
@@ -210,7 +221,14 @@ const getBusinessSummary = async (userId) => {
 
   const sumPaymentsPaise = async (from, to) => {
     const r = await Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "payment", createdAt: { $gte: from, $lte: to } } },
+      {
+        $match: {
+          ...entryBaseMatch,
+          type: "payment",
+          customerId: { $in: activeCustomerIds },
+          createdAt: { $gte: from, $lte: to },
+        },
+      },
       { $group: { _id: null, total: { $sum: { $ifNull: ["$amountPaise", { $multiply: ["$amount", 100] }] } } } },
     ]);
     return Math.round(r[0]?.total ?? 0);
@@ -221,7 +239,14 @@ const getBusinessSummary = async (userId) => {
     sumPaymentsPaise(weekStart, todayEnd),
     sumPaymentsPaise(monthStart, todayEnd),
     Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "credit", createdAt: { $gte: monthStart, $lte: todayEnd } } },
+      {
+        $match: {
+          ...entryBaseMatch,
+          type: "credit",
+          customerId: { $in: activeCustomerIds },
+          createdAt: { $gte: monthStart, $lte: todayEnd },
+        },
+      },
       {
         $group: {
           _id: null,
@@ -235,7 +260,14 @@ const getBusinessSummary = async (userId) => {
       },
     ]),
     Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "credit", status: { $in: ["pending", "partial", "overdue"] } } },
+      {
+        $match: {
+          ...entryBaseMatch,
+          type: "credit",
+          customerId: { $in: activeCustomerIds },
+          status: { $in: ["pending", "partial", "overdue"] },
+        },
+      },
       {
         $group: {
           _id: null,
@@ -301,15 +333,16 @@ const getGallaCloseData = async (userId, dateKey = toISTDateKey(), rawBranchId =
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("userId is required");
 
-  const scope = await resolveGallaBranchFilter(rawBranchId, userObjId);
+  const scope = await resolveBranchScope(rawBranchId, userObjId);
   const { dateKey: resolvedDate, start, end } = getISTDayBounds(dateKey);
-  const entryFilter = {
-    userId: userObjId,
-    deletedAt: null,
-    createdAt: { $gte: start, $lte: end },
-  };
-  if (scope.mode === "main") entryFilter.branchId = null;
-  else if (scope.mode === "branch") entryFilter.branchId = scope.branchId;
+  const entryFilter = applyBranchFilter(
+    {
+      userId: userObjId,
+      deletedAt: null,
+      createdAt: { $gte: start, $lte: end },
+    },
+    scope
+  );
 
   const snapFilter = { userId: userObjId, dateKey: resolvedDate };
   if (scope.mode === "main") snapFilter.branchId = null;
