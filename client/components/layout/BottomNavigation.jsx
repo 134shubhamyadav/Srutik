@@ -171,7 +171,7 @@ export default function BottomNavigation() {
           className="flex items-center gap-3 mb-6 text-left cursor-pointer whitespace-nowrap"
         >
           <img
-            src="/logo.png"
+            src="/logo.webp"
             alt="Srutik"
             className="w-9 h-9 rounded-xl object-contain bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1"
           />

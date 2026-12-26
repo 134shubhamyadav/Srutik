@@ -482,6 +482,10 @@ const NAME_STOPWORDS = new Set([
   "vah", "vo", "wo", "usne", "uska", "unka", "unhe",
   "mi", "tumi", "tyane", "tila", "aami", "amhi", "aaple", "yah", "ye",
   "aaya", "aale", "diya", "diye", "mila",
+  "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "saat", "aath", "nau", "das",
+  "sau", "hazaar", "hazar", "hajaar", "lakh", "crore", "hundred", "thousand",
+  "one", "two", "three", "four", "five", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
+  "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
 function preProcessText(text) {
@@ -717,21 +721,35 @@ export function parseVoiceTranscript(text, userId = null) {
     );
   }
 
-  const needsClarification = !amount || amount <= 0 || ((type === "credit" || type === "payment") && !customerName);
+  const segments = raw
+    .split(/(?:,|\n|;|\band\b|\baur\b|\bani\b|और|तथा|आणि)/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  const amountSegments = segments.filter((seg) => extractAmount(preProcessText(seg)) > 0);
+  const isMultiEntry = amountSegments.length >= 2;
+
+  const needsClarification =
+    isMultiEntry ||
+    !amount ||
+    amount <= 0 ||
+    !type ||
+    ((type === "credit" || type === "payment") && !customerName);
   let confidence = 0.4;
   if (amount) confidence += 0.25;
   if (customerName) confidence += 0.2;
   if (dueDate) confidence += 0.05;
+  if (isMultiEntry) confidence = Math.min(confidence, 0.45);
   return {
     customerName: customerName || null,
     amount: amount && amount > 0 ? amount : null,
     type,
     paymentMode,
     dueDate: dueDate || null,
-    note: null,
+    note: isMultiEntry ? `Multiple entries detected — review separately: ${raw}` : null,
     isCashbook: type === "cashbook_in" || type === "cashbook_out",
     isSupplierIntent,
     isQuery: false,
+    isMultiEntry,
     needsClarification,
     confidence: Math.min(0.9, confidence),
     source: "rule-based",

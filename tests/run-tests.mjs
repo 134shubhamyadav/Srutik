@@ -979,4 +979,62 @@ test("Cross-script customer matching, bill math audit, Camera/Album OCR, mic lif
   assert.ok(custRoutesSrc.includes("router.post('/merge', requireRole('owner'), mergeCustomers)"), "Customer merge route must be owner-only");
 });
 
+// ─── 16. Master Repair Regression Tests (Voice, API, Offline, Lang, Docs) ───
+test("Master repair: word-number direction, stopwords, multi-clause guard, apiClient rejection, offline 401/lock, mic errors, dynamic html lang, docs", () => {
+  const { ruleBasedParse } = require("../server/services/voiceService.js");
+  const base = new Date("2026-12-26T10:00:00+05:30");
 
+  // 1. "Do hazaar ka udhaar." must NEVER create a customer named "Hazaar"
+  const doHazaar = ruleBasedParse("Do hazaar ka udhaar.", base);
+  assert.equal(doHazaar.amount, 2000);
+  assert.equal(doHazaar.type, "credit");
+  assert.equal(doHazaar.customerName, null);
+  assert.equal(doHazaar.needsClarification, true);
+
+  // 2. "Ramesh ne paanch sau diye." must classify as PAYMENT, not credit
+  const paanchSau = ruleBasedParse("Ramesh ne paanch sau diye.", base);
+  assert.equal(paanchSau.customerName, "Ramesh");
+  assert.equal(paanchSau.amount, 500);
+  assert.equal(paanchSau.type, "payment");
+  assert.equal(paanchSau.needsClarification, false);
+
+  // 3. Multi-clause inputs on single-entry parser MUST flag clarification
+  const multi1 = ruleBasedParse("Ramesh ko 500 udhaar aur Suresh ne 300 diye", base);
+  assert.equal(multi1.isMultiEntry, true);
+  assert.equal(multi1.needsClarification, true);
+  const multi2 = ruleBasedParse("Ramesh ne 200 diya, Amit ko 400 udhaar", base);
+  assert.equal(multi2.isMultiEntry, true);
+  assert.equal(multi2.needsClarification, true);
+
+  // 4. Core Hindi/Hinglish/English cases stay accurate
+  assert.equal(ruleBasedParse("Ramesh se 1000 lene hain.", base).type, "credit");
+  assert.equal(ruleBasedParse("₹500 received from Amit.", base).type, "payment");
+  assert.equal(ruleBasedParse("Amit owes me 1500.", base).type, "credit");
+  assert.equal(ruleBasedParse("Kal Suresh ko 300 diye.", base).transactionDate, "2026-12-25");
+
+  // 5. apiClient cleans up inFlightGets inside exec finally (no dangling exec.finally)
+  const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+  assert.ok(!apiClientSrc.includes("exec.finally("), "apiClient must not create an unhandled promise via exec.finally()");
+  assert.ok(apiClientSrc.includes("inFlightGets.delete(cacheKey)"), "apiClient must delete in-flight GET cache entry in finally");
+
+  // 6. offlineQueue has concurrency lock, preserves 401/403 pending, and merges with latest queue
+  const offlineSrc = fs.readFileSync(path.resolve("client/lib/offlineQueue.js"), "utf8");
+  assert.ok(offlineSrc.includes("isFlushing") && offlineSrc.includes("authExpired"), "offlineQueue must lock concurrent flushes and handle auth expiry");
+  assert.ok(offlineSrc.includes("status === 401 || status === 403"), "offlineQueue must keep 401/403 items pending for re-sync after login");
+  assert.ok(offlineSrc.includes("const latest = getOfflineQueue()"), "offlineQueue must merge against latest queue to prevent dropping new entries");
+
+  // 7. SrutikAssistant and /ai wrap rec.start() in try/catch and surface real error codes
+  const asstSrc = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+  assert.ok(asstSrc.includes("handledFinal") && asstSrc.includes("audio-capture") && asstSrc.includes("not-allowed"), "SrutikAssistant must guard duplicates and explain mic errors");
+  const aiPageSrc = fs.readFileSync(path.resolve("client/app/ai/page.js"), "utf8");
+  assert.ok(aiPageSrc.includes("micError") && aiPageSrc.includes("handledFinal") && aiPageSrc.includes("audio-capture"), "/ai page must display mic errors and clean up recognition");
+
+  // 8. AuthContext syncs document.documentElement.lang dynamically
+  const authCtxSrc = fs.readFileSync(path.resolve("client/context/AuthContext.js"), "utf8");
+  assert.ok(authCtxSrc.includes("document.documentElement.lang"), "AuthContext must keep html lang attribute synced with active language");
+
+  // 9. README matches actual 12 languages, provider order, and 30-day default passbook expiry
+  const readmeSrc = fs.readFileSync(path.resolve("README.md"), "utf8");
+  assert.ok(readmeSrc.includes("12 Indian languages") && readmeSrc.includes("Odia"), "README must document all 12 languages including Odia");
+  assert.ok(readmeSrc.includes("Promise.any") && readmeSrc.includes("default `30`"), "README must match actual AI provider flow and 30-day passbook TTL");
+});

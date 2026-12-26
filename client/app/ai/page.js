@@ -63,6 +63,7 @@ export default function SrutikAIPage() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState("");
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [shopSnapshot, setShopSnapshot] = useState(null);
@@ -105,6 +106,15 @@ export default function SrutikAIPage() {
     }
     return () => {
       stopIndianSpeech();
+      if (recRef.current) {
+        try {
+          recRef.current.onresult = null;
+          recRef.current.onerror = null;
+          recRef.current.onend = null;
+          recRef.current.abort();
+        } catch {}
+        recRef.current = null;
+      }
     };
   }, [authLoading, user]);
 
@@ -163,29 +173,63 @@ export default function SrutikAIPage() {
   };
 
   const toggleMic = () => {
+    setMicError("");
     if (listening) {
       try { recRef.current?.stop(); } catch {}
       setListening(false);
       return;
     }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+    if (!SpeechRecognition) {
+      setMicError("Voice input is not supported in this browser. Please type your question below.");
+      return;
+    }
     unlockIndianAudio();
     stopIndianSpeech();
     setSpeakingIdx(null);
+    try { recRef.current?.abort(); } catch {}
     const rec = new SpeechRecognition();
     rec.lang = getSpeechLocale(lang);
     rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    let handledFinal = false;
     rec.onstart = () => setListening(true);
     rec.onresult = (e) => {
-      const transcript = e.results?.[0]?.[0]?.transcript || "";
+      if (handledFinal) return;
+      handledFinal = true;
+      const transcript = (e.results?.[0]?.[0]?.transcript || "").trim();
       setListening(false);
-      if (transcript) sendMessage(transcript);
+      if (transcript) {
+        sendMessage(transcript);
+      } else {
+        setMicError("No speech detected. Tap the mic and speak again.");
+      }
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (e) => {
+      setListening(false);
+      const code = e?.error;
+      if (code === "aborted") return;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setMicError("Microphone permission denied. Allow mic access in browser settings or type below.");
+      } else if (code === "no-speech") {
+        setMicError("No speech detected. Tap the mic and speak again.");
+      } else if (code === "audio-capture") {
+        setMicError("Microphone is unavailable or busy. Close other apps using the mic or type below.");
+      } else if (code === "network") {
+        setMicError("Network error during voice recognition. Check your connection or type below.");
+      } else {
+        setMicError("Voice recognition service is unavailable right now. Please type below.");
+      }
+    };
     rec.onend = () => setListening(false);
     recRef.current = rec;
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      recRef.current = null;
+      setMicError("Could not start microphone. Please wait a second and try again, or type below.");
+    }
   };
 
   const speakMessage = (idx, txt, msgLang) => {
@@ -403,6 +447,13 @@ export default function SrutikAIPage() {
                   </motion.div>
                 )}
               </div>
+
+              {micError && (
+                <div className="mx-3.5 mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                  <AlertCircle size={14} className="shrink-0 text-amber-600" />
+                  <span>{micError}</span>
+                </div>
+              )}
 
               <div className="p-3.5 border-t border-slate-100 flex items-center gap-2 bg-white">
                 <button

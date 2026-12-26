@@ -498,7 +498,7 @@ export default function OnboardingPage() {
 
                 <div className="relative z-10 w-full flex-1 min-h-[240px] sm:min-h-[280px] rounded-2xl overflow-hidden bg-gradient-to-br from-blue-50 to-amber-50 border border-slate-100 flex items-center justify-center">
                   <Image
-                    src="/splash-graphic.png"
+                    src="/splash-graphic.webp"
                     alt="Srutik Digital Khata"
                     fill
                     priority
@@ -507,7 +507,7 @@ export default function OnboardingPage() {
                 </div>
                 <div className="relative z-20 pt-3">
                   <div className="w-16 h-16 -mt-11 mb-2 mx-auto relative rounded-2xl bg-white border-2 border-slate-200 shadow-lg flex items-center justify-center p-2">
-                    <img src="/logo.png" alt="Srutik Logo" className="w-full h-full object-contain rounded-xl" />
+                    <img src="/logo.webp" alt="Srutik Logo" className="w-full h-full object-contain rounded-xl" />
                   </div>
                   <h1 className="text-3xl font-bold tracking-tight font-display text-slate-900">
                     Srutik

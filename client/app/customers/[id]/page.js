@@ -775,7 +775,7 @@ export default function CustomerDetail() {
             onClick={handleWhatsAppReminder}
             className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
+            <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
           </button>
           <button
             onClick={() => {
@@ -1347,7 +1347,7 @@ export default function CustomerDetail() {
                   onClick={handleSendReminder}
                   className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 outline-none transition-colors border-0"
                 >
-                  <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Confirm & Send
+                  <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Confirm & Send
                 </button>
               </div>
             </motion.div>

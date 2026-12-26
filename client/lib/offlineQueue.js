@@ -22,10 +22,15 @@ export function getOfflineQueue() {
   }
 }
 
+let isFlushing = false;
+
 export function enqueueOfflineEntry(entryPayload) {
   if (typeof window === "undefined") return [];
   const queue = getOfflineQueue();
   const idempotencyKey = entryPayload?.idempotencyKey || makeIdempotencyKey();
+  if (queue.some((existing) => existing.idempotencyKey === idempotencyKey || existing.id === idempotencyKey)) {
+    return queue;
+  }
   const item = {
     id: idempotencyKey,
     idempotencyKey,
@@ -52,52 +57,86 @@ export function removeOfflineEntry(id) {
 export async function flushOfflineQueue() {
   if (typeof window === "undefined" || !navigator.onLine) {
     const len = getOfflineQueue().length;
-    return { synced: 0, failed: 0, remaining: len };
+    return { synced: 0, failed: 0, remaining: len, authExpired: false };
   }
-  const queue = getOfflineQueue();
-  if (queue.length === 0) return { synced: 0, failed: 0, remaining: 0 };
+  if (isFlushing) {
+    const len = getOfflineQueue().length;
+    return { synced: 0, failed: 0, remaining: len, authExpired: false, skipped: true };
+  }
+  const snapshot = getOfflineQueue();
+  if (snapshot.length === 0) return { synced: 0, failed: 0, remaining: 0, authExpired: false };
 
-  const remaining = [];
+  isFlushing = true;
+  const syncedIds = new Set();
+  const updatedById = new Map();
   let synced = 0;
   let failed = 0;
+  let authExpired = false;
 
-  for (const item of queue) {
-    // Do not auto-retry permanent 4xx errors infinitely, await manual review
-    if (item.status === "failed") {
-      remaining.push(item);
-      failed += 1;
-      continue;
-    }
-
-    try {
-      const idempotencyKey = item.idempotencyKey || item.payload?.idempotencyKey || makeIdempotencyKey();
-      await apiClient.createEntry({ ...item.payload, idempotencyKey }, { idempotencyKey });
-      synced += 1;
-    } catch (err) {
-      const isPermanentClientError =
-        !err.isNetworkError && typeof err.status === "number" && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
-      if (isPermanentClientError) {
+  try {
+    for (const item of snapshot) {
+      // Do not auto-retry permanent 4xx validation errors infinitely; await manual review
+      if (item.status === "failed") {
         failed += 1;
-        remaining.push({
-          ...item,
-          status: "failed",
-          attempts: (item.attempts || 0) + 1,
-          lastError: err.message || "Validation error, review entry",
-        });
-      } else {
-        remaining.push({
-          ...item,
-          status: "pending",
-          attempts: (item.attempts || 0) + 1,
-          lastError: err.message || "Temporary network error",
-        });
+        continue;
+      }
+
+      if (authExpired) {
+        continue;
+      }
+
+      try {
+        const idempotencyKey = item.idempotencyKey || item.payload?.idempotencyKey || makeIdempotencyKey();
+        await apiClient.createEntry({ ...item.payload, idempotencyKey }, { idempotencyKey });
+        synced += 1;
+        syncedIds.add(item.id);
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 0;
+        // Session expiry / auth errors must keep entries safely queued until user logs back in
+        if (!err?.isNetworkError && (status === 401 || status === 403)) {
+          authExpired = true;
+          updatedById.set(item.id, {
+            ...item,
+            status: "pending",
+            attempts: (item.attempts || 0) + 1,
+            lastError: "Sign in again to sync this queued entry.",
+          });
+          continue;
+        }
+
+        const isPermanentClientError =
+          !err?.isNetworkError && status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (isPermanentClientError) {
+          failed += 1;
+          updatedById.set(item.id, {
+            ...item,
+            status: "failed",
+            attempts: (item.attempts || 0) + 1,
+            lastError: err.message || "Validation error, review entry",
+          });
+        } else {
+          updatedById.set(item.id, {
+            ...item,
+            status: "pending",
+            attempts: (item.attempts || 0) + 1,
+            lastError: err.message || "Temporary network error",
+          });
+        }
       }
     }
-  }
 
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-  window.dispatchEvent(new Event("srutik:queue-change"));
-  return { synced, failed, remaining: remaining.length };
+    // Merge against the latest queue so entries added while syncing are never lost
+    const latest = getOfflineQueue();
+    const merged = latest
+      .filter((item) => !syncedIds.has(item.id))
+      .map((item) => (updatedById.has(item.id) ? updatedById.get(item.id) : item));
+
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(merged));
+    window.dispatchEvent(new Event("srutik:queue-change"));
+    return { synced, failed, remaining: merged.length, authExpired };
+  } finally {
+    isFlushing = false;
+  }
 }
 
 /**

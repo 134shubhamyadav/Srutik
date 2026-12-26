@@ -212,26 +212,55 @@ export default function SrutikAssistant({
       setSpokenBanner(t("assistantMicNotSupported", "Mic is not supported in this browser. Type your question below."));
       return;
     }
+    setSpokenBanner("");
     unlockIndianAudio();
     stopSpeaking();
-    try { recRef.current?.stop(); } catch {}
+    try { recRef.current?.abort(); } catch {}
     const rec = new SpeechRecognition();
     rec.lang = getSpeechLocale(activeLang);
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    let handledFinal = false;
     rec.onstart = () => setListening(true);
     rec.onresult = (evt) => {
-      const txt = Array.from(evt.results).map((r) => r[0].transcript).join(" ");
+      if (handledFinal) return;
+      const txt = Array.from(evt.results).map((r) => r[0]?.transcript || "").join(" ").trim();
       setInput(txt);
       if (evt.results[evt.results.length - 1]?.isFinal) {
+        handledFinal = true;
         setListening(false);
-        handleQuery(txt);
+        if (txt) {
+          handleQuery(txt);
+        } else {
+          setSpokenBanner("No speech detected. Please try again or type below.");
+        }
       }
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (evt) => {
+      setListening(false);
+      const code = evt?.error;
+      if (code === "aborted") return;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setSpokenBanner("Microphone permission denied. Allow mic access in browser settings or type below.");
+      } else if (code === "no-speech") {
+        setSpokenBanner("No speech detected. Tap the mic and speak again.");
+      } else if (code === "audio-capture") {
+        setSpokenBanner("Microphone is unavailable or busy. Close other apps using the mic or type below.");
+      } else if (code === "network") {
+        setSpokenBanner("Network error during voice recognition. Check your connection or type below.");
+      } else {
+        setSpokenBanner("Voice recognition service is unavailable right now. Please type below.");
+      }
+    };
     rec.onend = () => setListening(false);
     recRef.current = rec;
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      recRef.current = null;
+      setSpokenBanner("Could not start microphone. Please wait a second and try again, or type below.");
+    }
   };
   startListeningRef.current = startListening;
 

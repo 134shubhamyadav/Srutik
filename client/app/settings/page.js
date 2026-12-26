@@ -968,14 +968,40 @@ export default function SettingsPage() {
                         id="profile-photo-upload"
                         className="hidden"
                         onChange={(e) => {
-                          const file = e.target.files[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setEditProfilePhoto(reader.result);
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const rawUrl = String(reader.result || "");
+                            const img = new window.Image();
+                            img.onload = () => {
+                              try {
+                                const maxDim = 512;
+                                let { width, height } = img;
+                                if (width > maxDim || height > maxDim) {
+                                  const ratio = Math.min(maxDim / width, maxDim / height);
+                                  width = Math.max(1, Math.round(width * ratio));
+                                  height = Math.max(1, Math.round(height * ratio));
+                                }
+                                const canvas = document.createElement("canvas");
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext("2d");
+                                if (!ctx) {
+                                  setEditProfilePhoto(rawUrl);
+                                  return;
+                                }
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL("image/jpeg", 0.8);
+                                setEditProfilePhoto(compressed);
+                              } catch {
+                                setEditProfilePhoto(rawUrl);
+                              }
                             };
-                            reader.readAsDataURL(file);
-                          }
+                            img.onerror = () => setEditProfilePhoto(rawUrl);
+                            img.src = rawUrl;
+                          };
+                          reader.readAsDataURL(file);
                         }}
                       />
                       <label

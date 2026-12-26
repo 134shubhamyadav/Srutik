@@ -3,12 +3,11 @@
 /**
  * voiceService.js
  *
- * Truthful multi-tier voice transaction parser for Indian merchants:
- *   1. Groq LLM (when GROQ_API_KEY is set) -> source: "groq"
- *   2. Google Gemini LLM (when GEMINI_API_KEY is set) -> source: "gemini"
- *   3. OpenRouter LLM (when OPENROUTER_API_KEY is set) -> source: "openrouter"
- *   4. Mistral LLM (when MISTRAL_API_KEY is set) -> source: "mistral"
- *   5. Deterministic rule-based parser (always available) -> source: "rule-based"
+ * Execution order in processVoiceInput:
+ *   0. Non-entry query check & high-confidence deterministic fast path (<5ms)
+ *   1. Google Gemini LLM (when GEMINI_API_KEY is set) -> source: "gemini"
+ *   2. Parallel race across configured fallbacks (Groq / OpenRouter / Mistral) via Promise.any
+ *   3. Deterministic rule-based fallback -> source: "rule-based"
  *
  * Key guarantees:
  *   - Never invents an amount when extraction fails (returns amount: null + needsClarification: true).
@@ -259,7 +258,12 @@ const NAME_STOPWORDS = new Set([
   "doodh", "milk", "chai", "tea", "nashta", "chawal", "rice", "kiraya", "rent", "petrol", "kharcha", "expense",
   "hafta", "hafte", "hisaab", "hisab", "tarikh", "tareekh", "purana", "kilo", "kg", "g", "ltr", "liter", "bill",
   "bikri", "sales", "galla", "income", "kamai", "aaj", "din", "days", "day", "week", "month", "ji", "bhai",
+  "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "che", "saat", "aath", "nau", "das",
+  "bees", "pachas", "pachaas", "sau", "sow", "hazaar", "hazar", "hajaar", "lakh", "crore",
+  "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "hundred", "thousand",
+  "dedh", "dhai", "sawa", "paune", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
   "आज", "कल", "परसों", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
+  "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "बीस", "पचास", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
 function stripHonorificsAndSuffixes(raw) {
@@ -490,12 +494,12 @@ function classifyType(text, customerName) {
     return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
   }
 
-  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh ne 1000 wapas kiye", "500 jama kiye")
+  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Ramesh ne paanch sau diye", "Suresh ne 1000 wapas kiye")
   const hasPaymentReceived =
     /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
     /जमा|वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)|वसूली|मिला|आया|चुका\s*(?:दिया|दिए)|चुकता|भुगतान|परत\s*(?:दिले|आले)|आले/u.test(lower) ||
-    /\bne\s+(?:[\d₹rs.,\s]+\s+)?(?:diya|diye|bheja)\b/i.test(lower) ||
-    /(?:^|[\s\u0900-\u097F])(?:ने|जी\s+ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिला|दिले)(?=$|[\s.,!?।])/u.test(lower);
+    /\bne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja|bheje|jama|wapas|vapas)\b/i.test(lower) && !/\bne\s+(?:[\w₹.,\s]+\s+)?(?:udhaar|udhar|credit)\s+(?:liya|liye|diya|diye)\b/i.test(lower) ||
+    /(?:^|[\s\u0900-\u097F])(?:ने|जी\s+ने)\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिला|दिले)(?=$|[\s.,!?।])/u.test(lower);
 
   // Explicit credit GIVEN to customer ("Ramesh ko 500 diye", "Ramesh ne udhaar liya", "Ramesh se 1000 lene hain")
   const hasCreditGiven =
@@ -574,6 +578,15 @@ function ruleBasedParse(text, baseDate = new Date()) {
 
   const processed = preProcessText(raw);
 
+  // Detect multiple transactions in one utterance so single-entry mode never
+  // silently drops the second customer or leaks direction words across clauses.
+  const segments = raw
+    .split(/(?:,|\n|;|\band\b|\baur\b|\bani\b|और|तथा|आणि)/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  const amountSegments = segments.filter((seg) => extractAmount(preProcessText(seg)) !== null);
+  const isMultiEntry = amountSegments.length >= 2;
+
   const amount = extractAmount(processed);
   const customerName = extractCustomerName(processed);
   const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
@@ -581,6 +594,7 @@ function ruleBasedParse(text, baseDate = new Date()) {
 
   const resolvedType = cls.type;
   const needsClarification =
+    isMultiEntry ||
     amount === null ||
     !resolvedType ||
     cls.ambiguous ||
@@ -591,10 +605,13 @@ function ruleBasedParse(text, baseDate = new Date()) {
   if (resolvedType && !cls.ambiguous) confidence += 0.25;
   if (cls.isCashbook || customerName) confidence += 0.15;
   if (dueDate) confidence += 0.05;
+  if (isMultiEntry) confidence = Math.min(confidence, 0.45);
   confidence = Math.min(0.95, parseFloat(confidence.toFixed(2)));
 
   let note = raw;
-  if (cls.isAdvance) {
+  if (isMultiEntry) {
+    note = `Multiple entries detected — review separately: ${raw}`;
+  } else if (cls.isAdvance) {
     note = `Advance payment: ${raw}`;
   } else if (/\badjust\b/i.test(raw)) {
     note = `Adjustment against old udhaar: ${raw}`;
@@ -607,6 +624,7 @@ function ruleBasedParse(text, baseDate = new Date()) {
     isCashbook: cls.isCashbook,
     isAdvance: cls.isAdvance,
     isQuery: false,
+    isMultiEntry,
     transactionDate,
     dueDate: resolvedType === "payment" ? null : dueDate,
     note: note.slice(0, 500),

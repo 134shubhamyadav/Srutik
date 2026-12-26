@@ -4,7 +4,7 @@ export default function HeroGraphic() {
   return (
     <div className="relative w-full h-[22vh] min-h-[180px] sm:h-[25vh]">
       <Image 
-        src="/login-graphic.png" 
+        src="/login-graphic.webp" 
         alt="Srutik Merchant Login" 
         fill
         priority

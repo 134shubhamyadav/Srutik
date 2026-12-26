@@ -80,64 +80,69 @@ async function request(endpoint, options = {}) {
   }
 
   const exec = (async () => {
-    const maxAttempts = isGet ? 2 : 1;
-    let response;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      try {
-        response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
-      } catch (networkErr) {
-        if (attempt < maxAttempts) {
+    try {
+      const maxAttempts = isGet ? 2 : 1;
+      let response;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
+        } catch (networkErr) {
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
+          err.isNetworkError = true;
+          err.status = 0;
+          if (!silent) {
+            console.error(`[API network] ${endpoint} →`, err.message);
+          }
+          throw err;
+        }
+
+        if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
           await new Promise((r) => setTimeout(r, 1200));
           continue;
         }
-        const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
-        err.isNetworkError = true;
-        err.status = 0;
-        if (!silent) {
-          console.error(`[API network] ${endpoint} →`, err.message);
+        break;
+      }
+
+      let result = {};
+      try {
+        result = await response.json();
+      } catch {
+        result = {};
+      }
+
+      if (!response.ok) {
+        const err = new Error(result.message || `Request failed (HTTP ${response.status})`);
+        err.status = response.status;
+        err.isNetworkError = false;
+        err.data = result;
+        if (response.status === 401) {
+          responseCache.clear();
+          if (typeof window !== "undefined" && !endpoint.startsWith("/auth/verify-token")) {
+            window.dispatchEvent(new CustomEvent("srutik:unauthorized"));
+          }
+        } else if (!silent) {
+          console.error(`[API ${response.status}] ${endpoint} →`, err.message);
         }
         throw err;
       }
 
-      if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 1200));
-        continue;
+      if (canCache && result?.success !== false) {
+        responseCache.set(cacheKey, { data: result, ts: Date.now() });
       }
-      break;
-    }
-
-    let result = {};
-    try {
-      result = await response.json();
-    } catch {
-      result = {};
-    }
-
-    if (!response.ok) {
-      const err = new Error(result.message || `Request failed (HTTP ${response.status})`);
-      err.status = response.status;
-      err.isNetworkError = false;
-      err.data = result;
-      if (response.status === 401) {
-        responseCache.clear();
-        if (typeof window !== "undefined" && !endpoint.startsWith("/auth/verify-token")) {
-          window.dispatchEvent(new CustomEvent("srutik:unauthorized"));
-        }
-      } else if (!silent) {
-        console.error(`[API ${response.status}] ${endpoint} →`, err.message);
+      return result;
+    } finally {
+      if (canCache) {
+        inFlightGets.delete(cacheKey);
       }
-      throw err;
     }
-
-    if (canCache && result?.success !== false) {
-      responseCache.set(cacheKey, { data: result, ts: Date.now() });
-    }
-    return result;
   })();
 
   if (canCache) {
     inFlightGets.set(cacheKey, exec);
-    exec.finally(() => inFlightGets.delete(cacheKey));
   }
 
   return exec;

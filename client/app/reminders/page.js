@@ -89,7 +89,7 @@ function ReminderCard({ r, i, onEdit, onRefresh, onDelete }) {
                 onClick={handleResend} 
                 className="flex-[2] py-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors outline-none"
               >
-                <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> {r.resendLabel || "Resend"}
+                <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> {r.resendLabel || "Resend"}
               </button>
               <button 
                 onClick={() => onEdit(r)} 
@@ -458,7 +458,7 @@ export default function RemindersPage() {
                     onClick={handleQueueSendNext}
                     className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" />
+                    <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" />
                     {queueIndex + 1 < followUpQueue.length ? "Send & Next" : "Send & Finish"}
                   </button>
                 </div>
@@ -604,7 +604,7 @@ export default function RemindersPage() {
                       : "bg-slate-200 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-800/60 shadow-none cursor-not-allowed"
                   }`}
                 >
-                  <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Send & Save
+                  <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Send & Save
                 </button>
               </div>
             </motion.div>
@@ -674,7 +674,7 @@ export default function RemindersPage() {
                   onClick={handleEditSubmit}
                   className="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-100 dark:shadow-none flex items-center justify-center gap-1.5 cursor-pointer border-0 outline-none focus:outline-none"
                 >
-                  <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Send & Save
+                  <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Send & Save
                 </button>
               </div>
             </motion.div>

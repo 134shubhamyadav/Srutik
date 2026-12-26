@@ -197,6 +197,13 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("srutik:unauthorized", onUnauthorized);
   }, []);
 
+  // 1c. Keep <html lang="..."> aligned with the active merchant language
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const norm = normalizeLangCode(language);
+    document.documentElement.lang = norm === "bho" ? "bho" : norm;
+  }, [language]);
+
   // 2. Protected Route Redirect Guards
   useEffect(() => {
     if (loading) return;
