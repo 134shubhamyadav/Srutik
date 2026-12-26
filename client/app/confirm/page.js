@@ -424,6 +424,11 @@ export default function UnifiedTransactionForm() {
 
     setConfirmed(true);
 
+    const idemKey =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `srk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
     let payload = null;
     try {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(customerName.trim());
@@ -433,6 +438,7 @@ export default function UnifiedTransactionForm() {
         dueDate: !isCashbook && dueDate ? new Date(`${dueDate}T00:00:00+05:30`).toISOString() : null,
         note: note.trim() || (isCashbook ? customerName.trim() : transactionType === "credit" ? "Credit entry" : "Payment received"),
         voiceTranscript: isVoiceEntry ? voiceRawText : "Manual entry creation",
+        idempotencyKey: idemKey,
         ...(proofUrl ? { proofUrl } : {}),
       };
 
@@ -444,7 +450,7 @@ export default function UnifiedTransactionForm() {
         }
       }
 
-      const response = await apiClient.createEntry(payload);
+      const response = await apiClient.createEntry(payload, { idempotencyKey: idemKey });
       if (response.success) {
         localStorage.removeItem('voice_intent');
         localStorage.setItem('recent_transaction', JSON.stringify({

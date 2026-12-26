@@ -21,6 +21,7 @@ export default function OnboardingPage() {
   const [otpError, setOtpError] = useState("");
   const [resendTimer, setResendTimer] = useState(30);
   const [loadingVerify, setLoadingVerify] = useState(false);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
   const [shopName, setShopName] = useState("");
@@ -30,6 +31,8 @@ export default function OnboardingPage() {
   const language = "en";
 
   const otpRefs = [useRef(null), useRef(null), useRef(null), useRef(null), useRef(null), useRef(null)];
+  const verifyingOtpRef = useRef(false);
+  const verifiedPhoneCredRef = useRef(null);
 
   useEffect(() => {
     apiClient.ping();
@@ -57,7 +60,24 @@ export default function OnboardingPage() {
   }, [step, resendTimer]);
 
   const handleOtpChange = async (index, value) => {
+    const digitsOnly = String(value || "").replace(/\D/g, "");
+    if (digitsOnly.length > 1) {
+      const chars = digitsOnly.slice(0, 6).split("");
+      const nextOtp = ["", "", "", "", "", ""];
+      chars.forEach((ch, idx) => {
+        nextOtp[idx] = ch;
+      });
+      setOtpError("");
+      setOtp(nextOtp);
+      const focusIdx = Math.min(chars.length, 5);
+      otpRefs[focusIdx].current?.focus();
+      if (nextOtp.every((val) => val !== "")) {
+        handleVerifyOtp(nextOtp.join(""));
+      }
+      return;
+    }
     if (value && !/^\d$/.test(value)) return;
+    setOtpError("");
     const newOtp = [...otp];
     newOtp[index] = value;
     setOtp(newOtp);
@@ -74,8 +94,10 @@ export default function OnboardingPage() {
   };
 
   const triggerGoogleAuth = async () => {
+    if (loadingGoogle) return;
     try {
       setOtpError("");
+      setLoadingGoogle(true);
       const firebaseAuth = await getFirebaseAuth();
       if (!firebaseAuth) {
         const demoAllowed = await isDemoAuthAllowed();
@@ -101,7 +123,13 @@ export default function OnboardingPage() {
         window.location.href = "/dashboard";
       }
     } catch (err) {
-      setOtpError("Login failed: " + err.message);
+      if (err?.code === "auth/popup-closed-by-user" || err?.code === "auth/cancelled-popup-request") {
+        setOtpError("Google sign-in was cancelled.");
+      } else {
+        setOtpError("Login failed: " + (err?.message || "Please try again."));
+      }
+    } finally {
+      setLoadingGoogle(false);
     }
   };
 
@@ -112,9 +140,10 @@ export default function OnboardingPage() {
 
   const handleMobileSubmit = async (e) => {
     e.preventDefault();
-    if (mobileNumber.length !== 10) return;
+    if (mobileNumber.length !== 10 || loadingVerify) return;
     setOtpError("");
     setLoadingVerify(true);
+    verifiedPhoneCredRef.current = null;
 
     const demoAllowed = await isDemoAuthAllowed();
     const DEMO_NUMBERS = ["9999999999", "8888888888", "1234567890", "1111111111", "0000000000"];
@@ -139,7 +168,9 @@ export default function OnboardingPage() {
           window.confirmationResult = {
             confirm: async (code) => {
               if (code !== FIREBASE_TEST_NUMBERS[mobileNumber]) {
-                throw new Error("Invalid test OTP");
+                const invalidErr = new Error("Invalid test OTP");
+                invalidErr.code = "auth/invalid-verification-code";
+                throw invalidErr;
               }
               return { user: { getIdToken: async () => `demo-${mobileNumber}` } };
             },
@@ -173,31 +204,61 @@ export default function OnboardingPage() {
       setOtp(["", "", "", "", "", ""]);
       setStep("otp-verify");
     } catch (err) {
-      setOtpError("Could not send OTP: " + err.message);
+      setOtpError("Could not send OTP: " + (err?.message || "Please try again."));
     } finally {
       setLoadingVerify(false);
     }
   };
 
   const handleVerifyOtp = async (submittedOtp) => {
+    if (verifyingOtpRef.current) return;
     const finalOtp = submittedOtp || otp.join("");
     if (finalOtp.length !== 6) return;
+    verifyingOtpRef.current = true;
     setOtpError("");
     setIsVerifyingOtp(true);
     try {
-      if (!window.confirmationResult) throw new Error("Please request OTP again.");
-      const credential = await window.confirmationResult.confirm(finalOtp);
-      const idToken = await credential.user.getIdToken();
+      let idToken;
+      const cachedCred = verifiedPhoneCredRef.current;
+      if (cachedCred && cachedCred.phone === mobileNumber && cachedCred.otp === finalOtp) {
+        idToken = await cachedCred.user.getIdToken();
+      } else {
+        if (!window.confirmationResult) throw new Error("OTP session expired. Please request a new OTP.");
+        const credential = await window.confirmationResult.confirm(finalOtp);
+        verifiedPhoneCredRef.current = { phone: mobileNumber, otp: finalOtp, user: credential.user };
+        idToken = await credential.user.getIdToken();
+      }
+
       const profile = await loginWithFirebaseToken(idToken);
-      if (profile.onboardingIncomplete) {
+      if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
         setOwnerName(profile.name || "");
+        setShopName(profile.shopName || "");
+        setBusinessType(profile.businessType || "Kirana");
+        setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
         setStep("merchant-setup");
       } else {
         window.location.href = "/dashboard";
       }
-    } catch {
-      setOtpError("Invalid OTP code. Please check and try again.");
+    } catch (err) {
+      const code = err?.code || "";
+      if (code === "auth/invalid-verification-code" || err?.message === "Invalid test OTP") {
+        if (FIREBASE_TEST_NUMBERS[mobileNumber] === finalOtp) {
+          setOtpError(
+            `OTP ${finalOtp} was rejected by Firebase. Ensure +91 ${mobileNumber} (code ${finalOtp}) is added in Firebase Console → Phone → Testing.`
+          );
+        } else {
+          setOtpError("Invalid OTP code. Please check and try again.");
+        }
+      } else if (code === "auth/code-expired" || code === "auth/session-expired") {
+        verifiedPhoneCredRef.current = null;
+        setOtpError("OTP session expired. Please tap Resend Code.");
+      } else if (code === "auth/too-many-requests") {
+        setOtpError("Too many attempts. Please wait a minute and try again.");
+      } else {
+        setOtpError("Login failed: " + (err?.message || "Could not complete sign-in. Please try again."));
+      }
     } finally {
+      verifyingOtpRef.current = false;
       setIsVerifyingOtp(false);
     }
   };
@@ -206,19 +267,39 @@ export default function OnboardingPage() {
     setOtpError("");
     setResendTimer(30);
     setOtp(["", "", "", "", "", ""]);
+    verifiedPhoneCredRef.current = null;
     try {
       const firebaseAuth = await getFirebaseAuth();
       if (!firebaseAuth) {
+        if (await isDemoAuthAllowed() && FIREBASE_TEST_NUMBERS[mobileNumber]) {
+          window.confirmationResult = {
+            confirm: async (code) => {
+              if (code !== FIREBASE_TEST_NUMBERS[mobileNumber]) {
+                const invalidErr = new Error("Invalid test OTP");
+                invalidErr.code = "auth/invalid-verification-code";
+                throw invalidErr;
+              }
+              return { user: { getIdToken: async () => `demo-${mobileNumber}` } };
+            },
+          };
+          return;
+        }
         setOtpError("Mobile OTP authentication is not configured yet. Please contact support.");
         return;
       }
-      if (!window.recaptchaVerifier) {
-        window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
+      if (window.recaptchaVerifier) {
+        try {
+          window.recaptchaVerifier.clear();
+        } catch {
+          // ignore stale verifier cleanup error
+        }
+        window.recaptchaVerifier = null;
       }
+      window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
       const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, window.recaptchaVerifier);
       window.confirmationResult = confirmationResult;
     } catch (err) {
-      setOtpError("Could not resend OTP: " + err.message);
+      setOtpError("Could not resend OTP: " + (err?.message || "Please try again."));
     }
   };
 
@@ -388,10 +469,11 @@ export default function OnboardingPage() {
 
                 <button
                   onClick={triggerGoogleAuth}
-                  className="w-full py-3.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-sm rounded-2xl flex items-center justify-center gap-3 cursor-pointer transition-colors"
+                  disabled={loadingGoogle}
+                  className="w-full py-3.5 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-200 font-bold text-sm rounded-2xl flex items-center justify-center gap-3 cursor-pointer transition-colors"
                 >
                   <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="G" className="w-5 h-5" />
-                  Continue with Google
+                  {loadingGoogle ? "Signing in..." : "Continue with Google"}
                 </button>
               </div>
             </motion.div>
@@ -474,7 +556,10 @@ export default function OnboardingPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""))}
+                    onClick={() => {
+                      setOtpError("");
+                      setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""));
+                    }}
                     className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
                   >
                     Fill OTP

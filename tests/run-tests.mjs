@@ -363,3 +363,273 @@ test("srutikSlm.js: denies weather/nearby/general queries and allows shop querie
   assert.ok(extRoutes.includes('intent: "off_topic"'), "server extendedRoutes must return intent: off_topic");
 });
 
+// ─── 11. Idempotency & Standalone Transaction Fallback Tests ─────────────────
+test("Idempotency & standalone DB transaction fallback guarantees", async (t) => {
+  let hasMongoose = true;
+  try {
+    require.resolve("mongoose", { paths: [path.resolve("server")] });
+  } catch {
+    hasMongoose = false;
+  }
+
+  // Always verify schema/service invariants in source
+  const entryModelSrc = fs.readFileSync(path.resolve("server/models/Entry.js"), "utf8");
+  assert.ok(entryModelSrc.includes("deletedAt: null"), "Entry unique idempotency index must filter deletedAt: null");
+  const idemModelSrc = fs.readFileSync(path.resolve("server/models/IdempotencyKey.js"), "utf8");
+  assert.ok(idemModelSrc.includes("expireAfterSeconds: 0"), "IdempotencyKey must define TTL index");
+  assert.ok(idemModelSrc.includes("userId: 1, scope: 1, key: 1"), "IdempotencyKey must define unique scoped index");
+
+  const dbSrc = fs.readFileSync(path.resolve("server/config/db.js"), "utf8");
+  assert.ok(dbSrc.includes("fixEntryIndexes"), "db.js must sync Entry & IdempotencyKey indexes on connect");
+  assert.ok(dbSrc.includes("isTransactionUnsupportedError"), "db.js must detect standalone transaction errors");
+
+  const paySrc = fs.readFileSync(path.resolve("server/services/paymentService.js"), "utf8");
+  assert.ok(paySrc.includes("err.code === 11000"), "paymentService must recover from E11000 races");
+  assert.ok(paySrc.includes("healLedger: true"), "paymentService must reconcile ledger on standalone crash recovery");
+
+  const fallbackApiSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
+  assert.ok(
+    fallbackApiSrc.includes(":pay:${idemKey}"),
+    "Next.js fallback /pay route must deduplicate idempotencyKey"
+  );
+
+  if (!hasMongoose) {
+    t.diagnostic("Skipped live mongoose transaction/paymentService mock tests because server/node_modules is not installed.");
+    return;
+  }
+
+  const mongoose = require("mongoose");
+  const connectDB = require("../server/config/db.js");
+  const Entry = require("../server/models/Entry.js");
+  const Customer = require("../server/models/Customer.js");
+  const AuditLog = require("../server/models/AuditLog.js");
+  const IdempotencyKey = require("../server/models/IdempotencyKey.js");
+  const { processPayment } = require("../server/services/paymentService.js");
+
+  // Verify Entry & IdempotencyKey Mongoose index definitions directly
+  const entryIndexes = Entry.schema.indexes();
+  const entryIdemIdx = entryIndexes.find(([fields]) => fields.userId === 1 && fields.idempotencyKey === 1);
+  assert.ok(entryIdemIdx, "Entry schema must have { userId: 1, idempotencyKey: 1 } index");
+  assert.equal(entryIdemIdx[1].unique, true);
+  assert.deepEqual(entryIdemIdx[1].partialFilterExpression, {
+    idempotencyKey: { $type: "string" },
+    deletedAt: null,
+  });
+
+  // Verify runWithOptionalTransaction falls back cleanly on standalone code 20 error
+  const origReadyState = Object.getOwnPropertyDescriptor(mongoose.connection, "readyState");
+  const origStartSession = mongoose.startSession;
+  try {
+    Object.defineProperty(mongoose.connection, "readyState", { configurable: true, get: () => 1 });
+    connectDB.setTransactionsSupported(true);
+
+    let sessionCalls = 0;
+    mongoose.startSession = async () => ({
+      startTransaction() {},
+      async commitTransaction() {},
+      async abortTransaction() {},
+      endSession() {},
+    });
+
+    const fallbackOut = await connectDB.runWithOptionalTransaction(async (session) => {
+      sessionCalls += 1;
+      if (session) {
+        const err = new Error("Transaction numbers are only allowed on a replica set member or mongos");
+        err.code = 20;
+        throw err;
+      }
+      return "saved-without-tx";
+    });
+    assert.equal(fallbackOut, "saved-without-tx");
+    assert.equal(sessionCalls, 2);
+    assert.equal(connectDB.isTransactionsSupported(), false);
+
+    // Verify WriteConflict (TransientTransactionError) retries cleanly
+    connectDB.setTransactionsSupported(true);
+    let conflictAttempts = 0;
+    const retryOut = await connectDB.runWithOptionalTransaction(async () => {
+      conflictAttempts += 1;
+      if (conflictAttempts === 1) {
+        const err = new Error("WriteConflict");
+        err.code = 112;
+        throw err;
+      }
+      return "committed-on-retry";
+    });
+    assert.equal(retryOut, "committed-on-retry");
+    assert.equal(conflictAttempts, 2);
+
+    // Verify concurrent ₹6,000 payment race only creates ONE payment (never ₹12,000)
+    connectDB.setTransactionsSupported(false);
+    const userId = "64a1b2c3d4e5f60708091001";
+    const customerId = "64a1b2c3d4e5f60708091002";
+    const creditId = "64a1b2c3d4e5f60708091003";
+
+    const origFindOneEntry = Entry.findOne;
+    const origFindEntry = Entry.find;
+    const origFindByIdEntry = Entry.findById;
+    const origCreateEntry = Entry.create;
+    const origBulkWriteEntry = Entry.bulkWrite;
+    const origFindOneCustomer = Customer.findOne;
+    const origFindByIdCustomer = Customer.findById;
+    const origFindByIdAndUpdateCustomer = Customer.findByIdAndUpdate;
+    const origFindOneAndUpdateCustomer = Customer.findOneAndUpdate;
+    const origCreateAudit = AuditLog.create;
+    const origCreateIdem = IdempotencyKey.create;
+    const origFindOneIdem = IdempotencyKey.findOne;
+    const origUpdateOneIdem = IdempotencyKey.updateOne;
+
+    const makeQuery = (resolver) => {
+      const q = {
+        sort() {
+          return q;
+        },
+        session() {
+          return q;
+        },
+        lean() {
+          return q;
+        },
+        then(resolve, reject) {
+          return Promise.resolve().then(resolver).then(resolve, reject);
+        },
+      };
+      return q;
+    };
+
+    try {
+      const claims = new Map();
+      const createdPayments = [];
+      const creditDoc = {
+        _id: creditId,
+        userId,
+        customerId,
+        type: "credit",
+        amount: 6000,
+        amountPaise: 600000,
+        remainingAmount: 6000,
+        remainingPaise: 600000,
+        status: "pending",
+        createdAt: new Date("2026-05-01T10:00:00Z"),
+      };
+      const customerDoc = {
+        _id: customerId,
+        userId,
+        totalOwed: 6000,
+        totalOwedPaise: 600000,
+        advanceBalance: 0,
+        advancePaise: 0,
+        riskScore: "low",
+      };
+
+      let initialLookupCount = 0;
+      Entry.findOne = (filter) =>
+        makeQuery(() => {
+          if (filter.type === "credit") return creditDoc;
+          if (filter._id && createdPayments[0] && String(filter._id) === String(createdPayments[0]._id)) {
+            return createdPayments[0];
+          }
+          if (filter.idempotencyKey) {
+            initialLookupCount += 1;
+            // Simulate BOTH concurrent requests passing the initial lookup before either inserts
+            if (initialLookupCount <= 2) return null;
+            return createdPayments.find((p) => p.idempotencyKey === filter.idempotencyKey) || null;
+          }
+          return null;
+        });
+      Entry.find = () => makeQuery(() => [creditDoc, ...createdPayments]);
+      Entry.findById = () => makeQuery(() => creditDoc);
+      Entry.bulkWrite = async () => ({});
+      Entry.create = async (docs) => {
+        const doc = { _id: "64a1b2c3d4e5f60708091004", ...docs[0] };
+        if (createdPayments.some((p) => p.idempotencyKey === doc.idempotencyKey)) {
+          const dup = new Error("E11000 duplicate key");
+          dup.code = 11000;
+          throw dup;
+        }
+        createdPayments.push(doc);
+        return [doc];
+      };
+      Customer.findOne = () => makeQuery(() => customerDoc);
+      Customer.findById = () => makeQuery(() => customerDoc);
+      Customer.findByIdAndUpdate = (_id, upd) =>
+        makeQuery(() => {
+          if (upd?.$set) Object.assign(customerDoc, upd.$set);
+          return customerDoc;
+        });
+      Customer.findOneAndUpdate = async (_f, upd) => {
+        Object.assign(customerDoc, upd.$set);
+        return customerDoc;
+      };
+      AuditLog.create = async () => [{}];
+
+      IdempotencyKey.create = async (doc) => {
+        const k = `${doc.userId}:${doc.scope}:${doc.key}`;
+        if (claims.has(k)) {
+          const dup = new Error("E11000 duplicate key");
+          dup.code = 11000;
+          throw dup;
+        }
+        const saved = { _id: "64a1b2c3d4e5f60708091005", ...doc };
+        claims.set(k, saved);
+        return saved;
+      };
+      IdempotencyKey.findOne = async (filter) => {
+        if (filter._id) {
+          for (const v of claims.values()) if (v._id === filter._id) return v;
+          return null;
+        }
+        return claims.get(`${filter.userId}:${filter.scope}:${filter.key}`) || null;
+      };
+      IdempotencyKey.updateOne = async (filter, upd) => {
+        for (const v of claims.values()) {
+          if (v._id === filter._id) Object.assign(v, upd.$set);
+        }
+        return { modifiedCount: 1 };
+      };
+
+      const [rA, rB] = await Promise.all([
+        processPayment({
+          entryId: creditId,
+          amountPaid: 6000,
+          paymentMethod: "upi",
+          userId,
+          idempotencyKey: "idem-glitch-6000",
+        }),
+        processPayment({
+          entryId: creditId,
+          amountPaid: 6000,
+          paymentMethod: "upi",
+          userId,
+          idempotencyKey: "idem-glitch-6000",
+        }),
+      ]);
+
+      assert.equal(createdPayments.length, 1, "Only ONE ₹6,000 payment must ever be inserted");
+      assert.equal(createdPayments[0].amountPaise, 600000);
+      assert.equal(customerDoc.totalOwedPaise, 0);
+      assert.equal(Boolean(rA.summary.deduplicated) !== Boolean(rB.summary.deduplicated), true);
+    } finally {
+      Entry.findOne = origFindOneEntry;
+      Entry.find = origFindEntry;
+      Entry.findById = origFindByIdEntry;
+      Entry.create = origCreateEntry;
+      Entry.bulkWrite = origBulkWriteEntry;
+      Customer.findOne = origFindOneCustomer;
+      Customer.findById = origFindByIdCustomer;
+      Customer.findByIdAndUpdate = origFindByIdAndUpdateCustomer;
+      Customer.findOneAndUpdate = origFindOneAndUpdateCustomer;
+      AuditLog.create = origCreateAudit;
+      IdempotencyKey.create = origCreateIdem;
+      IdempotencyKey.findOne = origFindOneIdem;
+      IdempotencyKey.updateOne = origUpdateOneIdem;
+    }
+  } finally {
+    mongoose.startSession = origStartSession;
+    if (origReadyState) {
+      Object.defineProperty(mongoose.connection, "readyState", origReadyState);
+    }
+  }
+});
+
+

@@ -175,6 +175,11 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
           ? "Credit entry"
           : "Payment received"),
       voiceTranscript: draft.raw || "Voice assistant entry",
+      idempotencyKey:
+        draft.idempotencyKey ||
+        (typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `srk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`),
     };
     if (!isCashbook) {
       payload.customerName = partyName;
@@ -185,7 +190,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
     const amtText = parsedAmount.toLocaleString("en-IN");
 
     try {
-      const response = await apiClient.createEntry(payload);
+      const response = await apiClient.createEntry(payload, { idempotencyKey: payload.idempotencyKey });
       if (response?.success) {
         const savedEntryId = response.data?.entry?._id || null;
         const savedReceiptId = response.data?.receipt?.receiptId || null;

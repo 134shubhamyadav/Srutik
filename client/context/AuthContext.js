@@ -171,7 +171,6 @@ export function AuthProvider({ children }) {
 
   const loginWithFirebaseToken = async (idToken) => {
     try {
-      setLoading(true);
       const response = await apiClient.verifyToken(idToken);
       if (response.success && response.data) {
         const { token: sessionToken, user: profile } = response.data;
@@ -187,13 +186,11 @@ export function AuthProvider({ children }) {
           localStorage.setItem("srutik_lang", norm);
         }
         setUser(profile);
-        setLoading(false);
         return profile;
       }
       throw new Error(response.message || "Token verification rejected");
     } catch (err) {
       clearSession();
-      setLoading(false);
       throw err;
     }
   };

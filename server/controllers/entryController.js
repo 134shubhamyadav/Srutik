@@ -10,13 +10,20 @@
  */
 
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const Entry = require("../models/Entry");
 const Customer = require("../models/Customer");
 const AuditLog = require("../models/AuditLog");
 const User = require("../models/User");
+const IdempotencyKey = require("../models/IdempotencyKey");
+const connectDB = require("../config/db");
 const asyncHandler = require("../middleware/asyncHandler");
 const { calculateRisk } = require("../services/riskService");
-const { processPayment, reconcileCustomerLedger } = require("../services/paymentService");
+const {
+  processPayment,
+  reconcileCustomerLedger,
+  normalizeIdempotencyKey,
+} = require("../services/paymentService");
 const { generateReceipt } = require("../services/receiptService");
 const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../utils/money");
 const { normalizeIndianPhone10 } = require("../utils/phone");
@@ -109,9 +116,8 @@ const createEntry = asyncHandler(async (req, res) => {
   } = req.body || {};
 
   const idempotencyKey =
-    (typeof req.headers["idempotency-key"] === "string" && req.headers["idempotency-key"].trim()) ||
-    (typeof bodyIdempKey === "string" && bodyIdempKey.trim()) ||
-    null;
+    normalizeIdempotencyKey(req.headers["idempotency-key"]) ||
+    normalizeIdempotencyKey(bodyIdempKey);
 
   if (!type || !ALLOWED_TYPES.includes(type)) {
     return res.status(400).json({
@@ -145,37 +151,50 @@ const createEntry = asyncHandler(async (req, res) => {
 
   // Cashbook entries require NO customer (fixes SRK-012)
   if (isCashbook) {
-    const entry = await Entry.create({
-      customerId: null,
-      userId,
-      amountPaise: amtCheck.amountPaise,
-      amount: amtCheck.amountRupees,
-      remainingPaise: 0,
-      remainingAmount: 0,
-      type,
-      status: "paid",
-      settledAt: new Date(),
-      paymentMethod,
-      dueDate: parsedDueDate,
-      note: note ? String(note).trim().slice(0, 500) : null,
-      voiceTranscript: voiceTranscript ? String(voiceTranscript).trim().slice(0, 1000) : null,
-      proofUrl: proofUrl || null,
-      recordedBy: req.user.actorName || "Owner Desk",
-      recordedByRole: req.user.role === "munim" ? "munim" : "owner",
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
+    try {
+      const entry = await Entry.create({
+        customerId: null,
+        userId,
+        amountPaise: amtCheck.amountPaise,
+        amount: amtCheck.amountRupees,
+        remainingPaise: 0,
+        remainingAmount: 0,
+        type,
+        status: "paid",
+        settledAt: new Date(),
+        paymentMethod,
+        dueDate: parsedDueDate,
+        note: note ? String(note).trim().slice(0, 500) : null,
+        voiceTranscript: voiceTranscript ? String(voiceTranscript).trim().slice(0, 1000) : null,
+        proofUrl: proofUrl || null,
+        recordedBy: req.user.actorName || "Owner Desk",
+        recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
 
-    await AuditLog.create({
-      userId,
-      actorName: req.user.actorName || "Owner Desk",
-      actorRole: req.user.role === "munim" ? "munim" : "owner",
-      action: "entry.create",
-      entityType: "Entry",
-      entityId: String(entry._id),
-      summary: `${type} ₹${amtCheck.amountRupees}${entry.note ? ` — ${entry.note}` : ""}`,
-    });
+      await AuditLog.create({
+        userId,
+        actorName: req.user.actorName || "Owner Desk",
+        actorRole: req.user.role === "munim" ? "munim" : "owner",
+        action: "entry.create",
+        entityType: "Entry",
+        entityId: String(entry._id),
+        summary: `${type} ₹${amtCheck.amountRupees}${entry.note ? ` — ${entry.note}` : ""}`,
+      });
 
-    return res.status(201).json({ success: true, data: { entry } });
+      return res.status(201).json({ success: true, data: { entry } });
+    } catch (err) {
+      if (err.code === 11000 && idempotencyKey) {
+        const winning = await Entry.findOne({ userId, idempotencyKey, deletedAt: null });
+        if (winning) {
+          return res.status(200).json({
+            success: true,
+            data: { entry: winning, customer: null, deduplicated: true },
+          });
+        }
+      }
+      throw err;
+    }
   }
 
   // Ledger entry (credit / payment / adjustment) requires customer
@@ -195,88 +214,170 @@ const createEntry = asyncHandler(async (req, res) => {
     }
   }
 
-  let session = null;
-  let useTx = false;
-  try {
-    session = await mongoose.startSession();
-    session.startTransaction();
-    useTx = true;
-  } catch {
-    session = null;
-    useTx = false;
+  let claimDoc = null;
+  if (idempotencyKey) {
+    const entryHash = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          customerId: customerId || null,
+          customerName: customerName ? String(customerName).trim().toLowerCase() : null,
+          type,
+          amountPaise: amtCheck.amountPaise,
+        })
+      )
+      .digest("hex");
+
+    for (let claimTry = 0; claimTry < 2; claimTry += 1) {
+      try {
+        claimDoc = await IdempotencyKey.create({
+          userId,
+          scope: "entry",
+          key: idempotencyKey,
+          requestHash: entryHash,
+          status: "processing",
+        });
+        break;
+      } catch (claimErr) {
+        if (claimErr.code !== 11000) throw claimErr;
+        const existingClaim = await IdempotencyKey.findOne({
+          userId,
+          scope: "entry",
+          key: idempotencyKey,
+        });
+        if (existingClaim && existingClaim.requestHash !== entryHash) {
+          return res.status(409).json({
+            success: false,
+            message: "Idempotency key was already used for a different entry.",
+          });
+        }
+        if (existingClaim?.status === "completed" && existingClaim.entryId) {
+          const winning = await Entry.findOne({
+            _id: existingClaim.entryId,
+            userId,
+            deletedAt: null,
+          }).populate("customerId", "name phone totalOwed totalOwedPaise advanceBalance riskScore");
+          if (winning) {
+            return res.status(200).json({
+              success: true,
+              data: { entry: winning, customer: winning.customerId || null, deduplicated: true },
+            });
+          }
+          await IdempotencyKey.deleteOne({ _id: existingClaim._id });
+          continue;
+        }
+        if (existingClaim?.status === "processing") {
+          for (let poll = 0; poll < 4; poll += 1) {
+            await new Promise((r) => setTimeout(r, 80));
+            const polledEntry = await Entry.findOne({
+              userId,
+              idempotencyKey,
+              deletedAt: null,
+            }).populate("customerId", "name phone totalOwed totalOwedPaise advanceBalance riskScore");
+            if (polledEntry) {
+              if (polledEntry.customerId?._id) {
+                await reconcileCustomerLedger(polledEntry.customerId._id);
+              }
+              return res.status(200).json({
+                success: true,
+                data: {
+                  entry: polledEntry,
+                  customer: polledEntry.customerId || null,
+                  deduplicated: true,
+                },
+              });
+            }
+          }
+          return res.status(409).json({
+            success: false,
+            message: "Duplicate entry request is already in progress. Please retry shortly.",
+          });
+        }
+      }
+    }
   }
 
   try {
-    const resolved = await resolveCustomer(
-      { customerId, customerName, userId, phone },
-      useTx ? session : null,
-      res
-    );
-    if (!resolved) {
-      if (useTx && session) {
-        await session.abortTransaction();
-        session.endSession();
+    const txOut = await connectDB.runWithOptionalTransaction(async (session) => {
+      const resolved = await resolveCustomer(
+        { customerId, customerName, userId, phone },
+        session,
+        res
+      );
+      if (!resolved) {
+        return { abortedResponseSent: true };
+      }
+
+      const { customer, isNew } = resolved;
+      // Server always derives authoritative initial status (SRK-021)
+      const serverStatus =
+        type === "credit"
+          ? parsedDueDate && parsedDueDate.getTime() < Date.now()
+            ? "overdue"
+            : "pending"
+          : "paid";
+
+      const [entry] = await Entry.create(
+        [
+          {
+            customerId: customer._id,
+            userId,
+            amountPaise: amtCheck.amountPaise,
+            amount: amtCheck.amountRupees,
+            remainingPaise: type === "credit" ? amtCheck.amountPaise : 0,
+            remainingAmount: type === "credit" ? amtCheck.amountRupees : 0,
+            type,
+            status: serverStatus,
+            settledAt: type === "payment" ? new Date() : null,
+            paymentMethod,
+            dueDate: parsedDueDate,
+            note: note ? String(note).trim().slice(0, 500) : null,
+            voiceTranscript: voiceTranscript ? String(voiceTranscript).trim().slice(0, 1000) : null,
+            proofUrl: proofUrl || null,
+            recordedBy: req.user.actorName || "Owner Desk",
+            recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      const balances = await reconcileCustomerLedger(customer._id, session);
+
+      await AuditLog.create(
+        [
+          {
+            userId,
+            actorName: req.user.actorName || "Owner Desk",
+            actorRole: req.user.role === "munim" ? "munim" : "owner",
+            action: "entry.create",
+            entityType: "Entry",
+            entityId: String(entry._id),
+            summary: `${type} ₹${amtCheck.amountRupees} for ${customer.name}`,
+            metadata: { amountPaise: amtCheck.amountPaise, type, customerId: String(customer._id) },
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      return { abortedResponseSent: false, entry, customer, isNew, balances };
+    });
+
+    if (txOut.abortedResponseSent) {
+      if (claimDoc) {
+        await IdempotencyKey.deleteOne({ _id: claimDoc._id, status: "processing" }).catch(() => {});
       }
       return;
     }
 
-    const { customer, isNew } = resolved;
-    // Server always derives authoritative initial status (SRK-021)
-    const serverStatus =
-      type === "credit"
-        ? parsedDueDate && parsedDueDate.getTime() < Date.now()
-          ? "overdue"
-          : "pending"
-        : "paid";
-
-    const [entry] = await Entry.create(
-      [
-        {
-          customerId: customer._id,
-          userId,
-          amountPaise: amtCheck.amountPaise,
-          amount: amtCheck.amountRupees,
-          remainingPaise: type === "credit" ? amtCheck.amountPaise : 0,
-          remainingAmount: type === "credit" ? amtCheck.amountRupees : 0,
-          type,
-          status: serverStatus,
-          settledAt: type === "payment" ? new Date() : null,
-          paymentMethod,
-          dueDate: parsedDueDate,
-          note: note ? String(note).trim().slice(0, 500) : null,
-          voiceTranscript: voiceTranscript ? String(voiceTranscript).trim().slice(0, 1000) : null,
-          proofUrl: proofUrl || null,
-          recordedBy: req.user.actorName || "Owner Desk",
-          recordedByRole: req.user.role === "munim" ? "munim" : "owner",
-          ...(idempotencyKey ? { idempotencyKey } : {}),
-        },
-      ],
-      useTx ? { session } : {}
-    );
-
-    const balances = await reconcileCustomerLedger(customer._id, useTx ? session : null);
-
-    await AuditLog.create(
-      [
-        {
-          userId,
-          actorName: req.user.actorName || "Owner Desk",
-          actorRole: req.user.role === "munim" ? "munim" : "owner",
-          action: "entry.create",
-          entityType: "Entry",
-          entityId: String(entry._id),
-          summary: `${type} ₹${amtCheck.amountRupees} for ${customer.name}`,
-          metadata: { amountPaise: amtCheck.amountPaise, type, customerId: String(customer._id) },
-        },
-      ],
-      useTx ? { session } : {}
-    );
-
-    if (useTx && session) {
-      await session.commitTransaction();
-      session.endSession();
+    if (claimDoc) {
+      await IdempotencyKey.updateOne(
+        { _id: claimDoc._id },
+        { $set: { status: "completed", entryId: txOut.entry._id } }
+      );
     }
 
+    const { entry, customer, isNew, balances } = txOut;
     const riskScore = await calculateRisk(customer._id);
     const populated = await Entry.findById(entry._id).populate(
       "customerId",
@@ -301,11 +402,29 @@ const createEntry = asyncHandler(async (req, res) => {
       },
     });
   } catch (err) {
-    if (useTx && session) {
-      try {
-        await session.abortTransaction();
-        session.endSession();
-      } catch {}
+    if (err.code === 11000 && idempotencyKey) {
+      const winning = await Entry.findOne({ userId, idempotencyKey, deletedAt: null }).populate(
+        "customerId",
+        "name phone totalOwed totalOwedPaise advanceBalance riskScore"
+      );
+      if (winning) {
+        if (winning.customerId?._id) {
+          await reconcileCustomerLedger(winning.customerId._id);
+        }
+        if (claimDoc) {
+          await IdempotencyKey.updateOne(
+            { _id: claimDoc._id },
+            { $set: { status: "completed", entryId: winning._id } }
+          ).catch(() => {});
+        }
+        return res.status(200).json({
+          success: true,
+          data: { entry: winning, customer: winning.customerId || null, deduplicated: true },
+        });
+      }
+    }
+    if (claimDoc) {
+      await IdempotencyKey.deleteOne({ _id: claimDoc._id, status: "processing" }).catch(() => {});
     }
     throw err;
   }
@@ -584,23 +703,25 @@ const updateEntryStatus = asyncHandler(async (req, res) => {
 // POST /api/entries/:id/pay
 const makePayment = asyncHandler(async (req, res) => {
   const { paidAmount, paymentMethod, paymentMode, idempotencyKey } = req.body || {};
+  const resolvedKey =
+    normalizeIdempotencyKey(req.headers["idempotency-key"]) ||
+    normalizeIdempotencyKey(idempotencyKey);
+
   const result = await processPayment({
     entryId: req.params.id,
     amountPaid: paidAmount,
     paymentMethod: paymentMethod || paymentMode || "cash",
     userId: req.user.id,
     actor: { name: req.user.actorName || "Owner Desk", role: req.user.role || "owner" },
-    idempotencyKey:
-      (typeof req.headers["idempotency-key"] === "string" && req.headers["idempotency-key"].trim()) ||
-      idempotencyKey ||
-      null,
+    idempotencyKey: resolvedKey,
   });
 
+  const customerId = result.updatedEntry?.customerId || result.paymentEntry?.customerId;
   const [customer, merchant] = await Promise.all([
-    Customer.findOne({ _id: result.updatedEntry.customerId, userId: req.user.id }),
+    customerId ? Customer.findOne({ _id: customerId, userId: req.user.id }) : null,
     User.findById(req.user.id).select("shopName upiId"),
   ]);
-  const receipt = generateReceipt(result.updatedEntry, customer, merchant);
+  const receipt = generateReceipt(result.updatedEntry || result.paymentEntry, customer, merchant);
 
   return res.status(200).json({
     success: true,

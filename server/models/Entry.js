@@ -130,6 +130,10 @@ const entrySchema = new mongoose.Schema(
 );
 
 entrySchema.pre("validate", function (next) {
+  if (typeof this.idempotencyKey === "string") {
+    const trimmed = this.idempotencyKey.trim();
+    this.idempotencyKey = trimmed || undefined;
+  }
   if (this.amountPaise === undefined && this.amount !== undefined) {
     this.amountPaise = Math.round(Number(this.amount) * 100);
   }
@@ -145,12 +149,15 @@ entrySchema.pre("validate", function (next) {
   next();
 });
 
-// Unique idempotency key per merchant prevents duplicate offline retries
+// Unique idempotency key per merchant prevents duplicate offline/concurrent retries
 entrySchema.index(
   { userId: 1, idempotencyKey: 1 },
   {
     unique: true,
-    partialFilterExpression: { idempotencyKey: { $type: "string" } },
+    partialFilterExpression: {
+      idempotencyKey: { $type: "string" },
+      deletedAt: null,
+    },
   }
 );
 entrySchema.index({ customerId: 1, createdAt: -1 });

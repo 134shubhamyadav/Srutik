@@ -4,13 +4,16 @@
  * paymentService.js
  * Authoritative FIFO payment allocation in integer paise.
  * Supports partial payments, explicit overpayment stored as customer advanceBalance,
- * soft-delete filtering, and MongoDB transactions (when replica set is available).
+ * soft-delete filtering, atomic DB-level idempotency claiming, and MongoDB
+ * transactions with automatic standalone fallback & WriteConflict retries.
  */
 
-const mongoose = require("mongoose");
+const crypto = require("crypto");
 const Entry = require("../models/Entry");
 const Customer = require("../models/Customer");
 const AuditLog = require("../models/AuditLog");
+const IdempotencyKey = require("../models/IdempotencyKey");
+const connectDB = require("../config/db");
 const { calculateRisk } = require("./riskService");
 const {
   computeFIFOBalancesPaise,
@@ -18,6 +21,18 @@ const {
   rupeesToPaise,
   validatePositiveRupees,
 } = require("../utils/money");
+
+const normalizeIdempotencyKey = (rawKey) => {
+  if (typeof rawKey !== "string") return null;
+  const trimmed = rawKey.trim();
+  return trimmed ? trimmed.slice(0, 128) : null;
+};
+
+const computePaymentRequestHash = ({ entryId, amountPaise, paymentMethod }) =>
+  crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ entryId: String(entryId), amountPaise, paymentMethod }))
+    .digest("hex");
 
 /**
  * Reconciles a single customer's credit/payment entries in integer paise using FIFO allocation.
@@ -90,9 +105,67 @@ const reconcileCustomerLedger = async (customerId, session = null) => {
   return { totalOwedPaise, totalOwed, advancePaise, advanceBalance };
 };
 
+const buildDeduplicatedPaymentResult = async (
+  paymentEntry,
+  { expectedEntryId = null, expectedAmountPaise = null, healLedger = false } = {}
+) => {
+  if (
+    expectedEntryId &&
+    paymentEntry.linkedEntryId &&
+    String(paymentEntry.linkedEntryId) !== String(expectedEntryId)
+  ) {
+    const err = new Error("Idempotency key was already used for a different credit entry.");
+    err.statusCode = 409;
+    throw err;
+  }
+  if (expectedAmountPaise !== null && paymentEntry.amountPaise !== expectedAmountPaise) {
+    const err = new Error("Idempotency key was already used with a different payment amount.");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  let healedBalances = null;
+  if (healLedger && paymentEntry.customerId) {
+    healedBalances = await reconcileCustomerLedger(paymentEntry.customerId);
+  }
+
+  const [linkedCredit, customer, riskScore] = await Promise.all([
+    paymentEntry.linkedEntryId
+      ? Entry.findOne({ _id: paymentEntry.linkedEntryId, userId: paymentEntry.userId })
+      : null,
+    Customer.findOne({ _id: paymentEntry.customerId, userId: paymentEntry.userId }),
+    paymentEntry.customerId ? calculateRisk(paymentEntry.customerId) : Promise.resolve("low"),
+  ]);
+
+  const totalOwed = healedBalances?.totalOwed ?? customer?.totalOwed ?? 0;
+  const totalOwedPaise = healedBalances?.totalOwedPaise ?? customer?.totalOwedPaise ?? 0;
+  const advanceBalance = healedBalances?.advanceBalance ?? customer?.advanceBalance ?? 0;
+  const advancePaise = healedBalances?.advancePaise ?? customer?.advancePaise ?? 0;
+
+  return {
+    paymentEntry,
+    updatedEntry: linkedCredit,
+    summary: {
+      amountPaid: paymentEntry.amount,
+      amountPaidPaise: paymentEntry.amountPaise,
+      remainingAmount: linkedCredit?.remainingAmount ?? 0,
+      remainingPaise: linkedCredit?.remainingPaise ?? 0,
+      totalOwed,
+      totalOwedPaise,
+      advanceBalance,
+      advancePaise,
+      status: linkedCredit?.status ?? "paid",
+      fullySettled: linkedCredit?.status === "paid",
+      overpaymentRecordedAsAdvance: advancePaise > 0,
+      riskScore,
+      deduplicated: true,
+    },
+  };
+};
+
 /**
  * Records a payment (partial, full, or overpayment -> advance balance) against a credit entry.
- * Uses a MongoDB transaction when supported.
+ * Guarantees idempotency under concurrent requests and cleanly falls back on standalone MongoDB.
  */
 const processPayment = async ({
   entryId,
@@ -118,134 +191,224 @@ const processPayment = async ({
   const normalizedMethod = ["cash", "upi", "bank", "other"].includes(paymentMethod)
     ? paymentMethod
     : "cash";
+  const normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+  const requestHash = normalizedKey
+    ? computePaymentRequestHash({ entryId, amountPaise: valid.amountPaise, paymentMethod: normalizedMethod })
+    : null;
 
-  // Idempotency check
-  if (idempotencyKey) {
-    const existingPay = await Entry.findOne({ userId, idempotencyKey, deletedAt: null });
+  let claimDoc = null;
+
+  if (normalizedKey) {
+    // Fast pre-check for existing active payment entry (covers post-TTL replays)
+    const existingPay = await Entry.findOne({ userId, idempotencyKey: normalizedKey, deletedAt: null });
     if (existingPay) {
-      const linkedCredit = existingPay.linkedEntryId
-        ? await Entry.findOne({ _id: existingPay.linkedEntryId, userId })
-        : null;
-      const customer = await Customer.findOne({ _id: existingPay.customerId, userId });
-      return {
-        paymentEntry: existingPay,
-        updatedEntry: linkedCredit,
-        summary: {
-          amountPaid: existingPay.amount,
-          amountPaidPaise: existingPay.amountPaise,
-          remainingAmount: linkedCredit?.remainingAmount ?? 0,
-          remainingPaise: linkedCredit?.remainingPaise ?? 0,
-          advanceBalance: customer?.advanceBalance ?? 0,
-          advancePaise: customer?.advancePaise ?? 0,
-          status: linkedCredit?.status ?? "paid",
-          fullySettled: linkedCredit?.status === "paid",
-          deduplicated: true,
-        },
-      };
+      return buildDeduplicatedPaymentResult(existingPay, {
+        expectedEntryId: entryId,
+        expectedAmountPaise: valid.amountPaise,
+        healLedger: false,
+      });
+    }
+
+    // Atomic pre-claim using unique index on IdempotencyKey { userId, scope, key }
+    for (let claimTry = 0; claimTry < 2; claimTry += 1) {
+      try {
+        claimDoc = await IdempotencyKey.create({
+          userId,
+          scope: "payment",
+          key: normalizedKey,
+          requestHash,
+          status: "processing",
+        });
+        break;
+      } catch (claimErr) {
+        if (claimErr.code !== 11000) throw claimErr;
+
+        const existingClaim = await IdempotencyKey.findOne({
+          userId,
+          scope: "payment",
+          key: normalizedKey,
+        });
+
+        if (existingClaim && existingClaim.requestHash !== requestHash) {
+          const err = new Error("Idempotency key was already used for a different payment request.");
+          err.statusCode = 409;
+          throw err;
+        }
+
+        if (existingClaim?.status === "completed" && existingClaim.entryId) {
+          const completedEntry = await Entry.findOne({
+            _id: existingClaim.entryId,
+            userId,
+            deletedAt: null,
+          });
+          if (completedEntry) {
+            return buildDeduplicatedPaymentResult(completedEntry, {
+              expectedEntryId: entryId,
+              expectedAmountPaise: valid.amountPaise,
+              healLedger: false,
+            });
+          }
+          // Prior payment was soft-deleted; recycle stale claim once
+          await IdempotencyKey.deleteOne({ _id: existingClaim._id });
+          continue;
+        }
+
+        if (existingClaim?.status === "processing") {
+          for (let poll = 0; poll < 4; poll += 1) {
+            await new Promise((r) => setTimeout(r, 80));
+            const polledClaim = await IdempotencyKey.findOne({ _id: existingClaim._id });
+            if (!polledClaim) break;
+            if (polledClaim.status === "completed" && polledClaim.entryId) {
+              const completedEntry = await Entry.findOne({
+                _id: polledClaim.entryId,
+                userId,
+                deletedAt: null,
+              });
+              if (completedEntry) {
+                return buildDeduplicatedPaymentResult(completedEntry, {
+                  expectedEntryId: entryId,
+                  expectedAmountPaise: valid.amountPaise,
+                  healLedger: false,
+                });
+              }
+            }
+            const polledEntry = await Entry.findOne({
+              userId,
+              idempotencyKey: normalizedKey,
+              deletedAt: null,
+            });
+            if (polledEntry) {
+              return buildDeduplicatedPaymentResult(polledEntry, {
+                expectedEntryId: entryId,
+                expectedAmountPaise: valid.amountPaise,
+                healLedger: true,
+              });
+            }
+          }
+
+          const inProgressErr = new Error(
+            "Duplicate payment request is already in progress. Please retry in a moment."
+          );
+          inProgressErr.statusCode = 409;
+          throw inProgressErr;
+        }
+      }
     }
   }
 
-  const creditEntry = await Entry.findOne({
-    _id: entryId,
-    userId,
-    type: "credit",
-    deletedAt: null,
-  });
-  if (!creditEntry) {
-    const err = new Error("Credit entry not found or access denied.");
-    err.statusCode = 404;
-    throw err;
-  }
-
-  let session = null;
-  let useTx = false;
   try {
-    session = await mongoose.startSession();
-    session.startTransaction();
-    useTx = true;
-  } catch {
-    // Standalone MongoDB instances don't support multi-doc transactions
-    session = null;
-    useTx = false;
-  }
+    const txResult = await connectDB.runWithOptionalTransaction(async (session) => {
+      const creditQuery = Entry.findOne({
+        _id: entryId,
+        userId,
+        type: "credit",
+        deletedAt: null,
+      });
+      if (session) creditQuery.session(session);
+      const creditEntry = await creditQuery;
 
-  try {
-    const paymentPayload = {
-      customerId: creditEntry.customerId,
-      userId,
-      amountPaise: valid.amountPaise,
-      amount: valid.amountRupees,
-      remainingPaise: 0,
-      remainingAmount: 0,
-      type: "payment",
-      status: "paid",
-      settledAt: new Date(),
-      linkedEntryId: creditEntry._id,
-      paymentMethod: normalizedMethod,
-      dueDate: null,
-      note: `Payment via ${normalizedMethod.toUpperCase()}`,
-      recordedBy: actor.name || "Owner Desk",
-      recordedByRole: actor.role === "munim" ? "munim" : "owner",
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    };
+      if (!creditEntry) {
+        const err = new Error("Credit entry not found or access denied.");
+        err.statusCode = 404;
+        throw err;
+      }
 
-    const [paymentEntry] = await Entry.create([paymentPayload], useTx ? { session } : {});
-    const balances = await reconcileCustomerLedger(creditEntry.customerId, useTx ? session : null);
+      const paymentPayload = {
+        customerId: creditEntry.customerId,
+        userId,
+        amountPaise: valid.amountPaise,
+        amount: valid.amountRupees,
+        remainingPaise: 0,
+        remainingAmount: 0,
+        type: "payment",
+        status: "paid",
+        settledAt: new Date(),
+        linkedEntryId: creditEntry._id,
+        paymentMethod: normalizedMethod,
+        dueDate: null,
+        note: `Payment via ${normalizedMethod.toUpperCase()}`,
+        recordedBy: actor.name || "Owner Desk",
+        recordedByRole: actor.role === "munim" ? "munim" : "owner",
+        ...(normalizedKey ? { idempotencyKey: normalizedKey } : {}),
+      };
 
-    await AuditLog.create(
-      [
-        {
-          userId,
-          actorName: actor.name || "Owner Desk",
-          actorRole: actor.role === "munim" ? "munim" : "owner",
-          action: "entry.payment",
-          entityType: "Entry",
-          entityId: String(paymentEntry._id),
-          summary: `Payment ₹${valid.amountRupees} (${normalizedMethod}) applied to credit ${String(creditEntry._id)}`,
-          metadata: {
-            linkedEntryId: String(creditEntry._id),
-            amountPaise: valid.amountPaise,
-            advancePaise: balances.advancePaise,
+      const [paymentEntry] = await Entry.create([paymentPayload], session ? { session } : {});
+      const balances = await reconcileCustomerLedger(creditEntry.customerId, session);
+
+      await AuditLog.create(
+        [
+          {
+            userId,
+            actorName: actor.name || "Owner Desk",
+            actorRole: actor.role === "munim" ? "munim" : "owner",
+            action: "entry.payment",
+            entityType: "Entry",
+            entityId: String(paymentEntry._id),
+            summary: `Payment ₹${valid.amountRupees} (${normalizedMethod}) applied to credit ${String(creditEntry._id)}`,
+            metadata: {
+              linkedEntryId: String(creditEntry._id),
+              amountPaise: valid.amountPaise,
+              advancePaise: balances.advancePaise,
+            },
           },
-        },
-      ],
-      useTx ? { session } : {}
-    );
+        ],
+        session ? { session } : {}
+      );
 
-    if (useTx) {
-      await session.commitTransaction();
-      session.endSession();
+      return { creditEntry, paymentEntry, balances };
+    });
+
+    if (claimDoc) {
+      await IdempotencyKey.updateOne(
+        { _id: claimDoc._id },
+        { $set: { status: "completed", entryId: txResult.paymentEntry._id } }
+      );
     }
 
     const [updatedEntry, riskScore] = await Promise.all([
-      Entry.findById(creditEntry._id),
-      calculateRisk(creditEntry.customerId),
+      Entry.findById(txResult.creditEntry._id),
+      calculateRisk(txResult.creditEntry.customerId),
     ]);
 
     return {
-      paymentEntry,
+      paymentEntry: txResult.paymentEntry,
       updatedEntry,
       summary: {
         amountPaid: valid.amountRupees,
         amountPaidPaise: valid.amountPaise,
         remainingAmount: updatedEntry?.remainingAmount ?? 0,
         remainingPaise: updatedEntry?.remainingPaise ?? 0,
-        totalOwed: balances.totalOwed,
-        totalOwedPaise: balances.totalOwedPaise,
-        advanceBalance: balances.advanceBalance,
-        advancePaise: balances.advancePaise,
+        totalOwed: txResult.balances.totalOwed,
+        totalOwedPaise: txResult.balances.totalOwedPaise,
+        advanceBalance: txResult.balances.advanceBalance,
+        advancePaise: txResult.balances.advancePaise,
         status: updatedEntry?.status ?? "paid",
         fullySettled: updatedEntry?.status === "paid",
-        overpaymentRecordedAsAdvance: balances.advancePaise > 0,
+        overpaymentRecordedAsAdvance: txResult.balances.advancePaise > 0,
         riskScore,
       },
     };
   } catch (err) {
-    if (useTx && session) {
-      try {
-        await session.abortTransaction();
-        session.endSession();
-      } catch {}
+    // Defense-in-depth: if Entry's unique index caught a concurrent insert, recover and replay cleanly
+    if (err.code === 11000 && normalizedKey) {
+      const winningPay = await Entry.findOne({ userId, idempotencyKey: normalizedKey, deletedAt: null });
+      if (winningPay) {
+        if (claimDoc) {
+          await IdempotencyKey.updateOne(
+            { _id: claimDoc._id },
+            { $set: { status: "completed", entryId: winningPay._id } }
+          ).catch(() => {});
+        }
+        return buildDeduplicatedPaymentResult(winningPay, {
+          expectedEntryId: entryId,
+          expectedAmountPaise: valid.amountPaise,
+          healLedger: true,
+        });
+      }
+    }
+
+    if (claimDoc) {
+      await IdempotencyKey.deleteOne({ _id: claimDoc._id, status: "processing" }).catch(() => {});
     }
     throw err;
   }
@@ -260,4 +423,5 @@ module.exports = {
   processPayment,
   recalculateCustomerOwed,
   reconcileCustomerLedger,
+  normalizeIdempotencyKey,
 };

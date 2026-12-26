@@ -29,9 +29,20 @@ import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise } from "@/lib/money";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 const json = (data, status = 200) => NextResponse.json(data, { status });
 
-const BACKEND_API_URL = (process.env.BACKEND_API_URL || "").replace(/\/+$/, "");
+const RAW_BACKEND_API_URL = (process.env.BACKEND_API_URL || "")
+  .trim()
+  .replace(/^["']|["']$/g, "")
+  .replace(/\/+$/, "")
+  .replace(/\/api$/i, "");
+const BACKEND_API_URL =
+  RAW_BACKEND_API_URL && !/^https?:\/\//i.test(RAW_BACKEND_API_URL)
+    ? `https://${RAW_BACKEND_API_URL}`
+    : RAW_BACKEND_API_URL;
 const IS_PROD = process.env.NODE_ENV === "production";
 const DEV_DEMO_ENABLED = !IS_PROD || process.env.DEMO_MODE === "true";
 
@@ -48,7 +59,26 @@ function checkTtsRateLimit(key, limit = 30, windowMs = 60_000) {
 
 async function proxyToCanonicalBackend(request, segments) {
   const url = new URL(request.url);
-  const targetUrl = `${BACKEND_API_URL}/api/${segments.join("/")}${url.search}`;
+  const routePath = segments.join("/");
+  const targetUrl = `${BACKEND_API_URL}/api/${routePath}${url.search}`;
+
+  let parsedTarget;
+  try {
+    parsedTarget = new URL(targetUrl);
+  } catch {
+    return json({ success: false, message: "Invalid BACKEND_API_URL configuration." }, 502);
+  }
+
+  if (parsedTarget.origin === url.origin) {
+    return json(
+      {
+        success: false,
+        message: "BACKEND_API_URL points to the frontend domain instead of the Express API server.",
+      },
+      502
+    );
+  }
+
   const headers = new Headers();
   const forwardHeaders = ["authorization", "content-type", "idempotency-key", "x-requested-with", "cookie", "accept"];
   for (const h of forwardHeaders) {
@@ -56,21 +86,71 @@ async function proxyToCanonicalBackend(request, segments) {
     if (val) headers.set(h, val);
   }
   const method = request.method.toUpperCase();
-  const init = { method, headers, redirect: "manual" };
-  if (method !== "GET" && method !== "HEAD") {
-    init.body = await request.arrayBuffer();
-  }
-  try {
-    const upstream = await fetch(targetUrl, init);
-    const body = await upstream.arrayBuffer();
-    const resHeaders = new Headers();
-    for (const h of ["content-type", "set-cookie", "cache-control", "x-request-id"]) {
-      const val = upstream.headers.get(h);
-      if (val) resHeaders.set(h, val);
+  const bodyBuffer = method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : null;
+
+  const canRetry =
+    method === "GET" ||
+    method === "HEAD" ||
+    routePath === "auth/verify-token" ||
+    headers.has("idempotency-key");
+  const maxAttempts = canRetry ? 3 : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const init = {
+        method,
+        headers,
+        redirect: "manual",
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      };
+      if (bodyBuffer) {
+        init.body = bodyBuffer.slice(0);
+      }
+
+      const upstream = await fetch(targetUrl, init);
+      if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        continue;
+      }
+
+      const body = await upstream.arrayBuffer();
+      const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+      if (upstream.status >= 500 && !contentType.includes("application/json")) {
+        return json(
+          {
+            success: false,
+            message: `Backend server is waking up or temporarily unavailable (HTTP ${upstream.status}). Please wait a few seconds and try again.`,
+          },
+          upstream.status
+        );
+      }
+
+      const resHeaders = new Headers();
+      for (const h of ["content-type", "cache-control", "x-request-id"]) {
+        const val = upstream.headers.get(h);
+        if (val) resHeaders.set(h, val);
+      }
+      if (typeof upstream.headers.getSetCookie === "function") {
+        for (const cookieVal of upstream.headers.getSetCookie()) {
+          resHeaders.append("set-cookie", cookieVal);
+        }
+      } else {
+        const setCookie = upstream.headers.get("set-cookie");
+        if (setCookie) resHeaders.set("set-cookie", setCookie);
+      }
+      return new Response(body, { status: upstream.status, headers: resHeaders });
+    } catch (err) {
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        continue;
+      }
+      const message =
+        err?.name === "TimeoutError"
+          ? "Backend server timed out while starting up. Please try again in a few seconds."
+          : "Backend API is unreachable. Please try again shortly.";
+      return json({ success: false, message }, 502);
     }
-    return new Response(body, { status: upstream.status, headers: resHeaders });
-  } catch {
-    return json({ success: false, message: "Backend API is unreachable." }, 502);
   }
 }
 
@@ -712,7 +792,19 @@ async function handle(request, { params }) {
     if (segments.length === 5 && segments[2] === "installments" && segments[4] === "pay-part" && method === "POST") {
       const plan = store.installments.find((p) => p._id === segments[3] && p.customerId === id && p.userId === userId);
       if (!plan) return json({ success: false, message: "Installment plan not found." }, 404);
-      const { partIndex, paymentMode = "cash" } = await readBody(request);
+      const body = await readBody(request);
+      const { partIndex, paymentMode = "cash" } = body;
+      const rawIdem = request.headers.get("idempotency-key") || body.idempotencyKey;
+      const idemKey = typeof rawIdem === "string" && rawIdem.trim() ? rawIdem.trim() : null;
+      if (idemKey) {
+        const existingId = store.idempotencyMap[`${userId}:part:${idemKey}`];
+        if (existingId) {
+          const existing = store.entries.find((e) => e._id === existingId && !e.deletedAt);
+          if (existing) {
+            return json({ success: true, data: { plan, customer, entry: populateEntry(existing), deduplicated: true } }, 200);
+          }
+        }
+      }
       const part = plan.parts.find((pt) => pt.index === Number(partIndex));
       if (!part) return json({ success: false, message: "Installment part not found." }, 404);
       if (part.status === "paid") return json({ success: false, message: "Part already settled." }, 400);
@@ -739,6 +831,7 @@ async function handle(request, { params }) {
         createdAt: now,
         updatedAt: now,
       };
+      if (idemKey) store.idempotencyMap[`${userId}:part:${idemKey}`] = payEntry._id;
       store.entries.push(payEntry);
       customer.totalOwed = selfHealCustomerBalances(id);
       calculateRisk(id);
@@ -951,14 +1044,15 @@ async function handle(request, { params }) {
         return json({ success: false, message: "type must be credit, payment, cashbook_in, or cashbook_out." }, 400);
       }
 
-      const idemKey = request.headers.get("idempotency-key") || body.idempotencyKey;
+      const rawIdem = request.headers.get("idempotency-key") || body.idempotencyKey;
+      const idemKey = typeof rawIdem === "string" && rawIdem.trim() ? rawIdem.trim() : null;
       if (idemKey) {
         const scopedKey = `${userId}:${idemKey}`;
         const existingId = store.idempotencyMap[scopedKey];
         if (existingId) {
-          const existing = store.entries.find((e) => e._id === existingId);
+          const existing = store.entries.find((e) => e._id === existingId && !e.deletedAt);
           if (existing) {
-            return json({ success: true, data: { entry: populateEntry(existing), idempotentReplay: true } }, 200);
+            return json({ success: true, data: { entry: populateEntry(existing), deduplicated: true, idempotentReplay: true } }, 200);
           }
         }
       }
@@ -997,7 +1091,7 @@ async function handle(request, { params }) {
         return json({ success: false, message: "customerId or customerName is required." }, 400);
       }
 
-      if (customerId && isDuplicateEntry(customerId, numAmount)) {
+      if (!idemKey && customerId && isDuplicateEntry(customerId, numAmount)) {
         return json({ success: false, message: "Duplicate entry detected. Please wait a moment." }, 409);
       }
 
@@ -1171,11 +1265,41 @@ async function handle(request, { params }) {
 
     // POST /api/entries/:id/pay
     if (segments[2] === "pay" && method === "POST") {
-      const { paidAmount, paymentMethod = "cash" } = await readBody(request);
+      const body = await readBody(request);
+      const { paidAmount, paymentMethod = "cash" } = body;
       const numPaid = parseFloat(paidAmount);
       if (isNaN(numPaid) || numPaid <= 0) {
         return json({ success: false, message: "paidAmount must be a positive number." }, 400);
       }
+
+      const rawIdem = request.headers.get("idempotency-key") || body.idempotencyKey;
+      const idemKey = typeof rawIdem === "string" && rawIdem.trim() ? rawIdem.trim() : null;
+      if (idemKey) {
+        const existingId = store.idempotencyMap[`${userId}:pay:${idemKey}`];
+        if (existingId) {
+          const existingPay = store.entries.find((e) => e._id === existingId && !e.deletedAt);
+          if (existingPay) {
+            if (
+              String(existingPay.linkedEntryId) !== String(entry._id) ||
+              rupeesToPaise(existingPay.amount) !== rupeesToPaise(numPaid)
+            ) {
+              return json({ success: false, message: "Idempotency key was already used for a different payment." }, 409);
+            }
+            const customer = store.customers.find((c) => c._id === entry.customerId);
+            const receipt = generateReceipt(entry, customer, user);
+            return json({
+              success: true,
+              data: {
+                entry: populateEntry(entry),
+                paymentEntry: existingPay,
+                summary: { paidAmount: existingPay.amount, remainingAmount: entry.remainingAmount ?? 0, deduplicated: true },
+                receipt,
+              },
+            });
+          }
+        }
+      }
+
       const now = new Date().toISOString();
       const paymentEntry = {
         _id: makeId(),
@@ -1183,6 +1307,7 @@ async function handle(request, { params }) {
         customerId: entry.customerId,
         linkedEntryId: entry._id,
         amount: numPaid,
+        amountPaise: rupeesToPaise(numPaid),
         remainingAmount: 0,
         type: "payment",
         paymentMode: ["cash", "upi", "bank"].includes(paymentMethod) ? paymentMethod : "cash",
@@ -1194,6 +1319,7 @@ async function handle(request, { params }) {
         createdAt: now,
         updatedAt: now,
       };
+      if (idemKey) store.idempotencyMap[`${userId}:pay:${idemKey}`] = paymentEntry._id;
       store.entries.push(paymentEntry);
       selfHealCustomerBalances(entry.customerId);
       calculateRisk(entry.customerId);

@@ -73,7 +73,7 @@ const errorMiddleware = (err, req, res, next) => {
   }
 
   // 5. Operational errors thrown manually
-  if (err.isOperational) {
+  if (err.isOperational || err.statusCode) {
     return res.status(err.statusCode || 400).json({
       success: false,
       message: err.message,

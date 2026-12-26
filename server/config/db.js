@@ -1,16 +1,127 @@
+"use strict";
+
 const mongoose = require("mongoose");
+
+let transactionsSupported = null;
+
+const isTransactionUnsupportedError = (err) => {
+  if (!err) return false;
+  if (err.code === 20 || err.codeName === "IllegalOperation") return true;
+  const msg = String(err.message || "");
+  return (
+    /Transaction numbers are only allowed/i.test(msg) ||
+    /replica set/i.test(msg) ||
+    /sessions are not supported/i.test(msg)
+  );
+};
+
+const isTransientTransactionError = (err) => {
+  if (!err) return false;
+  if (typeof err.hasErrorLabel === "function") {
+    if (
+      err.hasErrorLabel("TransientTransactionError") ||
+      err.hasErrorLabel("UnknownTransactionCommitResult")
+    ) {
+      return true;
+    }
+  }
+  return err.code === 112 || err.codeName === "WriteConflict";
+};
+
+const detectTransactionSupport = async () => {
+  try {
+    const topoType = mongoose.connection?.client?.topology?.description?.type;
+    if (topoType === "Single") {
+      transactionsSupported = false;
+      return false;
+    }
+    if (
+      topoType === "ReplicaSetWithPrimary" ||
+      topoType === "ReplicaSetNoPrimary" ||
+      topoType === "Sharded"
+    ) {
+      transactionsSupported = true;
+      return true;
+    }
+    const adminDb = mongoose.connection?.db?.admin?.();
+    if (!adminDb) return false;
+    let info;
+    try {
+      info = await adminDb.command({ hello: 1 });
+    } catch {
+      info = await adminDb.command({ isMaster: 1 });
+    }
+    transactionsSupported = Boolean(info?.setName || info?.msg === "isdbgrid");
+    return transactionsSupported;
+  } catch {
+    transactionsSupported = false;
+    return false;
+  }
+};
+
+const isTransactionsSupported = () => transactionsSupported === true;
+const setTransactionsSupported = (val) => {
+  transactionsSupported = Boolean(val);
+};
+
+/**
+ * Executes `work(session)` inside a MongoDB transaction when supported (with bounded
+ * retry on WriteConflict / TransientTransactionError), and cleanly falls back to
+ * non-transactional execution `work(null)` on standalone MongoDB instances.
+ */
+const runWithOptionalTransaction = async (work, maxAttempts = 3) => {
+  if (transactionsSupported === false || mongoose.connection?.readyState !== 1) {
+    return work(null);
+  }
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let session = null;
+    try {
+      session = await mongoose.startSession();
+      session.startTransaction();
+    } catch (startErr) {
+      if (session) {
+        try {
+          session.endSession();
+        } catch {}
+      }
+      if (isTransactionUnsupportedError(startErr)) {
+        transactionsSupported = false;
+      }
+      return work(null);
+    }
+
+    try {
+      const result = await work(session);
+      await session.commitTransaction();
+      session.endSession();
+      transactionsSupported = true;
+      return result;
+    } catch (err) {
+      try {
+        await session.abortTransaction();
+      } catch {}
+      try {
+        session.endSession();
+      } catch {}
+
+      if (isTransactionUnsupportedError(err)) {
+        transactionsSupported = false;
+        return work(null);
+      }
+
+      if (isTransientTransactionError(err) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 25 * attempt));
+        continue;
+      }
+
+      throw err;
+    }
+  }
+};
 
 /**
  * Migration: Drop non-sparse unique indexes on users.phone and users.email.
- *
- * Background: MongoDB sparse unique indexes skip documents where the field
- * is ABSENT. But if the field is explicitly set to null (via default:null),
- * MongoDB DOES index the null value and enforces uniqueness — meaning only
- * one user can have phone:null. This breaks Google sign-in for all users
- * after the first.
- *
- * Fix: Drop the old indexes so Mongoose recreates them as sparse, AND ensure
- * the model never writes null for absent optional fields.
  */
 const fixUserIndexes = async () => {
   try {
@@ -28,7 +139,6 @@ const fixUserIndexes = async () => {
       }
     }
 
-    // Let Mongoose recreate indexes based on current schema definitions
     const User = require("../models/User");
     await User.syncIndexes();
     console.log("[DB Migration] User indexes synced successfully.");
@@ -41,13 +151,6 @@ const fixUserIndexes = async () => {
 
 /**
  * Migration: Drop legacy compound unique index on customers.userId and customers.phone.
- *
- * Background: Legacy index did not use partialFilterExpression. Because phone defaults
- * to null, MongoDB indexes null and throws E11000 duplicate key error when a merchant
- * creates a second customer without a phone number.
- *
- * Fix: Drop legacy index so Mongoose can recreate it with a partialFilterExpression
- * filtering only string values.
  */
 const fixCustomerIndexes = async () => {
   try {
@@ -55,11 +158,9 @@ const fixCustomerIndexes = async () => {
     const indexes = await collection.indexes();
 
     for (const ix of indexes) {
-      if (ix.name === "userId_1_phone_1") {
-        if (!ix.partialFilterExpression) {
-          await collection.dropIndex("userId_1_phone_1");
-          console.log("[DB Migration] Dropped legacy non-partial userId_1_phone_1 index from customers.");
-        }
+      if (ix.name === "userId_1_phone_1" && !ix.partialFilterExpression) {
+        await collection.dropIndex("userId_1_phone_1");
+        console.log("[DB Migration] Dropped legacy non-partial userId_1_phone_1 index from customers.");
       }
     }
 
@@ -73,6 +174,39 @@ const fixCustomerIndexes = async () => {
   }
 };
 
+/**
+ * Migration: Ensure entries.userId_1_idempotencyKey_1 unique partial index and
+ * idempotency_keys indexes are always present and up to date.
+ */
+const fixEntryIndexes = async () => {
+  try {
+    const collection = mongoose.connection.db.collection("entries");
+    const indexes = await collection.indexes();
+
+    for (const ix of indexes) {
+      if (ix.name === "userId_1_idempotencyKey_1") {
+        const hasDeletedFilter =
+          ix.partialFilterExpression &&
+          Object.prototype.hasOwnProperty.call(ix.partialFilterExpression, "deletedAt");
+        if (!hasDeletedFilter) {
+          await collection.dropIndex("userId_1_idempotencyKey_1");
+          console.log("[DB Migration] Dropped legacy userId_1_idempotencyKey_1 index from entries.");
+        }
+      }
+    }
+
+    const Entry = require("../models/Entry");
+    await Entry.syncIndexes();
+    const IdempotencyKey = require("../models/IdempotencyKey");
+    await IdempotencyKey.syncIndexes();
+    console.log("[DB Migration] Entry & IdempotencyKey indexes synced successfully.");
+  } catch (err) {
+    if (!err.message?.includes("index not found") && !err.message?.includes("ns does not exist")) {
+      console.warn("[DB Migration] Could not fix entry indexes:", err.message);
+    }
+  }
+};
+
 const connectDB = async () => {
   mongoose.set("bufferCommands", false);
   try {
@@ -80,12 +214,22 @@ const connectDB = async () => {
     const conn = await mongoose.connect(uri);
     console.log(`MongoDB connected: ${conn.connection.host}`);
 
-    // Run one-time index migrations after connect
+    const txOk = await detectTransactionSupport();
+    console.log(`[DB] Transaction support: ${txOk ? "enabled (replica set/mongos)" : "disabled (standalone fallback)"}`);
+
     await fixUserIndexes();
     await fixCustomerIndexes();
+    await fixEntryIndexes();
   } catch (error) {
     console.warn(`MongoDB not connected — some features may not work: ${error.message}`);
   }
 };
+
+connectDB.detectTransactionSupport = detectTransactionSupport;
+connectDB.isTransactionsSupported = isTransactionsSupported;
+connectDB.setTransactionsSupported = setTransactionsSupported;
+connectDB.isTransactionUnsupportedError = isTransactionUnsupportedError;
+connectDB.isTransientTransactionError = isTransientTransactionError;
+connectDB.runWithOptionalTransaction = runWithOptionalTransaction;
 
 module.exports = connectDB;

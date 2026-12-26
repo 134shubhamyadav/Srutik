@@ -262,6 +262,11 @@ export default function CustomerDetail() {
     setSavingPayment(true);
     setPaymentError("");
 
+    const idemKey =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `srk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
     try {
       const isPayment = entryType === 'payment';
       const payload = {
@@ -270,9 +275,10 @@ export default function CustomerDetail() {
         type: entryType,
         paymentMode: isPayment ? paymentMode : null,
         note: paymentNotes.trim() || (isPayment ? `${paymentMode.toUpperCase()} payment received` : `Credit given`),
+        idempotencyKey: idemKey,
       };
 
-      const response = await apiClient.createEntry(payload);
+      const response = await apiClient.createEntry(payload, { idempotencyKey: idemKey });
       if (response.success) {
         localStorage.setItem('recent_transaction', JSON.stringify({
           customer: customer.name,
