@@ -1,17 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown, Globe } from "lucide-react";
 import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
+import { apiClient } from "@/lib/apiClient";
+import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginWithFirebaseToken } = useAuth();
+  const { language: authLanguage, changeLanguage, loginWithFirebaseToken } = useAuth();
+  const [selectedLang, setSelectedLang] = useState(() => normalizeLangCode(authLanguage || "en"));
+  const hasPickedLangRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+
+  const handleLanguageChange = (nextCode) => {
+    const norm = normalizeLangCode(nextCode);
+    hasPickedLangRef.current = true;
+    setSelectedLang(norm);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("srutik_lang", norm);
+    }
+    if (changeLanguage) changeLanguage(norm);
+  };
 
   const handleGoogleLogin = async () => {
     if (busy) return;
@@ -30,6 +45,24 @@ export default function LoginPage() {
       const result = await signInWithPopup(firebaseAuth, provider);
       const idToken = await result.user.getIdToken();
       const profile = await loginWithFirebaseToken(idToken);
+      if (hasPickedLangRef.current) {
+        const resolvedLang = normalizeLangCode(selectedLang);
+        try {
+          const res = await apiClient.completeOnboarding({ language: resolvedLang });
+          if (typeof window !== "undefined") {
+            localStorage.setItem("srutik_lang", resolvedLang);
+            if (res?.success && res.data?.user) {
+              localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
+            }
+            if (res?.success && res.data?.token) {
+              localStorage.setItem("srutik_token", res.data.token);
+            }
+          }
+          if (changeLanguage) await changeLanguage(resolvedLang);
+        } catch {
+          // Keep local preference if server sync fails
+        }
+      }
       setStatus(`Welcome ${result.user.displayName || profile?.name || "Merchant"}`);
       router.replace(profile?.onboardingIncomplete ? "/" : "/dashboard");
     } catch (err) {
@@ -41,10 +74,34 @@ export default function LoginPage() {
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen gap-4 px-4 bg-[#F6F8FB]">
+      <div className="w-full max-w-xs flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
+        <label htmlFor="simple-login-lang" className="text-xs font-bold text-slate-600 flex items-center gap-1.5 shrink-0">
+          <Globe size={14} className="text-[#1D4ED8]" />
+          Language
+        </label>
+        <div className="relative flex-1 max-w-[170px]">
+          <select
+            id="simple-login-lang"
+            value={selectedLang}
+            onChange={(e) => handleLanguageChange(e.target.value)}
+            className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg py-1.5 pl-2.5 pr-7 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+          >
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.nativeLabel === lang.label
+                  ? lang.label
+                  : `${lang.nativeLabel} (${lang.label})`}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500" />
+        </div>
+      </div>
+
       <button
         onClick={handleGoogleLogin}
         disabled={busy}
-        className="px-6 py-3 bg-slate-900 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2.5 cursor-pointer hover:bg-slate-800 disabled:opacity-50 transition-colors"
+        className="w-full max-w-xs px-6 py-3 bg-slate-900 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2.5 cursor-pointer hover:bg-slate-800 disabled:opacity-50 transition-colors"
       >
         {busy ? "Signing in..." : "Continue with Google"}
       </button>

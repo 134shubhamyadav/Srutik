@@ -3,17 +3,17 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Phone, Store, Check, AlertCircle } from "lucide-react";
+import { ChevronRight, ChevronDown, Globe, Phone, Store, Check, AlertCircle } from "lucide-react";
 import { signInWithPopup, signOut, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
 import { getFirebaseAuth, isDemoAuthAllowed } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import HeroGraphic from "@/components/HeroGraphic";
-import { normalizeLangCode } from "@/lib/languages";
+import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { user, loading, loginWithFirebaseToken, completeMerchantOnboarding, logout } = useAuth();
+  const { user, loading, language: authLanguage, changeLanguage, loginWithFirebaseToken, completeMerchantOnboarding, logout } = useAuth();
 
   const [step, setStep] = useState("auth-selector");
   const [mobileNumber, setMobileNumber] = useState("");
@@ -28,17 +28,38 @@ export default function OnboardingPage() {
   const [ownerName, setOwnerName] = useState("");
   const [setupPhone, setSetupPhone] = useState("");
   const [businessType, setBusinessType] = useState("Kirana");
-  const language = "en";
+  const [language, setLanguage] = useState(() => normalizeLangCode(authLanguage || "en"));
 
   const otpRefs = [useRef(null), useRef(null), useRef(null), useRef(null), useRef(null), useRef(null)];
   const verifyingOtpRef = useRef(false);
   const verifiedPhoneCredRef = useRef(null);
+  const hasPickedLanguageRef = useRef(false);
+  const handlingAuthRef = useRef(false);
+
+  const handleLanguageSelect = (nextCode) => {
+    const norm = normalizeLangCode(nextCode);
+    hasPickedLanguageRef.current = true;
+    setLanguage(norm);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("srutik_lang", norm);
+    }
+    if (changeLanguage) {
+      changeLanguage(norm);
+    }
+  };
+
+  useEffect(() => {
+    if (!hasPickedLanguageRef.current && authLanguage) {
+      setLanguage(normalizeLangCode(authLanguage));
+    }
+  }, [authLanguage]);
 
   useEffect(() => {
     apiClient.ping();
   }, []);
 
   useEffect(() => {
+    if (handlingAuthRef.current) return;
     if (user) {
       if (user.onboardingIncomplete || (!user.phone && user.email)) {
         setStep("merchant-setup");
@@ -46,6 +67,9 @@ export default function OnboardingPage() {
         setShopName(user.shopName || "");
         setBusinessType(user.businessType || "Kirana");
         setSetupPhone(user.phone ? String(user.phone).replace(/\D/g, "").slice(-10) : "");
+        if (!hasPickedLanguageRef.current && user.language) {
+          setLanguage(normalizeLangCode(user.language));
+        }
       } else {
         window.location.href = "/dashboard";
       }
@@ -112,14 +136,35 @@ export default function OnboardingPage() {
       provider.setCustomParameters({ prompt: "select_account" });
       const result = await signInWithPopup(firebaseAuth, provider);
       const idToken = await result.user.getIdToken();
+      handlingAuthRef.current = true;
       const profile = await loginWithFirebaseToken(idToken);
       if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
         setOwnerName(profile.name || "Shop Owner");
         setShopName(profile.shopName || "");
         setBusinessType(profile.businessType || "Kirana");
         setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
+        if (!hasPickedLanguageRef.current && profile.language) {
+          setLanguage(normalizeLangCode(profile.language));
+        }
         setStep("merchant-setup");
       } else {
+        if (hasPickedLanguageRef.current) {
+          const resolvedLang = normalizeLangCode(language);
+          try {
+            const res = await apiClient.completeOnboarding({ language: resolvedLang });
+            if (typeof window !== "undefined") {
+              localStorage.setItem("srutik_lang", resolvedLang);
+              if (res?.success && res.data?.user) {
+                localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
+              }
+              if (res?.success && res.data?.token) {
+                localStorage.setItem("srutik_token", res.data.token);
+              }
+            }
+          } catch {
+            // Keep local preference if server sync fails
+          }
+        }
         window.location.href = "/dashboard";
       }
     } catch (err) {
@@ -129,6 +174,7 @@ export default function OnboardingPage() {
         setOtpError("Login failed: " + (err?.message || "Please try again."));
       }
     } finally {
+      handlingAuthRef.current = false;
       setLoadingGoogle(false);
     }
   };
@@ -229,14 +275,35 @@ export default function OnboardingPage() {
         idToken = await credential.user.getIdToken();
       }
 
+      handlingAuthRef.current = true;
       const profile = await loginWithFirebaseToken(idToken);
       if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
         setOwnerName(profile.name || "");
         setShopName(profile.shopName || "");
         setBusinessType(profile.businessType || "Kirana");
         setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
+        if (!hasPickedLanguageRef.current && profile.language) {
+          setLanguage(normalizeLangCode(profile.language));
+        }
         setStep("merchant-setup");
       } else {
+        if (hasPickedLanguageRef.current) {
+          const resolvedLang = normalizeLangCode(language);
+          try {
+            const res = await apiClient.completeOnboarding({ language: resolvedLang });
+            if (typeof window !== "undefined") {
+              localStorage.setItem("srutik_lang", resolvedLang);
+              if (res?.success && res.data?.user) {
+                localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
+              }
+              if (res?.success && res.data?.token) {
+                localStorage.setItem("srutik_token", res.data.token);
+              }
+            }
+          } catch {
+            // Keep local preference if server sync fails
+          }
+        }
         window.location.href = "/dashboard";
       }
     } catch (err) {
@@ -258,6 +325,7 @@ export default function OnboardingPage() {
         setOtpError("Login failed: " + (err?.message || "Could not complete sign-in. Please try again."));
       }
     } finally {
+      handlingAuthRef.current = false;
       verifyingOtpRef.current = false;
       setIsVerifyingOtp(false);
     }
@@ -459,6 +527,30 @@ export default function OnboardingPage() {
                     <AlertCircle size={15} className="shrink-0" /> {otpError}
                   </div>
                 )}
+
+                <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-2.5">
+                  <label htmlFor="login-language-select" className="text-xs font-bold text-slate-600 flex items-center gap-2 shrink-0">
+                    <Globe size={15} className="text-[#1D4ED8]" />
+                    Language
+                  </label>
+                  <div className="relative flex-1 max-w-[200px]">
+                    <select
+                      id="login-language-select"
+                      value={language}
+                      onChange={(e) => handleLanguageSelect(e.target.value)}
+                      className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-8 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.nativeLabel === lang.label
+                            ? lang.label
+                            : `${lang.nativeLabel} (${lang.label})`}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                  </div>
+                </div>
 
                 <button
                   onClick={() => { setOtpError(""); setStep("mobile-input"); }}
@@ -691,9 +783,29 @@ export default function OnboardingPage() {
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-500">
-                  You can choose from 12 Indian languages anytime inside Settings.
-                </p>
+                <div>
+                  <label htmlFor="setup-language-select" className="block text-xs font-bold text-slate-600 mb-1.5">
+                    Shop Language
+                  </label>
+                  <div className="relative">
+                    <Globe size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1D4ED8]" />
+                    <select
+                      id="setup-language-select"
+                      value={language}
+                      onChange={(e) => handleLanguageSelect(e.target.value)}
+                      className="w-full appearance-none bg-white border border-slate-200 rounded-xl py-3 pl-10 pr-10 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.nativeLabel === lang.label
+                            ? lang.label
+                            : `${lang.nativeLabel} (${lang.label})`}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  </div>
+                </div>
               </div>
 
               <button
