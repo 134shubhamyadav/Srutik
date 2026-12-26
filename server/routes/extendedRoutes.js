@@ -35,6 +35,7 @@ const { reconcileCustomerLedger } = require("../services/paymentService");
 const { calculateRisk } = require("../services/riskService");
 const { generateWhatsAppLink } = require("../services/reminderService");
 const { processVoiceInput } = require("../services/voiceService");
+const { handleAssistantChat } = require("../services/assistantService");
 const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../utils/money");
 const { normalizeIndianPhone10, maskPhone } = require("../utils/phone");
 const { hashSecret, isValidUpiId } = require("../utils/crypto");
@@ -515,73 +516,35 @@ router.get("/ml/overview", asyncHandler(async (req, res) => {
   });
 }));
 
-// ─── AI Chat (Truthful Business-Only Query Assistant) ─────────────────────────
-const OFF_TOPIC_RE = [
-  /\b(garmi|sardi|thand|thandi|barish|barsaat|baarish|weather|temperature|temp|humidity|mausam|mosam|monsoon|sunny|cloudy|heatwave|raining|dhup|dhoop|fog|kohra)\b|मौसम|गर्मी|सर्दी|ठंड|बारिश|बरसात|तापमान|पाऊस|हवामान|હવામાન|ગરમી|ઠંડી|વરસાદ|আবহাওয়া|বৃষ্টি|వాతావరణం|వర్షం|வானிலை|மழை|ಹವಾಮಾನ|ಮಳೆ|ਮੌਸਮ|കാലാവസ്ഥ/i,
-  /\b(nearby|near\s+me|nearest|paas\s+me|paas\s+mein|aspaas|aas\s+paas|nazdeek|hospital|clinic|doctor|ambulance|pharmacy|school|schools|college|university|restaurant|hotel|cafe|dhaba|cinema|theatre|theater|mall|park|temple|mandir|masjid|mosque|church|petrol\s+pump|atm|metro|bus\s+stop|railway\s+station|airport|directions|route|distance\s+to|google\s+map|traffic|police\s+station)\b|अस्पताल|हॉस्पिटल|डॉक्टर|स्कूल|कॉलेज|आसपास|पास\s+में|नज़दीक|मंदिर|मस्जिद|शाळा|रुग्णालय|હૉસ્પિટલ|શાળા|হাসপাতাল|স্কুল|ఆసుపత్రి|స్కూల్|மருத்துவமனை|பள்ளி|ಆಸ್ಪತ್ರೆ|ಶಾಲೆ|ਹਸਪਤਾਲ|ਸਕੂਲ|ആശുപത്രി|സ്കൂൾ/i,
-  /\b(news|khabar|samachar|cricket|ipl|match\s+score|live\s+score|football|movie|film|song|gaana|music|youtube|instagram|joke|chutkula|story|kahani|poem|shayari|recipe|khana\s+banana|prime\s+minister|president|election|politics|homework|horoscope|rashifal|zodiac|capital\s+of|who\s+is|translate\s+to|write\s+code|python|javascript)\b|समाचार|खबर|क्रिकेट|गाना|चुटकुला|जोक|रेसिपी|कहानी|फिल्म|शायरी|राशिफल/i,
-];
-const STRONG_BUSINESS_RE =
-  /\b(udhaar|udhar|baaki|bakaya|baki|vasuli|khata|ledger|bill|invoice|receipt|galla|cashbook|cash|upi|bank|payment|paid|pay|jama|diya|diye|mila|mile|wapas|vapas|credit|debit|due|overdue|owe|owes|balance|passbook|gst|cgst|sgst|tax|stock|inventory|rate|price|catalog|supplier|vyapari|wholesaler|customer|grahak|bikri|sale|sales|kamai|kharcha|expense|profit|loss|emi|installment|hisab|hisaab|report|summary|collection|entry|likho|save|record)\b|₹|उधार|बाकी|बकाया|वसूली|खाता|बिल|गल्ला|बिक्री|कमाई|खर्च|व्यापारी|ग्राहक|जीएसटी|स्टॉक|हिसाब|पासबुक|जमा|रुपये/i;
-
+// ─── AI Chat (Truthful Business-Only Assistant Connected to AI APIs) ────────
 const chatHandler = asyncHandler(async (req, res) => {
   const query = String(req.body?.query || req.body?.message || req.body?.prompt || "").trim();
   if (!query) return res.status(400).json({ success: false, message: "query is required." });
 
-  const lang = req.body?.language || "en";
-  const hitsOffTopic = OFF_TOPIC_RE.some((re) => re.test(query));
-  const hitsNearbyOrWeather =
-    /\b(nearby|near\s+me|nearest|paas\s+me|paas\s+mein|aspaas|aas\s+paas|nazdeek|weather|garmi|sardi|barish|baarish|mausam|temperature|temp|traffic|directions|route|distance\s+to|news|cricket|ipl|score|joke|chutkula|recipe|movie|film|song|gaana|horoscope|rashifal|capital\s+of|who\s+is)\b|मौसम|गर्मी|सर्दी|बारिश|आसपास|पास\s+में|समाचार|क्रिकेट|जोक|रेसिपी|गाना|राशिफल/i.test(query);
-
-  if (hitsOffTopic && (hitsNearbyOrWeather || !STRONG_BUSINESS_RE.test(query))) {
-    return res.json({
-      success: true,
-      data: {
-        model: "Srutik AI",
-        intent: "off_topic",
-        offTopic: true,
-        language: lang,
-        answer:
-          lang === "hi"
-            ? "माफ़ कीजिए, मैं केवल आपकी दुकान और व्यापार से जुड़े सवालों में मदद कर सकता हूँ, जैसे ग्राहक उधार, भुगतान, आज का गल्ला, व्यापारी बिल, स्टॉक/रेट और जीएसटी।"
-            : "Sorry, I can only help with your shop and business, like customer credit, payments, today's cash drawer, supplier bills, stock rates, and GST. I can't answer weather, nearby places, news, or other general questions.",
-        highlights: [],
-        actions: [],
-      },
-    });
-  }
-
-  const [customers, suppliers, parsed] = await Promise.all([
+  const preferredLang = req.body?.language || "en";
+  const [user, customers, suppliers, entries, catalog, subscriptions, parsedVoice] = await Promise.all([
+    User.findById(req.user.id).select("shopName language").lean(),
     Customer.find({ userId: req.user.id, isActive: true }).sort({ totalOwedPaise: -1 }).lean(),
     Supplier.find({ userId: req.user.id, isActive: true }).sort({ totalPayablePaise: -1 }).lean(),
+    Entry.find({ userId: req.user.id, deletedAt: null }).sort({ createdAt: -1 }).limit(500).lean(),
+    CatalogItem.find({ userId: req.user.id, isActive: true }).lean(),
+    Subscription.find({ userId: req.user.id }).lean(),
     processVoiceInput(query),
   ]);
 
-  const totalPending = customers.reduce((s, c) => s + (c.totalOwed || 0), 0);
-  const totalPayable = suppliers.reduce((s, sp) => s + (sp.totalPayable || 0), 0);
-  const topOwed = customers.slice(0, 3).map((c) => `${c.name} (₹${Number(c.totalOwed || 0).toLocaleString("en-IN")})`).join(", ");
-
-  const answer = parsed.amount
-    ? `Detected ${parsed.type || "entry"} of ₹${parsed.amount.toLocaleString("en-IN")}${parsed.customerName ? ` for ${parsed.customerName}` : ""}. Please review and confirm before saving.`
-    : customers.length === 0
-    ? `No customers recorded yet. Total receivable is ₹0 and supplier payable is ₹${totalPayable.toLocaleString("en-IN")}.`
-    : `Total receivable: ₹${totalPending.toLocaleString("en-IN")} across ${customers.length} customers. Supplier payable: ₹${totalPayable.toLocaleString("en-IN")}.${topOwed ? ` Top dues: ${topOwed}.` : ""}`;
-
-  res.json({
-    success: true,
-    data: {
-      answer,
-      language: req.body?.language || "en",
-      source: parsed.source,
-      parsedVoice: parsed,
-      highlights: [
-        { label: "Receivable", value: `₹${totalPending.toLocaleString("en-IN")}` },
-        { label: "Payable", value: `₹${totalPayable.toLocaleString("en-IN")}` },
-        { label: "Customers", value: String(customers.length) },
-      ],
-      actions: [],
-    },
+  const data = await handleAssistantChat({
+    query,
+    preferredLang,
+    user,
+    customers,
+    suppliers,
+    entries,
+    catalog,
+    subscriptions,
+    parsedVoice,
   });
+
+  res.json({ success: true, data });
 });
 
 router.post("/ai/chat", aiLimiter, chatHandler);

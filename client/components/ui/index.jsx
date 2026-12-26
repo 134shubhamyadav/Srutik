@@ -91,14 +91,14 @@ export function StatsCard({ label, value, sub, icon, color = "blue", trend }) {
 }
 
 // Quiet Unboxed / Hairline Status Label
-export function RiskBadge({ level }) {
+export function RiskBadge({ level, label }) {
   const cfg = {
     high: {
       cls: "text-red-700 bg-red-50 border-red-200",
       label: "Follow up",
     },
     medium: {
-      cls: "text-slate-700 bg-slate-100 border-slate-200",
+      cls: "text-amber-700 bg-amber-50 border-amber-200",
       label: "Watch",
     },
     low: {
@@ -109,7 +109,7 @@ export function RiskBadge({ level }) {
   const item = cfg[level] || cfg.low;
   return (
     <span className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap shrink-0 ${item.cls}`}>
-      {item.label}
+      {label || item.label}
     </span>
   );
 }

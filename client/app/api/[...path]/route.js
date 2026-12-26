@@ -25,6 +25,7 @@ import {
 } from "@/lib/mockBackend";
 import { buildMLOverview } from "@/lib/mlEngine";
 import { runSrutikAI } from "@/lib/srutikSlm";
+import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI } from "@/lib/assistantAiServer";
 import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise } from "@/lib/money";
@@ -603,82 +604,8 @@ async function handle(request, { params }) {
       return json({ success: false, message: "text cannot exceed 500 characters." }, 400);
     }
     const cleanText = text.trim();
-    const providers = [
-      {
-        apiKey: process.env.OPENROUTER_API_KEY,
-        model: process.env.OPENROUTER_MODEL || "openrouter/auto",
-        endpoint: "https://openrouter.ai/api/v1/chat/completions",
-        source: "openrouter",
-        extraHeaders: {
-          "HTTP-Referer": process.env.PUBLIC_APP_URL || "http://localhost:3000",
-          "X-Title": process.env.SHOP_NAME || "Srutik",
-        },
-      },
-      {
-        apiKey: process.env.MISTRAL_API_KEY,
-        model: process.env.MISTRAL_MODEL || "mistral-small-latest",
-        endpoint: "https://api.mistral.ai/v1/chat/completions",
-        source: "mistral",
-        extraHeaders: {},
-      },
-    ];
-    for (const p of providers) {
-      if (!p.apiKey) continue;
-      try {
-        const prompt = `Extract JSON ONLY (no markdown) for an Indian shop ledger (Khata).\nToday IST: ${toISTDateKey(new Date())}\nSchema: {"customerName": string|null, "amount": number|null, "type": "credit"|"payment"|"cashbook_in"|"cashbook_out", "dueDate": "YYYY-MM-DD"|null, "note": string|null}\nNever invent an amount.\nTranscript: "${cleanText.replace(/"/g, '\\"')}"`;
-        const send = (withJsonMode) =>
-          fetch(p.endpoint, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${p.apiKey}`,
-              ...p.extraHeaders,
-            },
-            body: JSON.stringify({
-              model: p.model,
-              temperature: 0,
-              messages: [{ role: "system", content: prompt }],
-              ...(withJsonMode ? { response_format: { type: "json_object" } } : {}),
-            }),
-            signal: AbortSignal.timeout(8000),
-          });
-        let upstream = await send(true);
-        if (upstream.status === 400) upstream = await send(false);
-        if (!upstream.ok) continue;
-        const payload = await upstream.json();
-        const content = payload.choices?.[0]?.message?.content || "";
-        const match = content.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
-        if (!match) continue;
-        const parsed = JSON.parse(match[0]);
-        const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
-        const type = validTypes.includes(parsed.type) ? parsed.type : null;
-        const rawAmt = typeof parsed.amount === "string" ? parseFloat(parsed.amount.replace(/,/g, "")) : parsed.amount;
-        const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt * 100) / 100 : null;
-        const customerName = parsed.customerName ? String(parsed.customerName).trim() : null;
-        const isCashbook = type === "cashbook_in" || type === "cashbook_out";
-        if (type) {
-          return json({
-            success: true,
-            data: {
-              customerName: isCashbook ? null : customerName,
-              customer: customerName || (isCashbook ? "Shop Cashbook" : "Unknown Customer"),
-              amount,
-              type,
-              isCashbook,
-              dueDate: type === "payment" ? null : parsed.dueDate || null,
-              note: parsed.note ? String(parsed.note).trim() : cleanText,
-              needsClarification: amount === null || (!isCashbook && !customerName),
-              confidence: amount ? 88 : 40,
-              source: p.source,
-              raw: cleanText,
-            },
-          });
-        }
-      } catch {
-        // fall through to next provider or rule-based parser
-      }
-    }
-    return json({ success: true, data: parseVoiceTranscript(cleanText, userId) });
+    const parsedData = await enhanceVoiceParseWithAI(cleanText, userId);
+    return json({ success: true, data: parsedData });
   }
 
   if (segments[0] === "voice" && segments[1] === "parse-batch" && method === "POST") {
@@ -1850,9 +1777,9 @@ async function handle(request, { params }) {
   // ── /api/ai/chat & /api/slm/chat (Srutik AI Assistant) ───────────────────
   if ((segments[0] === "ai" || segments[0] === "slm") && segments[1] === "chat" && method === "POST") {
     const body = await readBody(request);
-    const queryText = body?.query || body?.message || body?.prompt || "";
+    const queryText = String(body?.query || body?.message || body?.prompt || "").trim();
     const language = body?.language;
-    if (!String(queryText).trim()) {
+    if (!queryText) {
       return json({ success: false, message: "query is required." }, 400);
     }
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
@@ -1865,15 +1792,22 @@ async function handle(request, { params }) {
     for (const s of suppliers) selfHealSupplierBalances(s._id);
     const catalog = store.catalog.filter((i) => i.userId === userId);
     const subscriptions = store.subscriptions.filter((s) => s.userId === userId);
-    const parsedVoice = parseVoiceTranscript(String(queryText).trim(), userId);
+    const parsedVoice = await enhanceVoiceParseWithAI(queryText, userId);
 
-    const response = runSrutikAI({
-      query: String(queryText).trim(),
+    const storeContext = { user, customers, entries, suppliers, catalog, subscriptions };
+    const baseReply = runSrutikAI({
+      query: queryText,
       parsedVoice,
       preferredLang: language || user.language || "en",
-      storeContext: { user, customers, entries, suppliers, catalog, subscriptions },
+      storeContext,
     });
-    return json({ success: true, data: response });
+    const enhanced = await enhanceChatReplyWithAI({
+      query: queryText,
+      baseReply,
+      storeContext,
+      parsedVoice,
+    });
+    return json({ success: true, data: enhanced });
   }
 
   // ── /api/reports/eod-digest (One-Tap Evening Shop WhatsApp Summary) ──────
@@ -1895,7 +1829,7 @@ async function handle(request, { params }) {
     const udhaar = sum((e) => e.type === "credit");
     const totalPending = customers.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
     const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
-    const tomorrow = addDaysIST(targetDate, 1);
+    const tomorrow = addDaysIST(1, targetDate);
     const promises = customers.filter((c) => c.promiseDate === targetDate || c.promiseDate === tomorrow);
     const ml = buildMLOverview({ customers, entries });
 

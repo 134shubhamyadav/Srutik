@@ -357,10 +357,12 @@ test("srutikSlm.js: denies weather/nearby/general queries and allows shop querie
     assert.ok(msg && msg.length > 20, `Missing denial message for "${code}"`);
   }
 
-  // Canonical Express backend enforces the same off-topic guard
+  // Canonical Express backend enforces the same off-topic guard via assistantService.js
   const extRoutes = fs.readFileSync(path.resolve("server/routes/extendedRoutes.js"), "utf8");
-  assert.ok(extRoutes.includes("offTopic: true"), "server extendedRoutes must return offTopic: true");
-  assert.ok(extRoutes.includes('intent: "off_topic"'), "server extendedRoutes must return intent: off_topic");
+  const assistantSvc = fs.readFileSync(path.resolve("server/services/assistantService.js"), "utf8");
+  assert.ok(extRoutes.includes("handleAssistantChat"), "server extendedRoutes must delegate to handleAssistantChat");
+  assert.ok(assistantSvc.includes("offTopic: true"), "server assistantService must return offTopic: true");
+  assert.ok(assistantSvc.includes('intent: "off_topic"'), "server assistantService must return intent: off_topic");
 });
 
 // ─── 11. Idempotency & Standalone Transaction Fallback Tests ─────────────────
@@ -630,6 +632,140 @@ test("Idempotency & standalone DB transaction fallback guarantees", async (t) =>
       Object.defineProperty(mongoose.connection, "readyState", origReadyState);
     }
   }
+});
+
+// ─── 12. Srutik AI Assistant: GST/Question Safeguards & @google/genai Wiring ──
+test("Srutik AI & Voice Parser: rejects GST/math/questions as ledger entries and uses @google/genai", async () => {
+  // 1. Voice parser must NOT treat GST math or balance questions as ledger receipts
+  const nonEntryQueries = [
+    "3000 पर 18% जीएसटी कितना होगा",
+    "18% GST on 5000",
+    "aaj ka galla kitna hai",
+    "Ramesh ka kitna baaki hai",
+    "Who owes the most overdue money?",
+  ];
+  for (const q of nonEntryQueries) {
+    const parsed = ruleBasedParse(q, BASE_DATE);
+    assert.equal(parsed.isQuery, true, `Expected isQuery=true for "${q}"`);
+    assert.equal(parsed.amount, null, `Expected amount=null for "${q}"`);
+    assert.equal(parsed.type, null, `Expected type=null for "${q}"`);
+    assert.equal(parsed.needsClarification, true);
+  }
+
+  // Real ledger speech still parses cleanly
+  const realEntry = ruleBasedParse("Ramesh ne 500 diya", BASE_DATE);
+  assert.equal(realEntry.isQuery, false);
+  assert.equal(realEntry.amount, 500);
+  assert.equal(realEntry.type, "payment");
+  assert.equal(realEntry.customerName, "Ramesh");
+
+  // 2. Client SLM answers "3000 पर 18% जीएसटी कितना होगा" cleanly in Hindi without receipt intent
+  const istCode = fs.readFileSync(path.resolve("client/lib/istDate.js"), "utf8");
+  const istUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
+  const langCode = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
+  const langUrl = `data:text/javascript;base64,${Buffer.from(langCode).toString("base64")}`;
+  const mlCode = fs
+    .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
+    .replace('from "./istDate"', `from "${istUrl}"`);
+  const mlUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
+  const slmCode = fs
+    .readFileSync(path.resolve("client/lib/srutikSlm.js"), "utf8")
+    .replace('from "./mlEngine"', `from "${mlUrl}"`)
+    .replace('from "./languages"', `from "${langUrl}"`)
+    .replace('from "./istDate"', `from "${istUrl}"`);
+  const slm = await import(`data:text/javascript;base64,${Buffer.from(slmCode).toString("base64")}`);
+
+  const gstReply = slm.runSrutikAI({
+    query: "3000 पर 18% जीएसटी कितना होगा",
+    parsedVoice: ruleBasedParse("3000 पर 18% जीएसटी कितना होगा", BASE_DATE),
+    preferredLang: "hi",
+    storeContext: {},
+  });
+  assert.equal(gstReply.intent, "gst_calc");
+  assert.equal(gstReply.language, "hi");
+  assert.equal(gstReply.isTransactionIntent, false);
+  assert.ok(gstReply.highlights.some((h) => h.value === "₹3,540"), "Expected ₹3,540 total highlight");
+  assert.ok(gstReply.highlights.some((h) => h.value === "₹540"), "Expected ₹540 GST highlight");
+  assert.ok(gstReply.answer.includes("₹3,540"), "Expected Hindi answer with ₹3,540");
+
+  // 3. Server assistantService computes identical GST math and blocks fake receipt intent
+  const { handleAssistantChat } = require("../server/services/assistantService.js");
+  const srvGst = await handleAssistantChat({
+    query: "3000 पर 18% जीएसटी कितना होगा",
+    preferredLang: "hi",
+    user: { shopName: "Shubh Enterprises", language: "hi" },
+    customers: [],
+    suppliers: [],
+    entries: [],
+    catalog: [],
+    subscriptions: [],
+    parsedVoice: ruleBasedParse("3000 पर 18% जीएसटी कितना होगा", BASE_DATE),
+  });
+  assert.equal(srvGst.intent, "gst_calc");
+  assert.equal(srvGst.isTransactionIntent, false);
+  assert.equal(srvGst.language, "hi");
+  assert.ok(srvGst.answer.includes("₹540") && srvGst.answer.includes("₹3,540"));
+
+  // 4. Verify @google/genai Interactions API ("gemini-helium") and absence of legacy SDK/models
+  for (const rel of [
+    "server/services/voiceService.js",
+    "server/services/assistantService.js",
+    "client/lib/assistantAiServer.js",
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), "utf8");
+    assert.ok(src.includes("@google/genai"), `${rel} must use @google/genai`);
+    assert.ok(src.includes("interactions.create"), `${rel} must use ai.interactions.create`);
+    assert.ok(src.includes("aistudio-build"), `${rel} must set User-Agent: aistudio-build`);
+    assert.equal(src.includes("@google/generative-ai"), false, `${rel} must not use legacy @google/generative-ai`);
+  }
+  const appCfg = fs.readFileSync(path.resolve("server/config/appConfig.js"), "utf8");
+  assert.ok(appCfg.includes('"gemini-helium"'), "appConfig.js must default geminiModel to gemini-helium");
+
+  // 5. Devanagari repayment & Hindi word-number dueDate regression cases (server + client)
+  const devPay = ruleBasedParse("रमेश ने ₹500 वापस दिए", BASE_DATE);
+  assert.equal(devPay.customerName, "रमेश");
+  assert.equal(devPay.amount, 500);
+  assert.equal(devPay.type, "payment");
+
+  const devCreditDue = ruleBasedParse("रमेश ने ₹3000 उधार लिए हैं चार दिन बाद देगा", BASE_DATE);
+  assert.equal(devCreditDue.customerName, "रमेश");
+  assert.equal(devCreditDue.amount, 3000);
+  assert.equal(devCreditDue.type, "credit");
+  assert.equal(devCreditDue.dueDate, "2026-05-14");
+
+  const phoneCode = fs.readFileSync(path.resolve("client/lib/phone.js"), "utf8");
+  const phoneUrl = `data:text/javascript;base64,${Buffer.from(phoneCode).toString("base64")}`;
+  const moneyCode = fs.readFileSync(path.resolve("client/lib/money.js"), "utf8");
+  const moneyUrl = `data:text/javascript;base64,${Buffer.from(moneyCode).toString("base64")}`;
+  const mockCode = fs
+    .readFileSync(path.resolve("client/lib/mockBackend.js"), "utf8")
+    .replace('from "./languages"', `from "${langUrl}"`)
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./phone"', `from "${phoneUrl}"`)
+    .replace('from "./money"', `from "${moneyUrl}"`);
+  const mockMod = await import(`data:text/javascript;base64,${Buffer.from(mockCode).toString("base64")}`);
+
+  const clientDevPay = mockMod.parseVoiceTranscript("रमेश ने ₹500 वापस दिए", "hi");
+  assert.equal(clientDevPay.customerName, "रमेश");
+  assert.equal(clientDevPay.amount, 500);
+  assert.equal(clientDevPay.type, "payment");
+
+  const clientDevDue = mockMod.parseVoiceTranscript("रमेश ने ₹3000 उधार लिए हैं चार दिन बाद देगा", "hi");
+  assert.equal(clientDevDue.customerName, "रमेश");
+  assert.equal(clientDevDue.amount, 3000);
+  assert.equal(clientDevDue.type, "credit");
+  const expectedFourDays = istDate.addDaysIST(4, new Date());
+  assert.equal(clientDevDue.dueDate, expectedFourDays);
+
+  // 6. UI regression invariants for SrutikAssistant, BottomNavigation & Customer Detail
+  const assistantUi = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+  assert.equal(assistantUi.includes("(${typeMeta.short})"), false, "Assistant preview reply must not hardcode English short label");
+  assert.ok(assistantUi.includes("max-h-full sm:max-h-[86dvh]"), "Assistant sheet must fit within mobile viewport without top clipping");
+  const bottomNavUi = fs.readFileSync(path.resolve("client/components/layout/BottomNavigation.jsx"), "utf8");
+  assert.ok(bottomNavUi.includes("showFloatingButton={false}"), "Hidden-nav routes must not leave floating Ask button overlapping page footer");
+  const custDetailUi = fs.readFileSync(path.resolve("client/app/customers/[id]/page.js"), "utf8");
+  assert.ok(custDetailUi.includes("useT()"), "Customer detail page must use i18n translations");
+  assert.ok(custDetailUi.includes("mlProfile.expectedRecoveryDays != null"), "Customer detail must guard null expectedRecoveryDays (~d)");
 });
 
 

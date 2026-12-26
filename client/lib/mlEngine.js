@@ -177,6 +177,19 @@ export function scoreCustomerCreditRiskML(customer, entries = []) {
   if (maxOverdueDays >= 10 || totalOwed >= 5000) riskTier = "high";
   else if (maxOverdueDays >= 3 || totalOwed >= 2000 || utilizationPct >= 80) riskTier = "medium";
 
+  let expectedRecoveryDays = null;
+  const settledCredits = credits.filter((c) => c.status === "paid" && c.createdAt && (c.updatedAt || payments.length > 0));
+  if (settledCredits.length > 0 && payments.length > 0) {
+    const sortedPays = [...payments].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const diffs = settledCredits.map((c) => {
+      const cMs = new Date(c.createdAt).getTime();
+      const matchingPay = sortedPays.find((p) => new Date(p.createdAt).getTime() >= cMs) || sortedPays[sortedPays.length - 1];
+      const endMs = new Date(c.updatedAt || matchingPay?.createdAt || cMs).getTime();
+      return Math.max(1, Math.round((endMs - cMs) / 86_400_000));
+    });
+    expectedRecoveryDays = Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length);
+  }
+
   let bestReminderWindow = null;
   if (payments.length >= 2) {
     const hours = payments.map((p) => getISTHour(p.createdAt));
@@ -192,7 +205,8 @@ export function scoreCustomerCreditRiskML(customer, entries = []) {
   else if (utilizationPct >= 80 && totalOwed > 0) segment = "Near Udhaar Limit";
   else if (totalCredit >= 5000 && (paymentRatio ?? 0) >= 0.5) segment = "Big Regular Buyer";
 
-  const onTimeProbability = paymentRatio !== null ? Math.round(paymentRatio * 100) : null;
+  const hasReliableRateSample = payments.length > 0 || maxOverdueDays > 0;
+  const onTimeProbability = paymentRatio !== null && hasReliableRateSample ? Math.round(paymentRatio * 100) : null;
 
   return {
     customerId: String(customer._id),
@@ -201,6 +215,9 @@ export function scoreCustomerCreditRiskML(customer, entries = []) {
     creditLimit,
     utilizationPct,
     onTimeProbability,
+    expectedRecoveryDays,
+    creditCount: credits.length,
+    paymentCount: payments.length,
     riskTier,
     paymentRatioPct: onTimeProbability,
     maxOverdueDays,

@@ -160,7 +160,9 @@ function classifyIntent(query, parsedVoice) {
   const tokens = tokenize(query);
   const joined = tokens.join(" ");
 
-  if (/\d+\s*%/.test(joined) || ((joined.includes("gst") || joined.includes("जीएसटी")) && /\d+/.test(joined))) {
+  const hasGstKeyword =
+    /(?:gst|cgst|sgst|igst|जीएसटी|જીએસટી|জিএসটি|జీఎస్టీ|ஜிஎஸ்டி|ಜಿಎಸ್‌ಟಿ|ਜੀਐਸਟੀ|ജിഎസ്ടി|ଜିଏସଟି)/u.test(joined);
+  if (/\d+\s*(?:%|percent|प्रतिशत|टक्के)/u.test(joined) || (hasGstKeyword && /\d+/.test(joined))) {
     return "gst_calc";
   }
 
@@ -180,7 +182,10 @@ function classifyIntent(query, parsedVoice) {
     }
   }
 
-  if (bestScore < 1.5 && parsedVoice?.amount > 0 && parsedVoice?.customerName) {
+  if (bestIntent === "create_entry_help" && parsedVoice?.isQuery) {
+    return "general_help";
+  }
+  if (bestScore < 1.5 && parsedVoice?.amount > 0 && parsedVoice?.customerName && !parsedVoice?.isQuery) {
     return "create_entry_help";
   }
   return bestIntent;
@@ -571,27 +576,38 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
   const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
 
   const lowerQ = q.toLowerCase();
-  const matchedCustomer = customers.find((c) => lowerQ.includes(c.name.toLowerCase().split(" ")[0]));
-  const matchedSupplier = suppliers.find((s) => lowerQ.includes(s.name.toLowerCase().split(" ")[0]));
+  const findWordMatch = (items) =>
+    items.find((item) => {
+      const first = String(item.name || "").trim().toLowerCase().split(/\s+/)[0];
+      if (!first || first.length < 2) return false;
+      const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s|[.,?!])`, "i").test(lowerQ);
+    });
+  const matchedCustomer = findWordMatch(customers);
+  const matchedSupplier = findWordMatch(suppliers);
 
   const actions = [];
 
   // 1. GST Calculator
   if (intent === "gst_calc") {
-    const rateMatch = q.match(/(\d+(?:\.\d+)?)\s*%/);
+    const rateMatch =
+      q.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|प्रतिशत|टक्के)/iu) ||
+      q.match(/(\d+(?:\.\d+)?)\s*%/);
     const rate = rateMatch ? parseFloat(rateMatch[1]) : 18;
-    const nums = q.replace(/(\d+(?:\.\d+)?)\s*%/, "").match(/(\d[\d,]*(?:\.\d+)?)/);
+    const cleaned = rateMatch ? q.replace(rateMatch[0], " ") : q;
+    const nums = cleaned.match(/(\d[\d,]*(?:\.\d+)?)/);
     const base = nums ? parseFloat(nums[1].replace(/,/g, "")) : 1000;
-    const gstAmt = Math.round((base * rate) / 100);
-    const total = Math.round(base + gstAmt);
-    const half = (gstAmt / 2).toFixed(2);
-    const inclusiveBase = Math.round(base / (1 + rate / 100));
-    const inclusiveGst = Math.round(base - inclusiveBase);
+    const gstAmt = Math.round(((base * rate) / 100) * 100) / 100;
+    const total = Math.round((base + gstAmt) * 100) / 100;
+    const half = Math.round((gstAmt / 2) * 100) / 100;
+    const inclusiveBase = Math.round((base / (1 + rate / 100)) * 100) / 100;
+    const inclusiveGst = Math.round((base - inclusiveBase) * 100) / 100;
 
     return {
       model: "Srutik AI",
       language: lang,
       intent,
+      isTransactionIntent: false,
       answer: buildAnswerText("gst_calc", lang, { base, rate, total, gstAmt, half, inclusiveBase, inclusiveGst }),
       highlights: [
         { label: L.totalExcl, value: fmt(total) },
@@ -618,6 +634,7 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
       model: "Srutik AI",
       language: lang,
       intent: "customer_lookup",
+      isTransactionIntent: false,
       answer: buildAnswerText("customer_lookup", lang, { matchedCustomer, owed, limit, onTimeProb: onTimeProb ?? 0, bestWindow }),
       highlights: [
         { label: L.currentDue, value: fmt(owed) },
@@ -630,7 +647,7 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
   }
 
   // 3. Voice / Quick Entry extraction help
-  if (intent === "create_entry_help" && parsedVoice?.amount > 0) {
+  if (intent === "create_entry_help" && parsedVoice?.amount > 0 && !parsedVoice?.isQuery) {
     const qs = new URLSearchParams({
       name: parsedVoice.customerName || "",
       amount: String(parsedVoice.amount || 0),
@@ -641,6 +658,7 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
       model: "Srutik AI",
       language: lang,
       intent: "create_entry_help",
+      isTransactionIntent: true,
       answer: buildAnswerText("create_entry_help", lang, { parsedVoice }),
       highlights: [
         { label: L.party, value: parsedVoice.customerName || "Counter" },

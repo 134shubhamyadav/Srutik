@@ -128,7 +128,7 @@ export default function BottomNavigation() {
       <>
         {cmdOpen && <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />}
         {!HIDDEN_PATHS.includes(pathname) && !pathname?.startsWith("/passbook/") && assistantMounted && (
-          <SrutikAssistant initialOpen initialAutoListen={assistantAutoListen} />
+          <SrutikAssistant showFloatingButton={false} initialOpen initialAutoListen={assistantAutoListen} />
         )}
       </>
     );

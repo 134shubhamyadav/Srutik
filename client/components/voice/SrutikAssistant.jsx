@@ -12,7 +12,7 @@ import {
   stopIndianSpeech,
   unlockIndianAudio,
 } from "@/lib/languages";
-import { useT } from "@/lib/i18n";
+import { useT, UI_TRANSLATIONS } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 import AssistantReceiptCard, {
   getReceiptCopy,
@@ -24,6 +24,39 @@ const CONFIRM_CMD_RE =
 
 const CANCEL_CMD_RE =
   /^(cancel|no|discard|delete|void|radd|mat\s*karo|nahi|nahin|cancel\s*kar\s*do|cancel\s*karo|रद्द|नहीं|नही|कैंसिल|रद्द\s*करो|कैंसिल\s*करो|नको|ના|રદ\s*કરો)[\s!.?]*$/i;
+
+const NON_ENTRY_INTENTS = new Set([
+  "off_topic",
+  "gst_calc",
+  "overdue_recovery",
+  "supplier_payable",
+  "galla_today",
+  "ml_forecast",
+  "catalog_stock",
+  "customer_lookup",
+  "general_help",
+]);
+
+function isQuestionOrMathQuery(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  const lower = raw.toLowerCase();
+  if (
+    /\d+\s*%/.test(lower) ||
+    /\b(?:gst|cgst|sgst|igst|percent|percentage|tax\s+on|inclusive|exclusive)\b/i.test(lower) ||
+    /जीएसटी|सीजीएसटी|एसजीएसटी|प्रतिशत|ટકા|শতাংশ|జీఎస్టీ|ஜிஎஸ்டி|ಜಿಎಸ್‌ಟಿ|ਜੀਐਸਟੀ|ജിഎസ്ടി|ଜିଏସଟି/u.test(raw)
+  ) {
+    return true;
+  }
+  const hasExplicitRecordCommand =
+    /\b(?:likho|likh|add\s+entry|save\s+entry|record\s+entry|entry\s+kar|udhaar\s+likho)\b|लिखो|लिख\s+दो|लिख\s+दीं|एंट्री\s+कर/u.test(lower);
+  if (hasExplicitRecordCommand) return false;
+  if (/[?？]\s*$/.test(raw)) return true;
+  return (
+    /\b(?:how\s+much|how\s+many|what\s+is|what's|who\s+owes|which\s+customer|tell\s+me|show\s+me|check\s+balance|summary|forecast|predict|report|kitna|kitne|kitni|kiska|kiske|kisko|kon|kaun|kya\s+|batao|bataiye|dikhao)\b/i.test(lower) ||
+    /(?:कितना|कितने|कितनी|क्या|कौन|किसका|किसके|किसको|बताओ|बताइए|दिखाओ|सांगा|किती|कोणाकडे|કેટલા|કોના|જણાવો|কত|কার|বলুন|ఎంత|ఎవరి|చెప్పండి|எவ்வளவு|யாரிடம்|சொல்லுங்கள்|ಎಷ್ಟು|ಯಾರ|ತಿಳಿಸಿ|ਕਿੰਨਾ|ਕਿਸ|ਦੱਸੋ|എത്ര|ആരിൽ|പറയൂ|केतना|केकरा|बताव|କେତେ|କାହା|କୁହନ୍ତୁ)/u.test(raw)
+  );
+}
 
 function formatISTNow() {
   return new Date().toLocaleString("en-IN", {
@@ -162,11 +195,16 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
     }
 
     const isCashbook = draft.type === "cashbook_in" || draft.type === "cashbook_out";
-    const partyName = (draft.customerName || (isCashbook ? "Cash Entry" : "Customer")).trim();
+    const trimmedName = (draft.customerName || "").trim();
+    if (!isCashbook && !trimmedName) {
+      setReceiptError("Please enter a valid customer name before saving.");
+      return;
+    }
+    const partyName = isCashbook ? trimmedName || "Cash Entry" : trimmedName;
     const payload = {
       amount: parsedAmount,
       type: draft.type,
-      dueDate: null,
+      dueDate: draft.dueDate || null,
       note:
         draft.note?.trim() ||
         (isCashbook
@@ -371,20 +409,39 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
       ]);
 
       const isOffTopic = Boolean(aiRes?.data?.offTopic);
-      const isGstCalc = aiRes?.data?.intent === "gst_calc";
+      const aiIntent = aiRes?.data?.intent;
+      const isNonEntryIntent = Boolean(aiIntent && NON_ENTRY_INTENTS.has(aiIntent));
       const parsed = voiceRes?.success ? voiceRes.data : null;
+      const looksLikeQuery = isQuestionOrMathQuery(q) || Boolean(parsed?.isQuery);
 
-      // If this looks like a real shop ledger entry (not off-topic, not GST math, not supplier),
-      // present the interactive Preview Receipt first so the shopkeeper can confirm or cancel.
-      if (!isOffTopic && !isGstCalc && parsed?.amount > 0 && !parsed?.isSupplierIntent) {
+      // Show Preview Receipt ONLY for genuine ledger entry intents (never for GST math, stats questions, or off-topic queries)
+      if (!isOffTopic && !isNonEntryIntent && !looksLikeQuery && parsed?.amount > 0 && !parsed?.isSupplierIntent) {
         const replyLang = aiRes?.data?.language || useLang;
         const copy = getReceiptCopy(replyLang);
         const type = parsed.type || "credit";
         const isCashbook = type === "cashbook_in" || type === "cashbook_out";
-        const partyName = parsed.customerName || (isCashbook ? "Cash Entry" : "Customer");
+        const langPack = UI_TRANSLATIONS[replyLang] || {};
+        const defaultCustomerWord = langPack.navCustomers || t("customerName", "Customer");
+        const partyName = parsed.customerName ? parsed.customerName : isCashbook ? (langPack.cashbook || t("cashbook", "Cash Entry")) : "";
         const typeMeta = getReceiptTypeMeta(type);
+        const shortKeyMap = {
+          credit: ["assistantShortCredit", typeMeta.short],
+          payment: ["assistantShortPayment", typeMeta.short],
+          cashbook_in: ["assistantShortCashIn", typeMeta.short],
+          cashbook_out: ["assistantShortCashOut", typeMeta.short],
+        };
+        const [shortKey, shortFallback] = shortKeyMap[type] || shortKeyMap.credit;
+        const localizedShort = langPack[shortKey] || t(shortKey, shortFallback);
         const amtText = Number(parsed.amount).toLocaleString("en-IN");
-        const previewAnswer = copy.previewMsg(partyName, amtText, typeMeta.short);
+        const previewAnswer = copy.previewMsg(
+          partyName || (isCashbook ? (langPack.cashbook || "Cash Entry") : defaultCustomerWord),
+          amtText,
+          localizedShort
+        );
+
+        const rawHasNonAscii = /[^\x00-\x7F]/.test(q);
+        const noteLooksEnglishOnly = parsed.note && !/[^\x00-\x7F]/.test(parsed.note);
+        const localizedNote = rawHasNonAscii && noteLooksEnglishOnly ? q : parsed.note || q;
 
         setVoiceParsed(parsed);
         setReceipt({
@@ -392,7 +449,8 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
           customerName: partyName,
           amount: Number(parsed.amount),
           type,
-          note: parsed.note || q,
+          dueDate: parsed.dueDate || null,
+          note: localizedNote,
           raw: q,
           entryId: null,
           receiptId: null,
@@ -414,13 +472,13 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
       setReceipt(null);
       if (aiRes?.success && aiRes.data) {
         setReply(aiRes.data);
-        if (isOffTopic) {
+        if (isOffTopic || looksLikeQuery) {
           setVoiceParsed(null);
         } else if (parsed) {
           setVoiceParsed(parsed);
         }
         say(aiRes.data.answer, aiRes.data.language || useLang);
-      } else if (parsed && !isOffTopic) {
+      } else if (parsed && !isOffTopic && !looksLikeQuery) {
         setVoiceParsed(parsed);
       }
     } finally {
@@ -458,7 +516,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
         <button
           onClick={() => { unlockIndianAudio(); setOpen(true); }}
           aria-label={t("aiTitle", "Srutik AI")}
-          className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 h-12 px-4 rounded-full bg-slate-900 text-white shadow-xl hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2.5 cursor-pointer border border-slate-700/60"
+          className="fixed bottom-5 right-4 lg:bottom-6 lg:right-6 z-40 h-11 px-4 rounded-full bg-slate-900 text-white shadow-xl hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer border border-slate-700/60"
         >
           <span className="flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-[#3B82F6] animate-pulse" />
@@ -475,7 +533,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => { stopListening(); stopSpeaking(); setOpen(false); }}
-            className="fixed inset-0 z-[90] bg-slate-950/50 backdrop-blur-sm flex items-end justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[90] bg-slate-950/50 backdrop-blur-sm flex items-end justify-center pt-[max(2.25rem,env(safe-area-inset-top))] sm:p-4"
           >
             <motion.div
               initial={{ y: 100, opacity: 0 }}
@@ -483,7 +541,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
               exit={{ y: 100, opacity: 0 }}
               transition={{ type: "spring", stiffness: 380, damping: 34 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl max-h-[88vh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden"
+              className="w-full max-w-xl max-h-full sm:max-h-[86dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
             >
               {/* Single calm Trust Blue active bar */}
               <div className="h-1 w-full bg-[#1D4ED8] shrink-0 overflow-hidden">
@@ -497,70 +555,71 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                 )}
               </div>
 
-              <div className="p-5 space-y-4 overflow-y-auto">
-                {/* Clean Single-Line Header */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
-                      <Sparkles size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-slate-900 whitespace-nowrap truncate">
-                        {t("aiTitle", "Srutik AI")}
-                      </h3>
-                      <p className="text-[11px] text-slate-500 whitespace-nowrap truncate">
-                        {langMeta.nativeLabel} · {t("assistantSubtitle", "Shop Assistant")}
-                      </p>
-                    </div>
+              {/* Pinned Single-Line Header (never clips when content scrolls) */}
+              <div className="px-5 pt-4 pb-3 border-b border-slate-100 bg-white shrink-0 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                    <Sparkles size={18} />
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={toggleAutoSpeak}
-                      aria-label={autoSpeak ? t("assistantMuted", "Muted") : t("assistantVoiceOn", "Voice On")}
-                      className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                        autoSpeak
-                          ? "bg-blue-50 text-[#1D4ED8] border-blue-200"
-                          : "bg-slate-100 text-slate-500 border-slate-200"
-                      }`}
-                    >
-                      {autoSpeak ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                      <span className="hidden sm:inline">{autoSpeak ? t("assistantVoiceOn", "Voice On") : t("assistantMuted", "Muted")}</span>
-                    </button>
-                    <button
-                      onClick={() => { stopListening(); stopSpeaking(); setOpen(false); }}
-                      aria-label={t("close", "Close")}
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer shrink-0"
-                    >
-                      <X size={18} />
-                    </button>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 whitespace-nowrap truncate">
+                      {t("aiTitle", "Srutik AI")}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 whitespace-nowrap truncate">
+                      {langMeta.nativeLabel} · {t("assistantSubtitle", "Shop Assistant")}
+                    </p>
                   </div>
                 </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleAutoSpeak}
+                    aria-label={autoSpeak ? t("assistantMuted", "Muted") : t("assistantVoiceOn", "Voice On")}
+                    className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      autoSpeak
+                        ? "bg-blue-50 text-[#1D4ED8] border-blue-200"
+                        : "bg-slate-100 text-slate-500 border-slate-200"
+                    }`}
+                  >
+                    {autoSpeak ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                    <span className="hidden sm:inline">{autoSpeak ? t("assistantVoiceOn", "Voice On") : t("assistantMuted", "Muted")}</span>
+                  </button>
+                  <button
+                    onClick={() => { stopListening(); stopSpeaking(); setOpen(false); }}
+                    aria-label={t("close", "Close")}
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer shrink-0"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4 overflow-y-auto flex-1 min-h-0">
 
                 {/* Large Centered Voice Mic */}
-                <div className="flex flex-col items-center justify-center py-2">
+                <div className="flex flex-col items-center justify-center py-1 sm:py-2">
                   <div className="relative flex items-center justify-center">
                     {listening && (
                       <>
-                        <span className="absolute w-28 h-28 rounded-full bg-red-500/15 animate-ping" />
-                        <span className="absolute w-24 h-24 rounded-full bg-red-500/20 animate-pulse" />
+                        <span className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-red-500/15 animate-ping" />
+                        <span className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-red-500/20 animate-pulse" />
                       </>
                     )}
                     {!listening && (
-                      <span className="absolute w-24 h-24 rounded-full bg-blue-500/10 pointer-events-none" />
+                      <span className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-blue-500/10 pointer-events-none" />
                     )}
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.94 }}
                       onClick={listening ? stopListening : startListening}
                       aria-label={listening ? t("assistantListening", "Listening") : t("assistantTapToSpeak", "Tap mic to speak")}
-                      className={`relative z-10 w-[88px] h-[88px] rounded-full flex items-center justify-center cursor-pointer transition-all shadow-xl ${
+                      className={`relative z-10 w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center cursor-pointer transition-all shadow-xl ${
                         listening
                           ? "bg-red-600 hover:bg-red-700 text-white shadow-red-500/35 ring-4 ring-red-100"
                           : "bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-blue-600/30 ring-4 ring-blue-100"
                       }`}
                     >
-                      <Mic size={40} strokeWidth={2.2} />
+                      <Mic size={34} strokeWidth={2.2} />
                     </motion.button>
                   </div>
                   <p
@@ -590,7 +649,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                         ? t("assistantOrTypeSaveOrCancel", 'Or type "Save" or "Cancel"...')
                         : langMeta.samplePhrase
                     }
-                    className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+                    className="flex-1 min-w-0 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
                   />
                   <button
                     onClick={() => handleQuery()}
@@ -715,7 +774,34 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                     saving={receiptSaving}
                     cancelling={receiptCancelling}
                     error={receiptError}
-                    onUpdateDraft={(patch) => setReceipt((prev) => (prev ? { ...prev, ...patch } : prev))}
+                    onUpdateDraft={(patch) => {
+                      setReceipt((prev) => {
+                        if (!prev) return prev;
+                        const next = { ...prev, ...patch };
+                        if (next.stage === "preview" && (patch.type || patch.amount !== undefined || patch.customerName !== undefined)) {
+                          const replyLang = reply?.language || activeLang;
+                          const langPack = UI_TRANSLATIONS[replyLang] || {};
+                          const typeMeta = getReceiptTypeMeta(next.type || "credit");
+                          const shortKeyMap = {
+                            credit: ["assistantShortCredit", typeMeta.short],
+                            payment: ["assistantShortPayment", typeMeta.short],
+                            cashbook_in: ["assistantShortCashIn", typeMeta.short],
+                            cashbook_out: ["assistantShortCashOut", typeMeta.short],
+                          };
+                          const [sk, sf] = shortKeyMap[next.type] || shortKeyMap.credit;
+                          const localizedShort = langPack[sk] || t(sk, sf);
+                          const party = next.customerName || langPack.navCustomers || "Customer";
+                          const amtText = Number(next.amount || 0).toLocaleString("en-IN");
+                          const copy = getReceiptCopy(replyLang);
+                          setReply((r) =>
+                            r && r.intent === "receipt_preview"
+                              ? { ...r, answer: copy.previewMsg(party, amtText, localizedShort) }
+                              : r
+                          );
+                        }
+                        return next;
+                      });
+                    }}
                     onConfirmSave={() => handleConfirmSaveReceipt(receipt)}
                     onCancel={handleCancelReceipt}
                     onEditFullForm={() => {
@@ -725,6 +811,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                         name: receipt.customerName || "",
                         amount: String(receipt.amount || ""),
                         type: receipt.type || "credit",
+                        dueDate: receipt.dueDate || "",
                         transcript: receipt.raw || input,
                       }).toString();
                       router.push(`/confirm?${qs}`);

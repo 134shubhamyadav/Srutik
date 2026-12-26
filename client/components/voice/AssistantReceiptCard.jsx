@@ -44,7 +44,7 @@ const TYPE_META = {
 export const RECEIPT_COPY = {
   en: {
     previewMsg: (name, amt, typeLabel) =>
-      `Receipt preview is ready: ${amt} (${typeLabel}) for ${name}. Say "Save" or tap Confirm to save, or Cancel to discard.`,
+      `Receipt preview is ready: ₹${amt} (${typeLabel}) for ${name}. Say "Save" or tap Confirm to save, or Cancel to discard.`,
     savedMsg: (name, amt) =>
       `Your entry has been saved! ₹${amt} for ${name} is now recorded in your ledger.`,
     savedOfflineMsg: (name, amt) =>
@@ -260,6 +260,8 @@ export default function AssistantReceiptCard({
   const isPreview = stage === "preview";
   const isSaved = stage === "saved";
   const isCancelled = stage === "cancelled";
+  const isCashbook = type === "cashbook_in" || type === "cashbook_out";
+  const missingCustomerName = !isCashbook && !String(customerName || "").trim();
 
   const handleWhatsAppShare = () => {
     const lines = [
@@ -332,17 +334,31 @@ export default function AssistantReceiptCard({
       {/* Receipt Body */}
       <div className="p-4 space-y-3">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{shopName}</p>
-            <p
-              className={`text-base font-bold truncate ${
-                isCancelled
-                  ? "line-through text-slate-400 dark:text-slate-500"
-                  : "text-slate-900 dark:text-white"
-              }`}
-            >
-              {customerName || "Cash Entry"}
-            </p>
+            {isPreview && !isCashbook ? (
+              <input
+                type="text"
+                value={customerName || ""}
+                onChange={(e) => onUpdateDraft?.({ customerName: e.target.value })}
+                placeholder={t("customerName", "Customer name")}
+                className={`mt-1 w-full max-w-[220px] px-2.5 py-1 rounded-lg text-sm font-bold border bg-slate-50 focus:outline-none focus:bg-white ${
+                  missingCustomerName
+                    ? "border-amber-400 focus:border-[#1D4ED8] text-slate-900"
+                    : "border-slate-200 focus:border-[#1D4ED8] text-slate-900"
+                }`}
+              />
+            ) : (
+              <p
+                className={`text-base font-bold truncate ${
+                  isCancelled
+                    ? "line-through text-slate-400 dark:text-slate-500"
+                    : "text-slate-900 dark:text-white"
+                }`}
+              >
+                {customerName || "Cash Entry"}
+              </p>
+            )}
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{timestamp}</p>
           </div>
           <div className="text-right shrink-0">
@@ -407,9 +423,9 @@ export default function AssistantReceiptCard({
             <>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || missingCustomerName}
                 onClick={onConfirmSave}
-                className="flex-1 min-w-[140px] h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="flex-1 min-w-[140px] h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={15} />}
                 {saving ? t("assistantSaving", "Saving...") : t("assistantConfirmSave", "Confirm & Save")}

@@ -10,21 +10,22 @@ import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { scoreCustomerCreditRiskML } from "@/lib/mlEngine";
 import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
+import { useT } from "@/lib/i18n";
 
-function RiskMeter({ level }) {
+function RiskMeter({ level, label = "Payment Habit" }) {
   const pct = level === "high" ? 80 : level === "medium" ? 50 : 20;
-  const color = level === "high" ? "from-rose-400 to-rose-600" : level === "medium" ? "from-slate-500 to-slate-600" : "from-emerald-400 to-emerald-500";
+  const color = level === "high" ? "from-rose-400 to-rose-600" : level === "medium" ? "from-amber-400 to-amber-500" : "from-emerald-400 to-emerald-500";
   return (
     <div>
       <div className="flex justify-between items-center mb-2.5">
-        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-normal">Payment Habit</span>
+        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-normal">{label}</span>
         <RiskBadge level={level} />
       </div>
       <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
         <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ delay: 0.3, duration: 0.8 }}
           className={`h-full bg-gradient-to-r ${color} rounded-full`} />
       </div>
-      <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-600 mt-1.5">
+      <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-1.5">
         <span>Regular</span><span>Watch</span><span>Follow Up</span>
       </div>
     </div>
@@ -37,22 +38,31 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
   const statusIcons = { pending: Clock, paid: CheckCircle, overdue: AlertCircle, disputed: AlertCircle };
   const StatusIcon = statusIcons[tx.status] || Clock;
   const hasHistory = Array.isArray(tx.history) && tx.history.length > 0;
+  const formattedDue =
+    isCredit && tx.status !== "paid" && tx.dueDate
+      ? new Date(tx.dueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+      : null;
   return (
     <div className="py-3.5 border-b border-slate-100 dark:border-slate-800 last:border-0">
       <div className="flex items-start gap-3">
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center border shrink-0 mt-0.5 ${
           isCredit
-            ? "bg-slate-500/10 border-amber-500/20 text-slate-600"
-            : "bg-emerald-500/10 border-emerald-500/20 text-emerald-700"
+            ? "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-400"
+            : "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400"
         }`}>
           {isCredit ? <TrendingDown size={14} /> : <TrendingUp size={14} />}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-1.5">
-            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{tx.note}</p>
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 line-clamp-2 break-words">{tx.note}</p>
             {tx.paymentMode && tx.type === "payment" && (
               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8] border border-blue-200 dark:border-blue-900/40">
                 {tx.paymentMode}
+              </span>
+            )}
+            {formattedDue && (
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 whitespace-nowrap">
+                Due {formattedDue}
               </span>
             )}
             {tx.proofUrl && (
@@ -69,7 +79,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
           <p className="text-[10px] text-slate-500 font-medium mt-0.5">
             {tx.date}{tx.recordedBy ? ` · by ${tx.recordedBy}` : ""}
           </p>
-          <div className="flex items-center gap-2.5 mt-2">
+          <div className="flex items-center flex-wrap gap-3 mt-2">
             <button
               type="button"
               onClick={() => onReceipt?.(tx)}
@@ -103,12 +113,14 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
           </div>
         </div>
         <div className="text-right shrink-0">
-          <p className={`text-xs font-bold tabular-nums ${isCredit ? "text-slate-600" : "text-emerald-700"}`}>
+          <p className={`text-xs font-bold tabular-nums ${isCredit ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
             {isCredit ? "-" : "+"}₹{Number(tx.amount).toLocaleString("en-IN")}
           </p>
           <div className="flex items-center justify-end gap-1 mt-0.5">
-            <StatusIcon size={9} className={tx.status === "paid" ? "text-emerald-500" : tx.status === "overdue" ? "text-rose-500" : "text-slate-600"} />
-            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide">{tx.status}</span>
+            <StatusIcon size={9} className={tx.status === "paid" ? "text-emerald-500" : tx.status === "overdue" ? "text-rose-500" : "text-amber-600"} />
+            <span className={`text-[9px] font-bold uppercase tracking-wide ${tx.status === "paid" ? "text-emerald-600" : tx.status === "overdue" ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}`}>
+              {tx.status}
+            </span>
           </div>
         </div>
       </div>
@@ -138,6 +150,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
 
 export default function CustomerDetail() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = useT();
   const { id } = useParams();
   const router = useRouter();
 
@@ -231,7 +244,7 @@ export default function CustomerDetail() {
       const response = await apiClient.updateCustomer(id, { name: editName.trim(), phone: cleanPhone || null });
       if (response.success && response.data) {
         const updated = response.data;
-        const initials = updated.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
+        const initials = String(updated.name || "C").trim().split(/\s+/).filter(Boolean).map(n => n[0]).join("").toUpperCase().substring(0, 2) || "C";
         
         setCustomer(prev => ({
           ...prev,
@@ -388,7 +401,7 @@ export default function CustomerDetail() {
       const custRes = await apiClient.getCustomerById(id);
       if (custRes.success && custRes.data) {
         const c = custRes.data;
-        const initials = c.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
+        const initials = String(c.name || "C").trim().split(/\s+/).filter(Boolean).map(n => n[0]).join("").toUpperCase().substring(0, 2) || "C";
         
         const entriesRes = await apiClient.getEntries({ customerId: id });
         const instRes = await apiClient.getInstallments(id).catch(() => null);
@@ -409,6 +422,7 @@ export default function CustomerDetail() {
               proofUrl: e.proofUrl || null,
               recordedBy: e.recordedBy || null,
               createdAt: e.createdAt,
+              dueDate: e.dueDate || null,
               date: new Date(e.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
               note: e.note || (e.type === 'credit' ? 'Grocery items' : 'Payment received'),
               status: e.status,
@@ -663,10 +677,12 @@ export default function CustomerDetail() {
     }
   };
 
+  const hasPhone = Boolean(customer.phone && customer.phone !== "No phone number");
+
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 overflow-hidden relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 overflow-x-hidden relative transition-colors duration-200">
       {/* Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 pt-8 pb-6 relative overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-5 pt-8 pb-6 relative overflow-hidden">
         <div className="max-w-4xl mx-auto relative">
           <div className="relative z-10">
             <div className="flex items-center justify-between mb-5">
@@ -680,18 +696,20 @@ export default function CustomerDetail() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <Avatar initials={customer.avatar} color="from-[#1D4ED8] to-blue-700" size="lg" />
-                <div>
-                  <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight font-display">{customer.name}</h1>
-                  <p className="text-slate-500 text-xs mt-0.5">{customer.phone}</p>
+                <div className="min-w-0">
+                  <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight font-display truncate">{customer.name}</h1>
+                  <p className="text-slate-500 text-xs mt-0.5 truncate">
+                    {hasPhone ? customer.phone : t("cmdNoPhone", "No phone number")}
+                  </p>
                   <div className="mt-1.5">
                     <RiskBadge level={customer.risk} />
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleTogglePin}
                   title={customer.pinned ? "Unpin regular customer" : "Pin as regular customer"}
@@ -710,9 +728,9 @@ export default function CustomerDetail() {
                     setEditError("");
                     setIsEditing(true);
                   }}
-                  className="px-3 py-2 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  className="px-3 py-2 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                 >
-                  Edit Info
+                  {t("custEditInfo", "Edit Info")}
                 </button>
               </div>
             </div>
@@ -720,17 +738,17 @@ export default function CustomerDetail() {
         </div>
       </div>
 
-      <div className="px-5 pt-5 max-w-4xl mx-auto">
+      <div className="px-4 sm:px-5 pt-5 max-w-4xl mx-auto">
         {/* Balance cards */}
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-3 gap-3 mb-5">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-3 gap-2.5 sm:gap-3 mb-5">
           {[
-            { label: "To Collect", val: `₹${customer.pending.toLocaleString("en-IN")}`, color: "text-red-600", bg: "bg-red-50 border-red-200" },
-            { label: "Collected", val: `₹${customer.totalPaid.toLocaleString("en-IN")}`, color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/30" },
-            { label: "Total Credit", val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
+            { label: t("custToCollect", "To Collect"), val: `₹${customer.pending.toLocaleString("en-IN")}`, color: "text-red-600", bg: "bg-red-50 border-red-200" },
+            { label: t("collected", "Collected"), val: `₹${customer.totalPaid.toLocaleString("en-IN")}`, color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/30" },
+            { label: t("custTotalCredit", "Total Credit"), val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
           ].map(({ label, val, color, bg }) => (
-            <div key={label} className={`rounded-2xl p-3 border text-center ${bg}`}>
-              <p className={`text-sm font-bold font-display tabular-nums leading-tight ${color}`}>{val}</p>
-              <p className="text-[10px] font-bold text-slate-500 tracking-normal mt-1">{label}</p>
+            <div key={label} className={`rounded-2xl px-2 py-3 sm:p-3 border text-center min-w-0 ${bg}`}>
+              <p className={`text-sm font-bold font-display tabular-nums leading-tight truncate ${color}`}>{val}</p>
+              <p className="text-[10px] font-bold text-slate-500 tracking-normal mt-1 truncate">{label}</p>
             </div>
           ))}
         </motion.div>
@@ -742,7 +760,7 @@ export default function CustomerDetail() {
           transition={{ delay: 0.05 }}
           className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 mb-4"
         >
-          <RiskMeter level={customer.risk} />
+          <RiskMeter level={customer.risk} label={t("custPaymentHabit", "Payment Habit")} />
           {customer.daysOverdue > 0 && (
             <div className="mt-3 flex items-center gap-2 bg-rose-50 dark:bg-rose-950/20 rounded-xl p-2.5 border border-rose-200 dark:border-rose-900/30">
               <AlertCircle size={13} className="text-rose-500" />
@@ -755,9 +773,9 @@ export default function CustomerDetail() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }} className="grid grid-cols-3 gap-2 mb-3.5">
           <button
             onClick={handleWhatsAppReminder}
-            className="py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Remind
+            <img src="/whatsapp-logo.png" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
           </button>
           <button
             onClick={() => {
@@ -767,9 +785,9 @@ export default function CustomerDetail() {
               setEntryType("payment");
               setIsRecordingPayment(true);
             }}
-            className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            className="py-3 px-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <IndianRupee size={13} /> Got Payment
+            <IndianRupee size={13} className="shrink-0" /> {t("custGotPayment", "Got Payment")}
           </button>
           <button
             onClick={() => {
@@ -779,27 +797,28 @@ export default function CustomerDetail() {
               setEntryType("credit");
               setIsRecordingPayment(true);
             }}
-            className="py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            className="py-3 px-2 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <TrendingDown size={13} /> Give Udhaar
+            <TrendingDown size={13} className="shrink-0" /> {t("custGiveUdhaar", "Give Udhaar")}
           </button>
         </motion.div>
 
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="mb-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
-            onClick={() => window.open(`tel:${customer.phone}`, "_self")}
-            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            disabled={!hasPhone}
+            onClick={() => hasPhone && window.open(`tel:${customer.phone}`, "_self")}
+            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 disabled:opacity-45 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
-            <Phone size={12} /> Call
+            <Phone size={12} /> {t("custCall", "Call")}
           </button>
           <button
             onClick={() => {
               setCopiedUpi(false);
               setIsQrOpen(true);
             }}
-            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/40 text-[#1D4ED8] dark:text-blue-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-blue-50/40 transition-colors"
+            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/40 text-[#1D4ED8] dark:text-blue-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-blue-50/40 transition-colors whitespace-nowrap"
           >
-            <QrCode size={13} /> UPI QR
+            <QrCode size={13} /> {t("custUpiQr", "UPI QR")}
           </button>
           <button
             onClick={() => {
@@ -807,15 +826,15 @@ export default function CustomerDetail() {
               setStatementMode("statement");
               setStatementOpen(true);
             }}
-            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
-            <FileText size={13} /> Bill / Hisab
+            <FileText size={13} /> {t("custBillHisab", "Bill / Hisab")}
           </button>
           <button
             onClick={handleCopyPassbook}
-            className="w-full py-2.5 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-emerald-50/40 transition-colors"
+            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-emerald-50/40 transition-colors whitespace-nowrap"
           >
-            <Share2 size={13} /> {passbookCopied ? "Link Copied" : "Share Khata"}
+            <Share2 size={13} /> {passbookCopied ? "Link Copied" : t("custShareKhata", "Share Khata")}
           </button>
         </motion.div>
 
@@ -823,20 +842,27 @@ export default function CustomerDetail() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
           {mlProfile && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-400">
-                  <Sparkles size={13} /> Payment Reliability
+                  <Sparkles size={13} /> {t("custPaymentReliability", "Payment Reliability")}
                 </span>
                 <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-                  {mlProfile.onTimeProbability}% Timely Pay Chance
+                  {mlProfile.onTimeProbability !== null
+                    ? `${mlProfile.onTimeProbability}% ${t("custTimelyPayChance", "Timely Pay Chance")}`
+                    : t("custAwaitingPayment", "Awaiting first payment")}
                 </span>
               </div>
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                {mlProfile.segment} · Usually clears in ~{mlProfile.expectedRecoveryDays}d
+                {mlProfile.segment}
+                {mlProfile.expectedRecoveryDays != null
+                  ? ` · ${t("custUsuallyClears", "Usually clears in")} ~${mlProfile.expectedRecoveryDays}d`
+                  : ""}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Best time to remind: {mlProfile.bestReminderWindow}
-              </p>
+              {mlProfile.bestReminderWindow && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t("custBestRemindTime", "Best time to remind")}: {mlProfile.bestReminderWindow}
+                </p>
+              )}
               <p className="text-[11px] text-[#1D4ED8] dark:text-blue-400 font-medium">
                 {mlProfile.recommendedAction}
               </p>
@@ -844,11 +870,11 @@ export default function CustomerDetail() {
           )}
 
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                <ShieldCheck size={13} className="text-emerald-700" /> Max Udhaar Limit
+                <ShieldCheck size={13} className="text-emerald-700 shrink-0" /> {t("custMaxUdhaarLimit", "Max Udhaar Limit")}
               </span>
-              <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200">
+              <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200 shrink-0">
                 {customer.creditLimit > 0 ? Math.min(100, Math.round((customer.pending / customer.creditLimit) * 100)) : 0}% used
               </span>
             </div>
@@ -858,55 +884,60 @@ export default function CustomerDetail() {
                   customer.pending >= customer.creditLimit
                     ? "bg-rose-500"
                     : customer.pending >= customer.creditLimit * 0.8
-                    ? "bg-slate-500"
+                    ? "bg-amber-500"
                     : "bg-emerald-500"
                 }`}
                 style={{ width: `${Math.min(100, Math.round((customer.pending / Math.max(1, customer.creditLimit)) * 100))}%` }}
               />
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                value={creditLimitInput}
-                onChange={(e) => setCreditLimitInput(e.target.value)}
-                className="flex-1 px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
-              />
-              <button
-                type="button"
-                onClick={handleSaveCreditLimit}
-                disabled={savingLimit}
-                className="px-3 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer"
-              >
-                {savingLimit ? "..." : "Save Limit"}
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push(`/passbook/${customer.passbookToken}`)}
-                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1D4ED8] cursor-pointer"
-              >
-                Passbook
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">₹</span>
+                <input
+                  type="number"
+                  value={creditLimitInput}
+                  onChange={(e) => setCreditLimitInput(e.target.value)}
+                  className="w-full pl-6 pr-3 py-2.5 sm:py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleSaveCreditLimit}
+                  disabled={savingLimit}
+                  className="px-3 py-2.5 sm:py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  {savingLimit ? "..." : t("custSaveLimit", "Save Limit")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/passbook/${customer.passbookToken}`)}
+                  className="px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1D4ED8] cursor-pointer whitespace-nowrap"
+                >
+                  {t("custPassbook", "Passbook")}
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Part Payment / Split Plans */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 mb-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-              <Split size={13} className="text-[#1D4ED8]" /> Part Payment / Kisht ({installments.length})
+              <Split size={13} className="text-[#1D4ED8] shrink-0" /> {t("custPartPayment", "Part Payment / Kisht")} ({installments.length})
             </span>
             <button
               type="button"
               onClick={() => setEmiOpen((v) => !v)}
-              className="text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+              className="text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
-              {emiOpen ? "Close" : "+ Split Into Parts"}
+              {emiOpen ? t("close", "Close") : t("custSplitParts", "+ Split Into Parts")}
             </button>
           </div>
 
           {emiOpen && (
-            <form onSubmit={handleCreateEmiPlan} className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <form onSubmit={handleCreateEmiPlan} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <input
                 type="number"
                 value={emiAmount}
@@ -978,7 +1009,7 @@ export default function CustomerDetail() {
         >
           <div className="flex items-center justify-between mb-2.5">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-              <CalendarClock size={13} className="text-[#1D4ED8]" /> Payment Vaada (Promise Date)
+              <CalendarClock size={13} className="text-[#1D4ED8]" /> {t("custPromiseTitle", "Payment Vaada (Promise Date)")}
             </span>
             {promiseSaved && <span className="text-[11px] font-bold text-emerald-700">Saved</span>}
           </div>
@@ -997,22 +1028,22 @@ export default function CustomerDetail() {
               className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#4285F4]"
             />
           </div>
-          <div className="flex gap-2">
+            <div className="flex gap-2">
             <button
               type="button"
               onClick={() => handleSavePromise(false)}
               disabled={savingPromise}
-              className="flex-1 py-2 rounded-lg bg-[#4285F4] hover:bg-[#3367D6] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="flex-1 py-2.5 sm:py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              {savingPromise ? "Saving..." : "Save Promise"}
+              {savingPromise ? t("assistantSaving", "Saving...") : t("custSavePromise", "Save Promise")}
             </button>
             {(customer.promiseDate || promiseDate) && (
               <button
                 type="button"
                 onClick={() => handleSavePromise(true)}
-                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 hover:text-rose-500 cursor-pointer"
+                className="px-3 py-2.5 sm:py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 hover:text-rose-500 cursor-pointer"
               >
-                Clear
+                {t("cancel", "Clear")}
               </button>
             )}
           </div>
@@ -1021,11 +1052,11 @@ export default function CustomerDetail() {
         {/* Transactions timeline list */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
           <div className="flex items-center justify-between mb-3 px-0.5">
-            <h2 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest font-display">Transaction History</h2>
+            <h2 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest font-display">{t("custTxHistory", "Transaction History")}</h2>
           </div>
           <Card className="p-4 mb-5">
             {customer.transactions.length === 0 ? (
-              <div className="text-center py-6 text-slate-400 text-xs font-medium uppercase tracking-widest">No entries recorded</div>
+              <div className="text-center py-6 text-slate-400 text-xs font-medium uppercase tracking-widest">{t("custNoEntries", "No entries recorded")}</div>
             ) : (
               customer.transactions.map((tx) => (
                 <TxRow
@@ -1520,7 +1551,7 @@ export default function CustomerDetail() {
             </span>
             <button
               onClick={handleUndoDelete}
-              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
             >
               <RotateCcw size={12} /> Undo
             </button>

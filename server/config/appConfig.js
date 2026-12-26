@@ -56,9 +56,20 @@ const appConfig = {
 
   // AI provider credentials (truthful naming: Groq, Gemini, OpenRouter, and Mistral are distinct providers)
   groqApiKey: process.env.GROQ_API_KEY || null,
-  groqModel: process.env.GROQ_MODEL || "llama-3.1-8b-instant",
+  groqModel: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
   geminiApiKey: process.env.GEMINI_API_KEY || null,
-  geminiModel: process.env.GEMINI_MODEL || "gemini-1.5-flash",
+  geminiModel: (() => {
+    const raw = (process.env.GEMINI_MODEL || "").trim();
+    const deprecated = new Set([
+      "gemini-1.5-flash",
+      "gemini-1.5-pro",
+      "gemini-pro",
+      "gemini-2.0-flash",
+      "gemini-2.0-pro",
+      "gemini-2.0-flash-thinking",
+    ]);
+    return !raw || deprecated.has(raw) ? "gemini-helium" : raw;
+  })(),
   openrouterApiKey: process.env.OPENROUTER_API_KEY || null,
   openrouterModel: process.env.OPENROUTER_MODEL || "openrouter/auto",
   mistralApiKey: process.env.MISTRAL_API_KEY || null,

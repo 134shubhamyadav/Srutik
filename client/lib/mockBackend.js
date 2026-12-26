@@ -454,11 +454,13 @@ const CREDIT_PHRASES = [
 
 const PAYMENT_PATTERNS = [
   /\b(?:mila|aaya|vasuli|vasul|mile|bharpai|jama|paid)\b/,
-  /\b(?:ne\s+diya|ne\s+diye|ne\s+bheja)\b/,
+  /\b(?:ne\s+(?:[\d₹rs.,\s]+\s+)?(?:diya|diye|bheja)|wapas\s+(?:kiya|kiye|diya|diye)|vapas\s+(?:kiya|kiye|diya|diye))\b/,
   /\b(?:jama\s+kiya|jama\s+hua|chuka\s+diya|chukta\s+kiya|pay\s+kiya)\b/,
   /\b(?:settled|received|cleared|collected|recovered|refunded)\b/,
   /\b(?:paid\s+me|paid\s+back|paid\s+us)\b/,
-  /मिला|आया|वसूली|आले|कडून|परत\s+दिले|परत\s+आले|भुगतान|जमा/,
+  /मिला|आया|वसूली|आले|कडून|परत\s+दिले|परत\s+आले|भुगतान|जमा|चुकता|चुका\s*(?:दिया|दिए)/u,
+  /वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)/u,
+  /(?:^|[\s\u0900-\u097F])(?:ने|जी\s*ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिले)(?=$|[\s.,!?।])/u,
   /\b(?:parat\s+dile|parat\s+aale|fitale|chukte\s+kele|phitle)\b/,
   /\b(?:jama\s+zale|kadun\s+aale)\b/,
 ];
@@ -555,9 +557,9 @@ function extractCustomerName(text) {
     const name = stripDevnagariSuffixes(devAttached[1]);
     if (name.length > 1 && !NAME_STOPWORDS.has(name)) return name;
   }
-  const devSep = t.match(/^([\u0900-\u097F]+)\s+(?:ने|को|का|के|की|ला|कडून)\b/);
+  const devSep = t.match(/^([\u0900-\u097F]+)(?:\s+जी)?\s+(?:ने|को|का|के|की|ला|कडून)(?=$|\s|[.,!?])/u);
   if (devSep && !NAME_STOPWORDS.has(devSep[1])) return devSep[1];
-  const devAfter = t.match(/\b(?:को|से|के|कडून)\s+([\u0900-\u097F]+)\b/);
+  const devAfter = t.match(/(?:^|\s)(?:को|से|के|कडून)\s+([\u0900-\u097F]+)(?=$|\s|[.,!?])/u);
   if (devAfter && !NAME_STOPWORDS.has(devAfter[1])) return devAfter[1];
   const indicFirst = t.match(/^([\u0980-\u0D7F]+?)(?:কে|নে|ને|નુ|కి|కు|க்கு|ಗೆ|ਤੋਂ|ਨੂੰ|ന്)?(?:\s|$)/);
   if (indicFirst && indicFirst[1].length >= 2) return indicFirst[1];
@@ -583,13 +585,16 @@ function extractCustomerName(text) {
 }
 
 function extractDueDate(text) {
-  const todayISO = toISTDateKey(new Date());
-  const addDays = (d) => addDaysIST(todayISO, d);
+  const now = new Date();
+  const todayISO = toISTDateKey(now);
+  const addDays = (d) => addDaysIST(d, now);
   let t = text.toLowerCase();
   const numWords = {
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
     fifteen: 15, twenty: 20, thirty: 30, ek: 1, do: 2, teen: 3, char: 4, paanch: 5, saat: 7, das: 10,
-    don: 2, pach: 5, "तीन": 3, "दोन": 2, "पाच": 5, "सात": 7, "दस": 10,
+    don: 2, pach: 5, "एक": 1, "दो": 2, "दोन": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5,
+    "पाच": 5, "छह": 6, "सहा": 6, "सात": 7, "आठ": 8, "नौ": 9, "नऊ": 9, "दस": 10, "दहा": 10,
+    "पंद्रह": 15, "बीस": 20, "तीस": 30,
   };
   for (const [word, digit] of Object.entries(numWords)) {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -624,7 +629,13 @@ function detectType(text) {
   if (CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) return "cashbook_out";
   if (CASHBOOK_IN_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) return "cashbook_in";
   if (FUTURE_RETURN_PHRASES.some(hasWord)) return "credit";
-  if (PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord)) return "payment";
+  const explicitCreditGiven =
+    /(?:उधार\s*(?:लिया|लिए|ली|दिया|दिए|घेतले)|को\s+(?:[\d₹rs.,\s]+)?(?:उधार|दिया|दिए|दिये))|\b(?:udhaar\s+(?:liya|liye|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/iu.test(
+      t
+    );
+  if (!explicitCreditGiven && (PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord))) {
+    return "payment";
+  }
   if (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord)) return "credit";
   return "credit";
 }
@@ -637,7 +648,49 @@ export function detectPaymentMode(text) {
   return null;
 }
 
+export function isNonEntryQuery(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  const lower = raw.toLowerCase();
+
+  const hasPercentOrGst =
+    /\d+\s*%/.test(lower) ||
+    /\b(?:gst|cgst|sgst|igst|percent|percentage|tax\s+on|inclusive|exclusive)\b/i.test(lower) ||
+    /जीएसटी|सीजीएसटी|एसजीएसटी|प्रतिशत|ટકા|শতাংশ|జీఎస్టీ|ஜிஎஸ்டி|ಜಿಎಸ್‌ಟಿ|ਜੀਐਸਟੀ|ജിഎസ്ടി|ଜିଏସଟି/u.test(raw);
+  if (hasPercentOrGst) return true;
+
+  const hasExplicitRecordCommand =
+    /\b(?:likho|likh|add\s+entry|save\s+entry|record\s+entry|entry\s+kar|udhaar\s+likho)\b|लिखो|लिख\s+दो|लिख\s+दीं|एंट्री\s+कर/u.test(lower);
+  if (hasExplicitRecordCommand) return false;
+
+  if (/[?？]\s*$/.test(raw)) return true;
+
+  return (
+    /\b(?:how\s+much|how\s+many|what\s+is|what's|who\s+owes|which\s+customer|tell\s+me|show\s+me|check\s+balance|summary|forecast|predict|report|kitna|kitne|kitni|kiska|kiske|kisko|kon|kaun|kya\s+|batao|bataiye|dikhao|sanga|kone|kiti|ketla|koto|entha|evvalavu|eshtu|kinna|ethra|ketna|kete)\b/i.test(lower) ||
+    /(?:कितना|कितने|कितनी|क्या|कौन|किसका|किसके|किसको|बताओ|बताइए|बताएं|बताएँ|दिखाओ|सांगा|किती|कोणाकडे|કેટલા|કોના|જણાવો|কত|কার|বলুন|ఎంత|ఎవరి|చెప్పండి|எவ்வளவு|யாரிடம்|சொல்லுங்கள்|ಎಷ್ಟು|ಯಾರ|ತಿಳಿಸಿ|ਕਿੰਨਾ|ਕਿਸ|ਦੱਸੋ|എത്ര|ആരിൽ|പറയൂ|केतना|केकरा|बताव|କେତେ|କାହା|କୁହନ୍ତୁ)/u.test(raw)
+  );
+}
+
 export function parseVoiceTranscript(text, userId = null) {
+  const raw = String(text || "").trim();
+  if (isNonEntryQuery(raw)) {
+    return {
+      customerName: null,
+      amount: null,
+      type: null,
+      paymentMode: null,
+      dueDate: null,
+      note: null,
+      isCashbook: false,
+      isSupplierIntent: false,
+      isQuery: true,
+      needsClarification: true,
+      confidence: 0.9,
+      source: "rule-based",
+      raw: text,
+    };
+  }
+
   const processed = preProcessText(text);
   const amount = extractAmount(processed);
   const customerName = extractCustomerName(processed);
@@ -671,7 +724,9 @@ export function parseVoiceTranscript(text, userId = null) {
     paymentMode,
     dueDate: dueDate || null,
     note: null,
+    isCashbook: type === "cashbook_in" || type === "cashbook_out",
     isSupplierIntent,
+    isQuery: false,
     needsClarification,
     confidence: Math.min(0.9, confidence),
     source: "rule-based",

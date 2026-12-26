@@ -403,7 +403,7 @@ export default function UnifiedTransactionForm() {
       setDueDate("");
       return;
     }
-    setDueDate(addDaysIST(toISTDateKey(new Date()), days));
+    setDueDate(addDaysIST(days, new Date()));
   };
 
   const handleSave = async (e) => {
