@@ -365,11 +365,11 @@ test("srutikSlm.js: denies weather/nearby/general queries and allows shop querie
 
 // ─── 11. Idempotency & Standalone Transaction Fallback Tests ─────────────────
 test("Idempotency & standalone DB transaction fallback guarantees", async (t) => {
-  let hasMongoose = true;
+  let resolvedMongoosePath = null;
   try {
-    require.resolve("mongoose", { paths: [path.resolve("server")] });
+    resolvedMongoosePath = require.resolve("mongoose", { paths: [path.resolve("server")] });
   } catch {
-    hasMongoose = false;
+    resolvedMongoosePath = null;
   }
 
   // Always verify schema/service invariants in source
@@ -393,12 +393,12 @@ test("Idempotency & standalone DB transaction fallback guarantees", async (t) =>
     "Next.js fallback /pay route must deduplicate idempotencyKey"
   );
 
-  if (!hasMongoose) {
+  if (!resolvedMongoosePath) {
     t.diagnostic("Skipped live mongoose transaction/paymentService mock tests because server/node_modules is not installed.");
     return;
   }
 
-  const mongoose = require("mongoose");
+  const mongoose = require(resolvedMongoosePath);
   const connectDB = require("../server/config/db.js");
   const Entry = require("../server/models/Entry.js");
   const Customer = require("../server/models/Customer.js");
