@@ -74,6 +74,18 @@ export default function BottomNavigation() {
   const [isOnline, setIsOnline] = useState(true);
   const [queuedCount, setQueuedCount] = useState(0);
 
+  const closeAssistant = () => {
+    setAssistantAutoListen(false);
+    setAssistantMounted(false);
+  };
+
+  useEffect(() => {
+    // Always close and reset auto-listen whenever navigating to another page
+    setAssistantAutoListen(false);
+    setAssistantMounted(false);
+    setCmdOpen(false);
+  }, [pathname]);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     setIsOnline(navigator.onLine);
@@ -94,12 +106,17 @@ export default function BottomNavigation() {
       setAssistantAutoListen(Boolean(evt?.detail?.autoListen));
       setAssistantMounted(true);
     };
+    const handleCloseAssistant = () => {
+      setAssistantAutoListen(false);
+      setAssistantMounted(false);
+    };
     const handleKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
       } else if (e.altKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
+        setAssistantAutoListen(false);
         setAssistantMounted(true);
       }
     };
@@ -108,6 +125,7 @@ export default function BottomNavigation() {
     window.addEventListener("offline", handleOffline);
     window.addEventListener("srutik:queue-change", handleQueue);
     window.addEventListener("srutik:open-assistant", handleOpenAssistant);
+    window.addEventListener("srutik:close-assistant", handleCloseAssistant);
     window.addEventListener("keydown", handleKey);
 
     // Prefetch primary tabs during idle time so switching feels instant
@@ -123,6 +141,7 @@ export default function BottomNavigation() {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("srutik:queue-change", handleQueue);
       window.removeEventListener("srutik:open-assistant", handleOpenAssistant);
+      window.removeEventListener("srutik:close-assistant", handleCloseAssistant);
       window.removeEventListener("keydown", handleKey);
     };
   }, [router]);
@@ -132,7 +151,12 @@ export default function BottomNavigation() {
       <>
         {cmdOpen && <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />}
         {!HIDDEN_PATHS.includes(pathname) && !pathname?.startsWith("/passbook/") && assistantMounted && (
-          <SrutikAssistant showFloatingButton={false} initialOpen initialAutoListen={assistantAutoListen} />
+          <SrutikAssistant
+            showFloatingButton={false}
+            initialOpen
+            initialAutoListen={assistantAutoListen}
+            onClose={closeAssistant}
+          />
         )}
       </>
     );
@@ -293,6 +317,7 @@ export default function BottomNavigation() {
           showFloatingButton={false}
           initialOpen
           initialAutoListen={assistantAutoListen}
+          onClose={closeAssistant}
         />
       )}
       {cmdOpen && <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />}

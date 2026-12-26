@@ -29,6 +29,7 @@ const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../uti
 const { normalizeIndianPhone10 } = require("../utils/phone");
 const { parseISTDate } = require("../utils/istDate");
 const { generatePassbookToken } = require("../utils/crypto");
+const { findMatchingCustomer } = require("../utils/nameMatcher");
 
 const DUPLICATE_WINDOW_MS = 10 * 1000;
 const ALLOWED_TYPES = ["credit", "payment", "cashbook_in", "cashbook_out", "adjustment"];
@@ -69,6 +70,13 @@ const resolveCustomer = async ({ customerId, customerName, userId, phone }, sess
     if (session) query.session(session);
     let customer = await query;
     if (customer) return { customer, isNew: false };
+
+    // Cross-script phonetic match (e.g. "रमेश" <-> "Ramesh", "રમેશ", "রমেশ", etc.)
+    const listQuery = Customer.find({ userId, isActive: true });
+    if (session) listQuery.session(session);
+    const activeCustomers = await listQuery;
+    const phoneticHit = findMatchingCustomer(activeCustomers, cleanName);
+    if (phoneticHit) return { customer: phoneticHit, isNew: false };
 
     const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -463,6 +471,10 @@ const createEntriesBatch = asyncHandler(async (req, res) => {
         const cleanName = String(item.customerName).trim().slice(0, 100);
         const nameRegex = new RegExp(`^${cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
         cust = await Customer.findOne({ userId, name: nameRegex, isActive: true });
+        if (!cust) {
+          const activeCustomers = await Customer.find({ userId, isActive: true });
+          cust = findMatchingCustomer(activeCustomers, cleanName);
+        }
         if (!cust) {
           cust = await Customer.create({
             userId,

@@ -22,6 +22,36 @@ const SUPPORTED_LANG_CODES = new Set([
   "en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or",
 ]);
 
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000;
+
+function isPinLocked(user) {
+  return Boolean(user?.pinLockedUntil && new Date(user.pinLockedUntil).getTime() > Date.now());
+}
+
+function pinLockMinutesRemaining(user) {
+  const diff = new Date(user.pinLockedUntil).getTime() - Date.now();
+  return Math.max(1, Math.ceil(diff / 60000));
+}
+
+async function recordPinFailure(user) {
+  const attempts = (Number(user.pinFailedAttempts) || 0) + 1;
+  user.pinFailedAttempts = attempts;
+  if (attempts >= PIN_MAX_ATTEMPTS) {
+    user.pinLockedUntil = new Date(Date.now() + PIN_LOCK_MS);
+  }
+  await user.save();
+  return attempts;
+}
+
+async function clearPinFailure(user) {
+  if ((user.pinFailedAttempts || 0) > 0 || user.pinLockedUntil) {
+    user.pinFailedAttempts = 0;
+    user.pinLockedUntil = null;
+    await user.save();
+  }
+}
+
 const signJwt = (user, actor = {}) =>
   jwt.sign(
     {
@@ -193,9 +223,21 @@ const switchActor = async (req, res) => {
     // Switch back to owner
     if (!staffId || staffId === "owner") {
       if (user.ownerPinHash) {
-        if (!pin || !verifySecret(pin, user.ownerPinHash)) {
-          return res.status(403).json({ success: false, message: "Invalid owner PIN." });
+        if (isPinLocked(user)) {
+          return res.status(429).json({
+            success: false,
+            message: `Too many incorrect PIN tries. Try again in ${pinLockMinutesRemaining(user)} minute(s).`,
+          });
         }
+        if (!pin || !verifySecret(pin, user.ownerPinHash)) {
+          const attempts = await recordPinFailure(user);
+          const left = Math.max(0, PIN_MAX_ATTEMPTS - attempts);
+          return res.status(403).json({
+            success: false,
+            message: left > 0 ? `Invalid owner PIN. ${left} attempt(s) left.` : "Too many incorrect tries. Locked for 15 minutes.",
+          });
+        }
+        await clearPinFailure(user);
       }
       const actor = { role: "owner", staffId: null, actorName: user.name || "Owner Desk" };
       const token = signJwt(user, actor);
@@ -214,9 +256,17 @@ const switchActor = async (req, res) => {
     if (!member) {
       return res.status(404).json({ success: false, message: "Staff member not found." });
     }
+    if (isPinLocked(user)) {
+      return res.status(429).json({
+        success: false,
+        message: `Too many incorrect PIN tries. Try again in ${pinLockMinutesRemaining(user)} minute(s).`,
+      });
+    }
     if (!pin || !verifySecret(pin, member.pinHash)) {
+      await recordPinFailure(user);
       return res.status(403).json({ success: false, message: "Incorrect staff PIN." });
     }
+    await clearPinFailure(user);
 
     const actor = { role: member.role, staffId: String(member._id), actorName: member.name };
     const token = signJwt(user, actor);
@@ -248,7 +298,22 @@ const completeOnboarding = async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
-    if (name !== undefined) user.name = name ? String(name).trim().slice(0, 100) : null;
+    const isOwner = req.user.role !== "munim";
+    const touchingIdentity =
+      shopName !== undefined ||
+      businessType !== undefined ||
+      phone !== undefined ||
+      email !== undefined ||
+      upiId !== undefined ||
+      profilePhoto !== undefined;
+    if (!isOwner && touchingIdentity) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the shop owner can update business identity or UPI payment settings.",
+      });
+    }
+
+    if (name !== undefined && isOwner) user.name = name ? String(name).trim().slice(0, 100) : null;
     if (shopName !== undefined) user.shopName = shopName ? String(shopName).trim().slice(0, 120) : null;
     if (language !== undefined) {
       const normalized = String(language).toLowerCase().trim();
@@ -269,8 +334,12 @@ const completeOnboarding = async (req, res) => {
         user.phone = undefined;
       }
     }
-    if (email !== undefined) {
-      user.email = email ? String(email).toLowerCase().trim() : undefined;
+    if (email !== undefined && !user.email && email) {
+      const cleanEmail = String(email).toLowerCase().trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ success: false, message: "Enter a valid email address." });
+      }
+      user.email = cleanEmail;
     }
     if (profilePhoto !== undefined) {
       if (profilePhoto && typeof profilePhoto === "string" && /^https?:\/\//i.test(profilePhoto)) {
@@ -405,15 +474,27 @@ const setupOwnerLock = async (req, res) => {
 const verifyOwnerLockPin = async (req, res) => {
   try {
     const { pin } = req.body || {};
-    const user = await User.findById(req.user.id).select("ownerPinHash ownerLockEnabled");
+    const user = await User.findById(req.user.id).select("ownerPinHash ownerLockEnabled pinFailedAttempts pinLockedUntil");
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
     if (!user.ownerPinHash || !user.ownerLockEnabled) {
       return res.json({ success: true, data: { verified: true } });
     }
+    if (isPinLocked(user)) {
+      return res.status(429).json({
+        success: false,
+        message: `Too many incorrect PIN tries. Try again in ${pinLockMinutesRemaining(user)} minute(s).`,
+      });
+    }
     const cleanPin = String(pin || "").trim();
     if (!/^\d{4,6}$/.test(cleanPin) || !verifySecret(cleanPin, user.ownerPinHash)) {
-      return res.status(403).json({ success: false, message: "Incorrect Owner PIN." });
+      const attempts = await recordPinFailure(user);
+      const left = Math.max(0, PIN_MAX_ATTEMPTS - attempts);
+      return res.status(403).json({
+        success: false,
+        message: left > 0 ? `Incorrect Owner PIN. ${left} attempt(s) left.` : "Too many incorrect tries. Locked for 15 minutes.",
+      });
     }
+    await clearPinFailure(user);
     return res.json({ success: true, data: { verified: true } });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to verify PIN." });

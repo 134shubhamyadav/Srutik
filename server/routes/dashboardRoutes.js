@@ -2,7 +2,7 @@
 
 const express = require("express");
 const router = express.Router();
-const { authMiddleware } = require("../middleware/authMiddleware");
+const { authMiddleware, requireRole } = require("../middleware/authMiddleware");
 const {
   getDashboardSummary,
   getDashboardInsights,
@@ -15,6 +15,6 @@ router.use(authMiddleware);
 router.get("/summary", getDashboardSummary);
 router.get("/insights", getDashboardInsights);
 router.get("/business-summary", getBusinessSummaryHandler);
-router.get("/galla-close", getGallaCloseHandler);
+router.get("/galla-close", requireRole("owner"), getGallaCloseHandler);
 
 module.exports = router;

@@ -69,7 +69,12 @@ function formatISTNow() {
   });
 }
 
-export default function SrutikAssistant({ showFloatingButton = true, initialOpen = false, initialAutoListen = false }) {
+export default function SrutikAssistant({
+  showFloatingButton = true,
+  initialOpen = false,
+  initialAutoListen = false,
+  onClose = null,
+}) {
   const router = useRouter();
   const { user } = useAuth();
   const { t, lang: activeLang, langMeta } = useT();
@@ -89,8 +94,17 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
   const recRef = useRef(null);
   const startListeningRef = useRef(null);
   const autoListenTimerRef = useRef(null);
+  const didAutoListenRef = useRef(false);
+  const isMountedRef = useRef(true);
 
   const shopName = user?.shopName || "Srutik Store";
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -99,20 +113,68 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
     }
   }, []);
 
+  const stopListening = () => {
+    if (autoListenTimerRef.current) {
+      clearTimeout(autoListenTimerRef.current);
+      autoListenTimerRef.current = null;
+    }
+    const rec = recRef.current;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      rec.onstart = null;
+      try { rec.abort ? rec.abort() : rec.stop(); } catch {}
+      recRef.current = null;
+    }
+    if (isMountedRef.current) setListening(false);
+  };
+
+  const stopSpeaking = () => {
+    stopIndianSpeech();
+    if (isMountedRef.current) setSpeaking(false);
+  };
+
+  const closeAssistant = () => {
+    stopListening();
+    stopSpeaking();
+    didAutoListenRef.current = false;
+    setOpen(false);
+    if (typeof onClose === "function") {
+      onClose();
+    }
+  };
+
   useEffect(() => {
-    if (initialOpen && initialAutoListen) {
+    if (initialOpen && initialAutoListen && !didAutoListenRef.current) {
+      didAutoListenRef.current = true;
       if (autoListenTimerRef.current) clearTimeout(autoListenTimerRef.current);
       autoListenTimerRef.current = setTimeout(() => {
-        startListeningRef.current?.();
+        if (isMountedRef.current) startListeningRef.current?.();
       }, 140);
     }
+    return () => {
+      if (autoListenTimerRef.current) {
+        clearTimeout(autoListenTimerRef.current);
+        autoListenTimerRef.current = null;
+      }
+    };
   }, [initialOpen, initialAutoListen]);
+
+  const openRef = useRef(open);
+  openRef.current = open;
 
   useEffect(() => {
     const onKey = (e) => {
       if (e.altKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        setOpen((p) => !p);
+        if (openRef.current) {
+          closeAssistant();
+        } else {
+          setOpen(true);
+        }
+      } else if (e.key === "Escape" && openRef.current) {
+        closeAssistant();
       }
     };
     const onOpenEvent = (evt) => {
@@ -120,7 +182,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
       if (evt?.detail?.autoListen) {
         if (autoListenTimerRef.current) clearTimeout(autoListenTimerRef.current);
         autoListenTimerRef.current = setTimeout(() => {
-          startListeningRef.current?.();
+          if (isMountedRef.current) startListeningRef.current?.();
         }, 120);
       }
     };
@@ -129,21 +191,10 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("srutik:open-assistant", onOpenEvent);
-      if (autoListenTimerRef.current) clearTimeout(autoListenTimerRef.current);
-      try { recRef.current?.stop(); } catch {}
+      stopListening();
       stopIndianSpeech();
     };
   }, []);
-
-  const stopListening = () => {
-    try { recRef.current?.stop(); } catch {}
-    setListening(false);
-  };
-
-  const stopSpeaking = () => {
-    stopIndianSpeech();
-    setSpeaking(false);
-  };
 
   const say = (text, langCode = activeLang) => {
     if (!autoSpeak || !text) return;
@@ -532,7 +583,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => { stopListening(); stopSpeaking(); setOpen(false); }}
+            onClick={closeAssistant}
             className="fixed inset-0 z-[90] bg-slate-950/50 backdrop-blur-sm flex items-end justify-center pt-[max(2.25rem,env(safe-area-inset-top))] sm:p-4"
           >
             <motion.div
@@ -585,7 +636,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                     <span className="hidden sm:inline">{autoSpeak ? t("assistantVoiceOn", "Voice On") : t("assistantMuted", "Muted")}</span>
                   </button>
                   <button
-                    onClick={() => { stopListening(); stopSpeaking(); setOpen(false); }}
+                    onClick={closeAssistant}
                     aria-label={t("close", "Close")}
                     className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer shrink-0"
                   >
@@ -742,8 +793,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                         {!reply.offTopic && voiceParsed?.isSupplierIntent && voiceParsed?.amount > 0 && (
                           <button
                             onClick={() => {
-                              stopSpeaking();
-                              setOpen(false);
+                              closeAssistant();
                               router.push("/suppliers");
                             }}
                             className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -755,7 +805,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                           reply.actions.map((act) => (
                             <button
                               key={act.label}
-                              onClick={() => { stopSpeaking(); setOpen(false); router.push(act.href); }}
+                              onClick={() => { closeAssistant(); router.push(act.href); }}
                               className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:border-[#1D4ED8] flex items-center gap-1 cursor-pointer"
                             >
                               {act.label} <ArrowRight size={12} />
@@ -805,8 +855,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                     onConfirmSave={() => handleConfirmSaveReceipt(receipt)}
                     onCancel={handleCancelReceipt}
                     onEditFullForm={() => {
-                      stopSpeaking();
-                      setOpen(false);
+                      closeAssistant();
                       const qs = new URLSearchParams({
                         name: receipt.customerName || "",
                         amount: String(receipt.amount || ""),
@@ -824,7 +873,7 @@ export default function SrutikAssistant({ showFloatingButton = true, initialOpen
                   <span className="truncate">{t("assistantFooterHint", "Only shop & ledger questions are answered")}</span>
                   <button
                     type="button"
-                    onClick={() => { stopListening(); stopSpeaking(); setOpen(false); router.push("/voice"); }}
+                    onClick={() => { closeAssistant(); router.push("/voice"); }}
                     className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
                   >
                     {t("assistantFullVoice", "Full voice recorder →")}

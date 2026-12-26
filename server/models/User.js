@@ -79,6 +79,15 @@ const userSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    // Persistent PIN brute-force lockout (survives restarts & multiple instances)
+    pinFailedAttempts: {
+      type: Number,
+      default: 0,
+    },
+    pinLockedUntil: {
+      type: Date,
+      default: null,
+    },
     onboardingIncomplete: {
       type: Boolean,
       default: true,

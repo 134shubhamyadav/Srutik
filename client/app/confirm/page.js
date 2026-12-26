@@ -2,11 +2,12 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { CheckCircle, Edit3, Mic, User, IndianRupee, Calendar, Tag, Zap, ChevronRight, ArrowLeft, ChevronDown, ChevronUp, Camera, Upload, Sparkles, AlertTriangle, Package } from "lucide-react";
+import { CheckCircle, Edit3, Mic, User, IndianRupee, Calendar, Tag, Zap, ChevronRight, ArrowLeft, ChevronDown, ChevronUp, Camera, Upload, Sparkles, AlertTriangle, Package, Image as ImageIcon, Loader2, ShieldCheck } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { enqueueOfflineEntry } from "@/lib/offlineQueue";
 import { parseBillTextOCR } from "@/lib/mlEngine";
+import { findMatchingCustomer } from "@/lib/nameMatcher";
 import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 
 const recentCustomers = ["Ramesh Yadav", "Suresh Patel", "Priya Sharma"];
@@ -257,6 +258,9 @@ export default function UnifiedTransactionForm() {
   const [ocrText, setOcrText] = useState("");
   const [proofUrl, setProofUrl] = useState("");
   const [ocrInfo, setOcrInfo] = useState(null);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanError, setScanError] = useState("");
+  const [showManualText, setShowManualText] = useState(false);
   const [catalogItems, setCatalogItems] = useState([]);
 
   // Load actual customers + Rate Book catalog on mount
@@ -509,44 +513,102 @@ export default function UnifiedTransactionForm() {
 
   const suggestions = transactionType === "cashbook_out" ? recentCashbookOut : transactionType === "cashbook_in" ? recentCashbookIn : recentCustomers;
 
-  const matchedCustomer = dbCustomers.find(
-    (c) => c.name?.toLowerCase() === customerName.trim().toLowerCase()
-  );
+  const matchedCustomer = findMatchingCustomer(dbCustomers, customerName.trim());
   const enteredAmtNum = parseFloat(amount) || 0;
   const currentLimit = Number(matchedCustomer?.creditLimit || 10000);
   const projectedBalance = Number(matchedCustomer?.totalOwed || 0) + enteredAmtNum;
   const exceedsCreditLimit =
     transactionType === "credit" && Boolean(matchedCustomer) && enteredAmtNum > 0 && projectedBalance > currentLimit;
 
-  const handleBillFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const allowed = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowed.includes(file.type)) {
-      setErrorMsg("Please attach a JPG, PNG, or WebP bill image.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMsg("Bill image must be smaller than 2 MB.");
-      return;
-    }
-    setErrorMsg("");
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setProofUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
+  const compressBillImage = (file) =>
+    new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          URL.revokeObjectURL(url);
+          resolve({ dataUrl, mimeType: "image/jpeg" });
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not read image file. Try another JPG, PNG, or WebP photo."));
+      };
+      img.src = url;
+    });
 
-  const handleRunOCR = (sourceText = ocrText) => {
-    const res = parseBillTextOCR(sourceText);
+  const applyScannedBill = (res) => {
+    if (!res) return;
     setOcrInfo(res);
     if (res.partyName) setCustomerName(res.partyName);
     if (res.totalAmount > 0) setAmount(String(res.totalAmount));
     if (res.suggestedEntryType) setTransactionType(res.suggestedEntryType);
     if (res.summaryNote) setNote(res.summaryNote);
+    if (res.rawTranscript && !ocrText.trim()) setOcrText(res.rawTranscript);
+  };
+
+  const handleBillFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+    if (file.type && !allowed.includes(file.type) && !file.type.startsWith("image/")) {
+      setScanError("Please select a valid bill photo (JPG, PNG, or WebP).");
+      return;
+    }
+    setErrorMsg("");
+    setScanError("");
+    setScanLoading(true);
+    setOcrInfo(null);
+    try {
+      const { dataUrl, mimeType } = await compressBillImage(file);
+      setProofUrl(dataUrl);
+      const response = await apiClient.scanBill({
+        imageBase64: dataUrl,
+        mimeType,
+        rawText: ocrText.trim() || undefined,
+      });
+      if (response?.success && response.data) {
+        applyScannedBill(response.data);
+      } else {
+        setScanError(response?.message || "Could not read the bill clearly. Try a brighter photo or paste text below.");
+      }
+    } catch (err) {
+      setScanError(err?.message || "Could not read the bill photo. Try again with clearer lighting.");
+    } finally {
+      setScanLoading(false);
+    }
+  };
+
+  const handleRunOCR = async (sourceText = ocrText) => {
+    const clean = String(sourceText || "").trim();
+    if (!clean) return;
+    setScanError("");
+    setScanLoading(true);
+    try {
+      const res = parseBillTextOCR(clean);
+      applyScannedBill(res);
+    } finally {
+      setScanLoading(false);
+    }
   };
 
   const handlePickSku = (item) => {
@@ -591,74 +653,192 @@ export default function UnifiedTransactionForm() {
       </header>
 
       <div className="relative z-10 flex-1 px-5 pb-12 max-w-2xl mx-auto w-full">
-        {/* Bill / Parcha Photo Reader */}
+        {/* Bill / Parcha Multilingual Photo Scanner */}
         {scanOpen && (
           <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] flex items-center justify-center">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] flex items-center justify-center shrink-0">
                   <Sparkles size={15} />
                 </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">Bill / Parcha Photo Reader</p>
-                  <p className="text-[11px] text-slate-500">Attach bill photo or paste items to fill name & amount</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">Smart Bill / Parcha Reader</p>
+                  <p className="text-[11px] text-slate-500 leading-snug">Reads English, Hindi & mixed-language bills with total check</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  const sample = "Ramesh Traders\nGSTIN: 27AABCR1234F1Z5\nAashirvaad Atta 10kg 2 x 430 = 860\nFortune Oil 5L 1 x 720 = 720\nGrand Total: ₹1,580";
+                  const sample = "रमेश Traders\nGSTIN: 27AABCR1234F1Z5\nAashirvaad आटा 10kg 2 x 430 = 860\nFortune तेल 5L 1 x 720 = 720\nकुल / Grand Total: ₹1,580";
                   setOcrText(sample);
+                  setShowManualText(true);
                   handleRunOCR(sample);
                 }}
-                className="text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                className="text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
               >
-                Sample Bill
+                Sample
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:bg-slate-200/70 dark:hover:bg-slate-700">
-                <Upload size={13} /> {proofUrl ? "Change Bill Photo" : "Upload Bill Photo"}
-                <input type="file" accept="image/*" onChange={handleBillFileUpload} className="hidden" />
+            {/* Two clear options: Camera & Album / Gallery */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className={`h-11 px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
+                <Camera size={15} />
+                <span>Take Photo</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleBillFileUpload}
+                  className="hidden"
+                />
               </label>
-              {proofUrl && (
-                <div className="flex items-center gap-2">
-                  <img src={proofUrl} alt="Bill proof" className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700" />
+              <label className={`h-11 px-3 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
+                <ImageIcon size={15} />
+                <span>Album / Gallery</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBillFileUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {proofUrl && (
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img src={proofUrl} alt="Bill proof" className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 truncate">
+                      {scanLoading ? "Reading bill & verifying math..." : "Bill photo attached"}
+                    </p>
+                    <p className="text-[11px] text-slate-500">Compressed automatically for fast reading</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setProofUrl(""); setOcrInfo(null); setScanError(""); }}
+                  className="text-[11px] font-bold text-rose-600 px-2 py-1 cursor-pointer shrink-0"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+
+            {scanLoading && (
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-[#1D4ED8] flex items-center gap-2">
+                <Loader2 size={15} className="animate-spin shrink-0" />
+                <span>Scanning all languages and checking every line total...</span>
+              </div>
+            )}
+
+            {scanError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-start gap-2">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                <span>{scanError}</span>
+              </div>
+            )}
+
+            {/* Strict Math Verification & Extracted Summary */}
+            {!scanLoading && ocrInfo && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    {ocrInfo.mathVerified ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                        <ShieldCheck size={15} /> Total Verified
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                        <AlertTriangle size={15} /> Please Check Total
+                      </span>
+                    )}
+                    {Array.isArray(ocrInfo.detectedLanguages) && ocrInfo.detectedLanguages.length > 0 && (
+                      <span className="text-[11px] text-slate-500">
+                        · {ocrInfo.detectedLanguages.join(", ")}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs font-bold text-slate-900 tabular-nums">
+                    ₹{Number(ocrInfo.totalAmount || 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+
+                {Array.isArray(ocrInfo.warnings) && ocrInfo.warnings.length > 0 && (
+                  <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 space-y-1">
+                    {ocrInfo.warnings.map((w, idx) => (
+                      <p key={idx} className="text-[11px] font-semibold text-rose-700 leading-snug">
+                        • {w}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {Array.isArray(ocrInfo.items) && ocrInfo.items.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/80 rounded-lg bg-white border border-slate-200">
+                    {ocrInfo.items.map((it, idx) => (
+                      <div key={idx} className={`px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${it.itemMismatch ? "bg-rose-50/70" : ""}`}>
+                        <span className="text-slate-800 font-medium truncate">
+                          {it.name}
+                          {it.qty && it.qty !== 1 ? ` × ${it.qty}` : ""}
+                        </span>
+                        <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                          ₹{Number(it.amount || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="truncate">
+                    {ocrInfo.partyName ? `Party: ${ocrInfo.partyName}` : ""}
+                    {ocrInfo.gstin ? ` · GSTIN ${ocrInfo.gstin}` : ""}
+                    {ocrInfo.billDate ? ` · ${ocrInfo.billDate}` : ""}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setProofUrl("")}
-                    className="text-[11px] font-bold text-rose-500 cursor-pointer"
+                    onClick={() => applyScannedBill(ocrInfo)}
+                    className="font-bold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
                   >
-                    Remove
+                    Re-apply
                   </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            <textarea
-              rows={3}
-              value={ocrText}
-              onChange={(e) => setOcrText(e.target.value)}
-              placeholder="Paste or type Parcha / supplier bill lines (e.g. Sugar 5kg 250, Oil 1L 180, Total: 430)..."
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
-            />
+            {/* Collapsible Manual Paste / Edit Fallback */}
+            <button
+              type="button"
+              onClick={() => setShowManualText((v) => !v)}
+              className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-600 hover:text-slate-900 pt-1 cursor-pointer"
+            >
+              <span>Paste or type bill text manually</span>
+              {showManualText ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-500 tabular-nums">
-                {ocrInfo
-                  ? `${ocrInfo.items.length} items · Total ₹${ocrInfo.totalAmount.toLocaleString("en-IN")}${ocrInfo.gstin ? ` · GSTIN ${ocrInfo.gstin}` : ""}`
-                  : "Reads party name, amount & notes automatically"}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleRunOCR()}
-                disabled={!ocrText.trim()}
-                className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-              >
-                Fill From Bill
-              </button>
-            </div>
+            {showManualText && (
+              <div className="space-y-2">
+                <textarea
+                  rows={3}
+                  value={ocrText}
+                  onChange={(e) => setOcrText(e.target.value)}
+                  placeholder="Paste mixed English / Hindi bill lines (e.g. चीनी 5kg 250, Oil 1L 180, कुल: 430)..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handleRunOCR()}
+                    disabled={!ocrText.trim() || scanLoading}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Fill & Verify Text
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

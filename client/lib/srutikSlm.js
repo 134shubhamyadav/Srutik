@@ -5,6 +5,7 @@
 import { buildMLOverview } from "./mlEngine";
 import { getLanguageMeta, normalizeLangCode } from "./languages";
 import { toISTDateKey } from "./istDate";
+import { findCustomerInText } from "./nameMatcher";
 
 // Strong signals that a query is genuinely about shop/ledger/business tasks.
 // Deliberately excludes bare "aaj"/"today" so "Aaj kitni garmi hai" is denied.
@@ -576,15 +577,8 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
   const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
 
   const lowerQ = q.toLowerCase();
-  const findWordMatch = (items) =>
-    items.find((item) => {
-      const first = String(item.name || "").trim().toLowerCase().split(/\s+/)[0];
-      if (!first || first.length < 2) return false;
-      const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s|[.,?!])`, "i").test(lowerQ);
-    });
-  const matchedCustomer = findWordMatch(customers);
-  const matchedSupplier = findWordMatch(suppliers);
+  const matchedCustomer = findCustomerInText(customers, q);
+  const matchedSupplier = findCustomerInText(suppliers, q);
 
   const actions = [];
 

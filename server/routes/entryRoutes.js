@@ -2,7 +2,7 @@
 
 const express = require("express");
 const router = express.Router();
-const { authMiddleware } = require("../middleware/authMiddleware");
+const { authMiddleware, requireRole } = require("../middleware/authMiddleware");
 const {
   createEntry,
   createEntriesBatch,
@@ -22,7 +22,7 @@ const {
 
 router.use(authMiddleware);
 
-router.get("/trash", getTrashEntries);
+router.get("/trash", requireRole("owner"), getTrashEntries);
 router.post("/batch", createEntriesBatch);
 router.get("/customer/:customerId", getCustomerEntries);
 
@@ -34,7 +34,7 @@ router.patch("/:id/status", updateEntryStatus);
 router.post("/:id/pay", makePayment);
 router.get("/:id/receipt", getReceipt);
 router.get("/:id/payments", fetchPaymentHistory);
-router.post("/:id/restore", restoreEntry);
+router.post("/:id/restore", requireRole("owner"), restoreEntry);
 router.delete("/:id/permanent", deleteEntryPermanent);
 router.delete("/:id", deleteEntry);
 

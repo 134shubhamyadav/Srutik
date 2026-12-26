@@ -1,0 +1,185 @@
+/**
+ * billScannerServer.js
+ *
+ * Server-side multimodal multilingual bill/parcha scanner for Next.js API route (/api/bills/scan).
+ * Uses @google/genai Interactions API (gemini-helium, store: false, thinking_level: "minimal",
+ * strict JSON schema) with deterministic arithmetic verification and text fallback.
+ */
+
+import { GoogleGenAI } from "@google/genai";
+import { parseBillTextOCR, verifyBillArithmetic } from "./mlEngine";
+
+const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const DEPRECATED_GEMINI_MODELS = new Set([
+  "gemini-1.5-flash",
+  "gemini-1.5-pro",
+  "gemini-pro",
+  "gemini-2.0-flash",
+  "gemini-2.0-pro",
+  "gemini-2.0-flash-thinking",
+]);
+
+let cachedGemini = null;
+function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!cachedGemini) {
+    cachedGemini = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  }
+  return cachedGemini;
+}
+
+function resolveGeminiModel() {
+  const raw = (process.env.GEMINI_MODEL || "").trim();
+  return !raw || DEPRECATED_GEMINI_MODELS.has(raw) ? "gemini-helium" : raw;
+}
+
+const BILL_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    partyName: { type: "string" },
+    billNumber: { type: "string" },
+    billDate: { type: "string" },
+    gstin: { type: "string" },
+    detectedLanguages: { type: "array", items: { type: "string" } },
+    rawTranscript: { type: "string" },
+    isSupplierBill: { type: "boolean" },
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          quantity: { type: "number" },
+          unit: { type: "string" },
+          unitPrice: { type: "number" },
+          lineTotal: { type: "number" },
+        },
+        required: ["name", "lineTotal"],
+      },
+    },
+    subtotal: { type: "number" },
+    discount: { type: "number" },
+    tax: { type: "number" },
+    grandTotal: { type: "number" },
+    confidence: { type: "number" },
+    notes: { type: "string" },
+  },
+  required: ["items", "grandTotal", "detectedLanguages"],
+};
+
+const BILL_SYSTEM_INSTRUCTION = `You are a strict Indian kirana/retail bill and handwritten parcha OCR extractor.
+Read EVERY line accurately in ALL Indian languages (English, Hindi, Marathi, Gujarati, Bengali, Telugu, Tamil, Kannada, Punjabi, Malayalam, Bhojpuri, Odia) AND mixed-script bills where half is English and half is Hindi/regional.
+Convert all regional digits (०-९, ০-৯, ૦-૯, etc.) into standard Western digits (0-9).
+Never invent items, prices, totals, or GSTINs. Read printed and handwritten values carefully.
+If a line shows "qty x rate = total", extract quantity, unitPrice, and lineTotal separately so math can be audited.
+Set isSupplierBill true only if it looks like a wholesale/supplier/tax invoice (GSTIN, Traders, Agency, Distributors, HSN, Tax Invoice).
+Always output valid JSON matching the requested schema.`;
+
+export async function scanBillWithAI({ imageBase64 = null, mimeType = "image/jpeg", rawText = "" } = {}) {
+  const cleanText = String(rawText || "").trim();
+
+  if (imageBase64) {
+    const cleanMime = String(mimeType || "").toLowerCase().trim();
+    if (!ALLOWED_IMAGE_MIME.has(cleanMime)) {
+      const err = new Error("Only JPG, PNG, or WebP bill images are allowed.");
+      err.status = 400;
+      throw err;
+    }
+    const stripped = String(imageBase64).replace(/^data:image\/[a-z+]+;base64,/i, "").trim();
+    if (!stripped || stripped.length < 32) {
+      const err = new Error("Invalid or empty image data.");
+      err.status = 400;
+      throw err;
+    }
+    if (Math.ceil((stripped.length * 3) / 4) > MAX_IMAGE_BYTES) {
+      const err = new Error("Compressed bill photo must be smaller than 5 MB.");
+      err.status = 400;
+      throw err;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      if (cleanText) return parseBillTextOCR(cleanText);
+      const err = new Error("Bill photo reading is not configured right now. You can paste bill text below.");
+      err.status = 503;
+      throw err;
+    }
+
+    const modelName = resolveGeminiModel();
+    const isHelium = modelName.includes("helium");
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: modelName,
+        system_instruction: BILL_SYSTEM_INSTRUCTION,
+        input: [
+          {
+            type: "image",
+            mime_type: cleanMime,
+            data: stripped,
+          },
+          {
+            type: "text",
+            text:
+              "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present." +
+              (cleanText ? `\nMerchant hint text:\n${cleanText}` : ""),
+          },
+        ],
+        store: false,
+        ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: BILL_JSON_SCHEMA,
+        },
+      }),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Bill scan timed out. Please try a clearer photo.")), 18000)
+      ),
+    ]);
+
+    const raw = (interaction.output_text || "").trim();
+    const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    const parsed = JSON.parse(jsonStr);
+
+    const verified = verifyBillArithmetic({
+      items: parsed.items,
+      subtotal: parsed.subtotal,
+      discount: parsed.discount,
+      tax: parsed.tax,
+      grandTotal: parsed.grandTotal,
+    });
+
+    const summaryNote = verified.items.length
+      ? `${verified.items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${verified.items.length > 3 ? ` +${verified.items.length - 3} more` : ""}`
+      : (parsed.notes || "").trim();
+
+    return {
+      partyName: parsed.partyName ? String(parsed.partyName).trim() : null,
+      billNumber: parsed.billNumber ? String(parsed.billNumber).trim() : null,
+      billDate: parsed.billDate ? String(parsed.billDate).trim() : null,
+      gstin: parsed.gstin ? String(parsed.gstin).trim().toUpperCase() : null,
+      detectedLanguages: Array.isArray(parsed.detectedLanguages) && parsed.detectedLanguages.length
+        ? parsed.detectedLanguages
+        : ["Auto"],
+      rawTranscript: parsed.rawTranscript ? String(parsed.rawTranscript).trim() : cleanText,
+      suggestedEntryType: parsed.isSupplierBill ? "cashbook_out" : "credit",
+      source: "gemini-vision",
+      confidence: typeof parsed.confidence === "number" ? Math.min(1, Math.max(0, parsed.confidence)) : 0.9,
+      summaryNote,
+      ...verified,
+    };
+  }
+
+  if (cleanText) {
+    return parseBillTextOCR(cleanText);
+  }
+
+  const err = new Error("Attach a bill photo or paste bill text to scan.");
+  err.status = 400;
+  throw err;
+}

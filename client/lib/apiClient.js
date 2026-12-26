@@ -196,6 +196,12 @@ export const apiClient = {
 
   getCustomerDetails: (id) => request(`/customers/${id}/details`),
 
+  mergeCustomers: (sourceCustomerId, targetCustomerId) =>
+    request("/customers/merge", {
+      method: "POST",
+      body: JSON.stringify({ sourceCustomerId, targetCustomerId }),
+    }),
+
   // ── Entries ────────────────────────────────────────────────────────────
   getEntries: (filters = {}) => {
     const query = new URLSearchParams(filters).toString();
@@ -336,4 +342,11 @@ export const apiClient = {
     request("/ai/chat", { method: "POST", body: JSON.stringify({ query, language }) }),
   getEodDigest: (date) =>
     request(`/reports/eod-digest${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+
+  // ── Multimodal Multilingual Bill Photo Scanner (OCR + Math Check) ───────
+  scanBill: (payload) =>
+    request("/bills/scan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

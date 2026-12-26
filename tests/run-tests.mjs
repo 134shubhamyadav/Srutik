@@ -233,9 +233,12 @@ test("mlEngine.js: returns insufficient_data with 0 forecast on empty ledger", a
   // Rewrite relative import without extension so Node ESM can execute directly
   const istCode = fs.readFileSync(path.resolve("client/lib/istDate.js"), "utf8");
   const istDataUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
+  const nameCode = fs.readFileSync(path.resolve("client/lib/nameMatcher.js"), "utf8");
+  const nameDataUrl = `data:text/javascript;base64,${Buffer.from(nameCode).toString("base64")}`;
   const mlCode = fs
     .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
-    .replace('from "./istDate"', `from "${istDataUrl}"`);
+    .replace('from "./istDate"', `from "${istDataUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameDataUrl}"`);
   const mlDataUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
   const ml = await import(mlDataUrl);
 
@@ -292,16 +295,21 @@ test("srutikSlm.js: denies weather/nearby/general queries and allows shop querie
   const langCode = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
   const langUrl = `data:text/javascript;base64,${Buffer.from(langCode).toString("base64")}`;
 
+  const nameCode = fs.readFileSync(path.resolve("client/lib/nameMatcher.js"), "utf8");
+  const nameUrl = `data:text/javascript;base64,${Buffer.from(nameCode).toString("base64")}`;
+
   const mlCode = fs
     .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
-    .replace('from "./istDate"', `from "${istUrl}"`);
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameUrl}"`);
   const mlUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
 
   const slmCode = fs
     .readFileSync(path.resolve("client/lib/srutikSlm.js"), "utf8")
     .replace('from "./mlEngine"', `from "${mlUrl}"`)
     .replace('from "./languages"', `from "${langUrl}"`)
-    .replace('from "./istDate"', `from "${istUrl}"`);
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameUrl}"`);
   const slmUrl = `data:text/javascript;base64,${Buffer.from(slmCode).toString("base64")}`;
 
   const slm = await import(slmUrl);
@@ -664,15 +672,19 @@ test("Srutik AI & Voice Parser: rejects GST/math/questions as ledger entries and
   const istUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
   const langCode = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
   const langUrl = `data:text/javascript;base64,${Buffer.from(langCode).toString("base64")}`;
+  const nameCode = fs.readFileSync(path.resolve("client/lib/nameMatcher.js"), "utf8");
+  const nameUrl = `data:text/javascript;base64,${Buffer.from(nameCode).toString("base64")}`;
   const mlCode = fs
     .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
-    .replace('from "./istDate"', `from "${istUrl}"`);
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameUrl}"`);
   const mlUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
   const slmCode = fs
     .readFileSync(path.resolve("client/lib/srutikSlm.js"), "utf8")
     .replace('from "./mlEngine"', `from "${mlUrl}"`)
     .replace('from "./languages"', `from "${langUrl}"`)
-    .replace('from "./istDate"', `from "${istUrl}"`);
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameUrl}"`);
   const slm = await import(`data:text/javascript;base64,${Buffer.from(slmCode).toString("base64")}`);
 
   const gstReply = slm.runSrutikAI({
@@ -860,4 +872,111 @@ test("Features 1, 7, 8: Barcode/Expiry catalog, Multi-Shop branches, Owner Desk 
     assert.ok(src.includes("<OwnerLockGate"), `${page} must be guarded by OwnerLockGate`);
   }
 });
+
+// ─── 15. Cross-Script Matching, Bill OCR Math Verification, Mic Fix & PIN Lockout ──
+test("Cross-script customer matching, bill math audit, Camera/Album OCR, mic lifecycle & PIN lockout", async () => {
+  const nameMatcher = require("../server/utils/nameMatcher.js");
+
+  // 1. Cross-script Ramesh matches across major Indian scripts + honorifics
+  const variants = ["Ramesh", "रमेश", "રમેશ", "রমেশ", "ರಮೇಶ", "ரமேஷ்", "రమేష్", "രമേശ്", "ରମେଶ", "ਰਮੇਸ਼", "Ramesh ji", "रमेश जी"];
+  const baseKey = nameMatcher.normalizeCustomerKey("Ramesh");
+  for (const v of variants) {
+    assert.equal(nameMatcher.namesMatch("Ramesh", v), true, `Expected "Ramesh" to match "${v}"`);
+    assert.equal(nameMatcher.normalizeCustomerKey(v), baseKey, `Expected canonical key "${baseKey}" for "${v}"`);
+  }
+  assert.equal(nameMatcher.namesMatch("Ramesh", "Suresh"), false, "Different names must not match");
+
+  // findMatchingCustomer & findCustomerInText across scripts
+  const mockCustomers = [
+    { _id: "c1", name: "रमेश", totalOwed: 2500, isActive: true },
+    { _id: "c2", name: "Suresh Patel", totalOwed: 500, isActive: true },
+  ];
+  assert.equal(nameMatcher.findMatchingCustomer(mockCustomers, "Ramesh")?._id, "c1");
+  assert.equal(nameMatcher.findCustomerInText(mockCustomers, "Ramesh ka kitna baaki hai")?._id, "c1");
+  assert.equal(nameMatcher.findCustomerInText(mockCustomers, "सुरेश का हिसाब बताओ")?._id, "c2");
+
+  // Regional digit normalization
+  assert.equal(nameMatcher.normalizeRegionalDigits("१५८०"), "1580");
+  assert.equal(nameMatcher.normalizeRegionalDigits("₹५००"), "₹500");
+
+  // Duplicate detection helper (client ESM)
+  const nameEsmCode = fs.readFileSync(path.resolve("client/lib/nameMatcher.js"), "utf8");
+  const nameEsmUrl = `data:text/javascript;base64,${Buffer.from(nameEsmCode).toString("base64")}`;
+  const clientMatcher = await import(nameEsmUrl);
+  const dupPairs = clientMatcher.findDuplicateCustomerPairs([
+    { id: "1", name: "रमेश", pending: 2500, isActive: true },
+    { id: "2", name: "Ramesh", pending: 0, isActive: true },
+  ]);
+  assert.equal(dupPairs.length, 1);
+  assert.equal(dupPairs[0].primary.id, "1");
+  assert.equal(dupPairs[0].duplicate.id, "2");
+
+  // 2. Strict bill arithmetic verification (matching vs mismatching totals)
+  const { verifyBillArithmetic } = require("../server/services/billScannerService.js");
+  const okBill = verifyBillArithmetic({
+    items: [
+      { name: "Atta", quantity: 2, unitPrice: 430, lineTotal: 860 },
+      { name: "Oil", quantity: 1, unitPrice: 720, lineTotal: 720 },
+    ],
+    subtotal: 1580,
+    discount: 80,
+    tax: 90,
+    grandTotal: 1590,
+  });
+  assert.equal(okBill.mathVerified, true);
+  assert.equal(okBill.warnings.length, 0);
+
+  const badBill = verifyBillArithmetic({
+    items: [
+      { name: "Sugar", quantity: 2, unitPrice: 45, lineTotal: 100 },
+      { name: "Rice", quantity: 1, unitPrice: 200, lineTotal: 200 },
+    ],
+    grandTotal: 350,
+  });
+  assert.equal(badBill.mathVerified, false);
+  assert.ok(badBill.warnings.length >= 2, "Should warn on both line-item error and grand-total mismatch");
+
+  // 3. Mixed English + Hindi text OCR parser via mlEngine
+  const istCode = fs.readFileSync(path.resolve("client/lib/istDate.js"), "utf8");
+  const istUrl = `data:text/javascript;base64,${Buffer.from(istCode).toString("base64")}`;
+  const mlCode = fs
+    .readFileSync(path.resolve("client/lib/mlEngine.js"), "utf8")
+    .replace('from "./istDate"', `from "${istUrl}"`)
+    .replace('from "./nameMatcher"', `from "${nameEsmUrl}"`);
+  const mlUrl = `data:text/javascript;base64,${Buffer.from(mlCode).toString("base64")}`;
+  const ml = await import(mlUrl);
+  const parsedBill = ml.parseBillTextOCR(
+    "रमेश Traders\nGSTIN: 27AABCR1234F1Z5\nAashirvaad आटा 10kg 2 x 430 = 860\nFortune तेल 5L 1 x 720 = 720\nकुल / Grand Total: ₹१५८०"
+  );
+  assert.equal(parsedBill.totalAmount, 1580);
+  assert.equal(parsedBill.mathVerified, true);
+  assert.equal(parsedBill.gstin, "27AABCR1234F1Z5");
+  assert.ok(parsedBill.detectedLanguages.includes("English") && parsedBill.detectedLanguages.includes("Hindi / Marathi"));
+
+  // 4. Confirm page has separate Camera (capture=environment) & Album pickers + compression
+  const confirmSrc = fs.readFileSync(path.resolve("client/app/confirm/page.js"), "utf8");
+  assert.ok(confirmSrc.includes('capture="environment"') && confirmSrc.includes("Album / Gallery"), "Confirm must offer separate Camera and Album options");
+  assert.ok(confirmSrc.includes("compressBillImage") && confirmSrc.includes("apiClient.scanBill"), "Confirm must compress images and call scanBill");
+
+  // 5. BottomNavigation & SrutikAssistant prevent mic auto-starting on customer click / Back
+  const navSrc = fs.readFileSync(path.resolve("client/components/layout/BottomNavigation.jsx"), "utf8");
+  assert.ok(navSrc.includes("onClose={closeAssistant}") && navSrc.includes("[pathname]"), "BottomNavigation must reset assistant on close and pathname change");
+  const asstSrc = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+  assert.ok(asstSrc.includes("didAutoListenRef") && asstSrc.includes("closeAssistant"), "SrutikAssistant must guard autoListen one-shot and clean up on close");
+
+  // 6. AI speed optimizations (thinking_level minimal + Promise.any + fast path)
+  const aiServerSrc = fs.readFileSync(path.resolve("client/lib/assistantAiServer.js"), "utf8");
+  assert.ok(aiServerSrc.includes('thinking_level: "minimal"') && aiServerSrc.includes("Promise.any"), "assistantAiServer must use minimal thinking and parallel fallback racing");
+  const voiceSrc = fs.readFileSync(path.resolve("server/services/voiceService.js"), "utf8");
+  assert.ok(voiceSrc.includes('thinking_level: "minimal"') && voiceSrc.includes("Promise.any"), "voiceService must use minimal thinking and parallel fallback racing");
+
+  // 7. Persistent MongoDB-backed PIN lockout & owner-only merge route
+  const userModelSrc = fs.readFileSync(path.resolve("server/models/User.js"), "utf8");
+  assert.ok(userModelSrc.includes("pinFailedAttempts") && userModelSrc.includes("pinLockedUntil"), "User schema must persist PIN lockout state");
+  const authCtrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
+  assert.ok(authCtrlSrc.includes("recordPinFailure") && authCtrlSrc.includes("PIN_MAX_ATTEMPTS"), "authController must enforce persistent PIN lockout");
+  const custRoutesSrc = fs.readFileSync(path.resolve("server/routes/customerRoutes.js"), "utf8");
+  assert.ok(custRoutesSrc.includes("router.post('/merge', requireRole('owner'), mergeCustomers)"), "Customer merge route must be owner-only");
+});
+
 

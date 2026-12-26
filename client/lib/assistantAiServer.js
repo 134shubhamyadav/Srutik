@@ -133,7 +133,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
   };
 }
 
-async function callOpenAiCompatibleChat({ endpoint, apiKey, model, messages, jsonMode = false, headers = {} }) {
+async function callOpenAiCompatibleChat({ endpoint, apiKey, model, messages, jsonMode = false, headers = {}, timeoutMs = 4500 }) {
   if (!apiKey) return null;
   const body = {
     model,
@@ -149,7 +149,7 @@ async function callOpenAiCompatibleChat({ endpoint, apiKey, model, messages, jso
       ...headers,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) return null;
   const data = await res.json();
@@ -163,17 +163,37 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
     return parseVoiceTranscript(cleanText, userId);
   }
 
+  // Fast path: unambiguous rule-based parses return in <5ms without LLM round-trip
+  const localParsed = parseVoiceTranscript(cleanText, userId);
+  if (
+    localParsed &&
+    !localParsed.needsClarification &&
+    !localParsed.isQuery &&
+    localParsed.amount > 0 &&
+    localParsed.type &&
+    (localParsed.isCashbook || localParsed.customerName) &&
+    Number(localParsed.confidence || 0) >= 0.85
+  ) {
+    return localParsed;
+  }
+
   const prompt = buildVoicePrompt(cleanText);
+  const modelName = resolveGeminiModel();
+  const isHelium = modelName.includes("helium");
 
   const ai = getGeminiClient();
   if (ai) {
     try {
-      const interaction = await ai.interactions.create({
-        model: resolveGeminiModel(),
-        input: prompt,
-        store: false,
-        response_format: { type: "text", mime_type: "application/json" },
-      });
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: modelName,
+          input: prompt,
+          store: false,
+          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+          response_format: { type: "text", mime_type: "application/json" },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4500)),
+      ]);
       const raw = (interaction.output_text || "").trim();
       const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
       const parsed = normalizeVoiceAiOutput(JSON.parse(jsonStr), cleanText, "gemini", userId);
@@ -206,30 +226,35 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
       model: process.env.MISTRAL_MODEL || "mistral-small-latest",
       endpoint: "https://api.mistral.ai/v1/chat/completions",
     },
-  ];
+  ].filter((p) => Boolean(p.apiKey));
 
-  for (const p of providers) {
-    if (!p.apiKey) continue;
+  if (providers.length > 0) {
     try {
-      const raw = await callOpenAiCompatibleChat({
-        endpoint: p.endpoint,
-        apiKey: p.apiKey,
-        model: p.model,
-        messages: [{ role: "system", content: prompt }],
-        jsonMode: true,
-        headers: p.headers,
-      });
-      if (!raw) continue;
-      const match = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
-      if (!match) continue;
-      const parsed = normalizeVoiceAiOutput(JSON.parse(match[0]), cleanText, p.source, userId);
-      if (parsed) return parsed;
-    } catch (err) {
-      console.warn(`[AssistantAiServer] ${p.source} voice parse failed:`, err?.message || err);
+      return await Promise.any(
+        providers.map(async (p) => {
+          const raw = await callOpenAiCompatibleChat({
+            endpoint: p.endpoint,
+            apiKey: p.apiKey,
+            model: p.model,
+            messages: [{ role: "system", content: prompt }],
+            jsonMode: true,
+            headers: p.headers,
+            timeoutMs: 4500,
+          });
+          if (!raw) throw new Error(`${p.source} empty`);
+          const match = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
+          if (!match) throw new Error(`${p.source} no json`);
+          const parsed = normalizeVoiceAiOutput(JSON.parse(match[0]), cleanText, p.source, userId);
+          if (!parsed) throw new Error(`${p.source} invalid`);
+          return parsed;
+        })
+      );
+    } catch {
+      // Fall through to deterministic local parser
     }
   }
 
-  return parseVoiceTranscript(cleanText, userId);
+  return localParsed;
 }
 
 export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = {}, parsedVoice = null }) {
@@ -262,15 +287,21 @@ export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = 
     }),
   ].join("\n");
 
+  const modelName = resolveGeminiModel();
+  const isHelium = modelName.includes("helium");
   const ai = getGeminiClient();
   if (ai) {
     try {
-      const interaction = await ai.interactions.create({
-        model: resolveGeminiModel(),
-        system_instruction: systemInstruction,
-        input: query,
-        store: false,
-      });
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: modelName,
+          system_instruction: systemInstruction,
+          input: query,
+          store: false,
+          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 4500)),
+      ]);
       const text = (interaction.output_text || "").trim();
       if (text.length > 5) {
         return { ...baseReply, answer: text, aiProvider: "gemini" };
@@ -299,25 +330,28 @@ export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = 
       model: process.env.MISTRAL_MODEL || "mistral-small-latest",
       endpoint: "https://api.mistral.ai/v1/chat/completions",
     },
-  ];
+  ].filter((p) => Boolean(p.apiKey));
 
-  for (const p of providers) {
-    if (!p.apiKey) continue;
+  if (providers.length > 0) {
     try {
-      const text = await callOpenAiCompatibleChat({
-        endpoint: p.endpoint,
-        apiKey: p.apiKey,
-        model: p.model,
-        messages: [
-          { role: "system", content: systemInstruction },
-          { role: "user", content: query },
-        ],
-      });
-      if (text && text.length > 5) {
-        return { ...baseReply, answer: text, aiProvider: p.source };
-      }
-    } catch (err) {
-      console.warn(`[AssistantAiServer] ${p.source} chat reply failed:`, err?.message || err);
+      return await Promise.any(
+        providers.map(async (p) => {
+          const text = await callOpenAiCompatibleChat({
+            endpoint: p.endpoint,
+            apiKey: p.apiKey,
+            model: p.model,
+            messages: [
+              { role: "system", content: systemInstruction },
+              { role: "user", content: query },
+            ],
+            timeoutMs: 4500,
+          });
+          if (!text || text.length <= 5) throw new Error(`${p.source} empty`);
+          return { ...baseReply, answer: text, aiProvider: p.source };
+        })
+      );
+    } catch {
+      return baseReply;
     }
   }
 

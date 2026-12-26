@@ -1,12 +1,20 @@
 "use strict";
 
 const Customer = require("../models/Customer");
+const Entry = require("../models/Entry");
+const Reminder = require("../models/Reminder");
+const Subscription = require("../models/Subscription");
+const InstallmentPlan = require("../models/InstallmentPlan");
+const AuditLog = require("../models/AuditLog");
+const mongoose = require("mongoose");
 const asyncHandler = require("../middleware/asyncHandler");
 const { getCustomerDetails } = require("../services/customerDetailsService");
 const { reconcileCustomerLedger } = require("../services/paymentService");
+const { calculateRisk } = require("../services/riskService");
 const { normalizeIndianPhone10 } = require("../utils/phone");
 const { generatePassbookToken } = require("../utils/crypto");
 const { rupeesToPaise, paiseToRupees } = require("../utils/money");
+const { findMatchingCustomer } = require("../utils/nameMatcher");
 
 const RISK_ORDER = { high: 3, medium: 2, low: 1 };
 
@@ -35,9 +43,21 @@ const createCustomer = asyncHandler(async (req, res) => {
     : 10000;
   const limitPaise = rupeesToPaise(limitRupees);
 
+  const cleanName = String(name).trim().slice(0, 100);
+  // Prevent cross-script duplicate customer cards (e.g. "रमेश" and "Ramesh")
+  const existingActive = await Customer.find({ userId, isActive: true }).lean();
+  const matched = findMatchingCustomer(existingActive, cleanName);
+  if (matched && !req.body?.forceCreate) {
+    return res.status(200).json({
+      success: true,
+      data: matched,
+      matchedExisting: true,
+    });
+  }
+
   const customer = await Customer.create({
     userId,
-    name: String(name).trim().slice(0, 100),
+    name: cleanName,
     phone: normalizedPhone,
     creditLimitPaise: limitPaise,
     creditLimit: paiseToRupees(limitPaise),
@@ -170,10 +190,92 @@ const getCustomerDetailsController = asyncHandler(async (req, res) => {
   res.json({ success: true, data: result });
 });
 
+// POST /api/customers/merge  (Owner-only: merges duplicate account into primary)
+const mergeCustomers = asyncHandler(async (req, res) => {
+  const userId = req.user.id;
+  const { sourceCustomerId, targetCustomerId } = req.body || {};
+
+  if (!sourceCustomerId || !targetCustomerId || sourceCustomerId === targetCustomerId) {
+    return res.status(400).json({
+      success: false,
+      message: "Select two different customer accounts to merge.",
+    });
+  }
+  if (!mongoose.Types.ObjectId.isValid(sourceCustomerId) || !mongoose.Types.ObjectId.isValid(targetCustomerId)) {
+    return res.status(400).json({ success: false, message: "Invalid customer IDs." });
+  }
+
+  const [source, target] = await Promise.all([
+    Customer.findOne({ _id: sourceCustomerId, userId, isActive: true }),
+    Customer.findOne({ _id: targetCustomerId, userId, isActive: true }),
+  ]);
+
+  if (!source || !target) {
+    return res.status(404).json({ success: false, message: "Customer account not found." });
+  }
+
+  const [entryMove] = await Promise.all([
+    Entry.updateMany({ userId, customerId: source._id }, { $set: { customerId: target._id } }),
+    Reminder.updateMany({ userId, customerId: source._id }, { $set: { customerId: target._id } }).catch(() => null),
+    Subscription.updateMany(
+      { userId, customerId: source._id },
+      { $set: { customerId: target._id, customerName: target.name } }
+    ).catch(() => null),
+    InstallmentPlan.updateMany({ userId, customerId: source._id }, { $set: { customerId: target._id } }).catch(() => null),
+  ]);
+
+  // Preserve useful metadata from duplicate if missing on primary
+  if (!target.phone && source.phone) target.phone = source.phone;
+  if (!target.promiseDate && source.promiseDate) {
+    target.promiseDate = source.promiseDate;
+    target.promiseNote = source.promiseNote || target.promiseNote;
+  }
+  if (source.pinned && !target.pinned) target.pinned = true;
+  if ((source.creditLimitPaise || 0) > (target.creditLimitPaise || 0)) {
+    target.creditLimitPaise = source.creditLimitPaise;
+    target.creditLimit = source.creditLimit;
+  }
+
+  source.isActive = false;
+  source.passbookRevoked = true;
+  source.totalOwed = 0;
+  source.totalOwedPaise = 0;
+  source.advanceBalance = 0;
+  source.advancePaise = 0;
+
+  await Promise.all([target.save(), source.save()]);
+
+  const balances = await reconcileCustomerLedger(target._id);
+  await calculateRisk(target._id);
+  const refreshedTarget = await Customer.findOne({ _id: target._id, userId });
+
+  await AuditLog.create({
+    userId,
+    actorName: req.user.actorName || "Owner Desk",
+    actorRole: req.user.role === "munim" ? "munim" : "owner",
+    action: "customer.merge",
+    entityType: "Customer",
+    entityId: String(target._id),
+    summary: `Merged "${source.name}" into "${target.name}" (${entryMove?.modifiedCount || 0} entries moved)`,
+  }).catch(() => {});
+
+  return res.json({
+    success: true,
+    data: {
+      customer: refreshedTarget || target,
+      balances,
+      mergedFromId: String(source._id),
+      mergedFromName: source.name,
+      movedEntries: entryMove?.modifiedCount || 0,
+    },
+  });
+});
+
 module.exports = {
   createCustomer,
   getCustomers,
   getCustomerById,
   updateCustomer,
   getCustomerDetailsController,
+  mergeCustomers,
 };

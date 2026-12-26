@@ -37,6 +37,7 @@ const { calculateRisk } = require("../services/riskService");
 const { generateWhatsAppLink } = require("../services/reminderService");
 const { processVoiceInput } = require("../services/voiceService");
 const { handleAssistantChat } = require("../services/assistantService");
+const { scanBillDocument } = require("../services/billScannerService");
 const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../utils/money");
 const { normalizeIndianPhone10, maskPhone } = require("../utils/phone");
 const { hashSecret, isValidUpiId } = require("../utils/crypto");
@@ -135,12 +136,12 @@ const recalcSupplier = async (supplierId, userId) => {
   return { payablePaise, totalPayable };
 };
 
-router.get("/suppliers", asyncHandler(async (req, res) => {
+router.get("/suppliers", requireRole("owner"), asyncHandler(async (req, res) => {
   const items = await Supplier.find({ userId: req.user.id, isActive: true }).sort({ totalPayablePaise: -1 }).lean();
   res.json({ success: true, data: { items } });
 }));
 
-router.post("/suppliers", asyncHandler(async (req, res) => {
+router.post("/suppliers", requireRole("owner"), asyncHandler(async (req, res) => {
   const { name, phone, category, dueDate } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Supplier name is required." });
   const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
@@ -155,14 +156,14 @@ router.post("/suppliers", asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: supplier });
 }));
 
-router.get("/suppliers/:id", asyncHandler(async (req, res) => {
+router.get("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
   const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
   const entries = await SupplierEntry.find({ supplierId: supplier._id, userId: req.user.id, deletedAt: null }).sort({ createdAt: -1 }).lean();
   res.json({ success: true, data: { supplier, entries } });
 }));
 
-router.post("/suppliers/:id/entries", asyncHandler(async (req, res) => {
+router.post("/suppliers/:id/entries", requireRole("owner"), asyncHandler(async (req, res) => {
   const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
   const { type, amount, note, paymentMode, invoiceRef } = req.body || {};
@@ -186,7 +187,7 @@ router.post("/suppliers/:id/entries", asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { entry, supplier } });
 }));
 
-router.delete("/suppliers/:id", asyncHandler(async (req, res) => {
+router.delete("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
   const updated = await Supplier.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } }, { new: true });
   if (!updated) return res.status(404).json({ success: false, message: "Supplier not found." });
   res.json({ success: true, message: "Supplier archived." });
@@ -618,7 +619,7 @@ router.delete("/staff/:id", requireRole("owner"), asyncHandler(async (req, res) 
 }));
 
 // ─── Galla Close Snapshots (Persistent, Branch-Scoped) ───────────────────────
-router.post("/dashboard/galla-close/snapshot", asyncHandler(async (req, res) => {
+router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandler(async (req, res) => {
   const dateKey = req.body?.date || toISTDateKey();
   const rawBranch = req.body?.branchId || req.headers["x-branch-id"];
   const branchId = await normalizeBranchId(rawBranch, req.user.id);
@@ -668,7 +669,7 @@ router.post("/dashboard/galla-close/snapshot", asyncHandler(async (req, res) => 
 }));
 
 // ─── Honest Analytics Overview (no fabricated floors or fake probabilities) ───
-router.get("/ml/overview", asyncHandler(async (req, res) => {
+router.get("/ml/overview", requireRole("owner"), asyncHandler(async (req, res) => {
   const [customers, entries] = await Promise.all([
     Customer.find({ userId: req.user.id, isActive: true }).lean(),
     Entry.find({ userId: req.user.id, deletedAt: null }).lean(),
@@ -759,8 +760,31 @@ const chatHandler = asyncHandler(async (req, res) => {
 router.post("/ai/chat", aiLimiter, chatHandler);
 router.post("/slm/chat", aiLimiter, chatHandler);
 
+// ─── Multimodal Multilingual Bill Photo Scanner (OCR + Math Verification) ────
+router.post(
+  "/bills/scan",
+  aiLimiter,
+  asyncHandler(async (req, res) => {
+    const { imageBase64, mimeType, rawText } = req.body || {};
+    try {
+      const result = await scanBillDocument({
+        imageBase64: imageBase64 || null,
+        mimeType: mimeType || "image/jpeg",
+        rawText: rawText || "",
+      });
+      return res.json({ success: true, data: result });
+    } catch (err) {
+      const status = err.status || 500;
+      return res.status(status).json({
+        success: false,
+        message: err.message || "Could not read the bill photo. Please try a clearer image.",
+      });
+    }
+  })
+);
+
 // ─── Evening Shop Report Digest ───────────────────────────────────────────────
-router.get("/reports/eod-digest", asyncHandler(async (req, res) => {
+router.get("/reports/eod-digest", requireRole("owner"), asyncHandler(async (req, res) => {
   const targetDate = req.query.date || toISTDateKey();
   const { start, end } = getISTDayBounds(targetDate);
   const [owner, customers, suppliers, dayEntries] = await Promise.all([

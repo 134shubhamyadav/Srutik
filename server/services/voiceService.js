@@ -147,12 +147,18 @@ const parseWithGroq = async (text) => {
 const parseWithGemini = async (text) => {
   if (!geminiClient) return null;
   try {
-    const interaction = await geminiClient.interactions.create({
-      model: appConfig.geminiModel,
-      input: buildLlmPrompt(text),
-      store: false,
-      response_format: { type: "text", mime_type: "application/json" },
-    });
+    const modelName = String(appConfig.geminiModel || "gemini-helium");
+    const isHelium = modelName.includes("helium");
+    const interaction = await Promise.race([
+      geminiClient.interactions.create({
+        model: modelName,
+        input: buildLlmPrompt(text),
+        store: false,
+        ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+        response_format: { type: "text", mime_type: "application/json" },
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4500)),
+    ]);
     const raw = (interaction.output_text || "").trim();
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
     return normalizeLlmOutput(JSON.parse(json), text, "gemini");
@@ -182,7 +188,7 @@ const parseWithOpenAICompatible = async ({ text, apiKey, model, endpoint, source
         ...extraHeaders,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(4500),
     });
   };
 
@@ -618,23 +624,45 @@ function ruleBasedParse(text, baseDate = new Date()) {
  * to the deterministic rule-based parser.
  */
 const processVoiceInput = async (text) => {
-  if (isNonEntryQuery(text)) {
-    return ruleBasedParse(text);
+  const local = ruleBasedParse(text);
+  if (local.isQuery) {
+    return local;
+  }
+
+  // Fast path: unambiguous rule-based parses skip LLM calls (<5ms)
+  if (
+    !local.needsClarification &&
+    local.amount > 0 &&
+    local.type &&
+    (local.isCashbook || local.customerName) &&
+    Number(local.confidence || 0) >= 0.85
+  ) {
+    return local;
   }
 
   const geminiResult = await parseWithGemini(text);
   if (geminiResult) return geminiResult;
 
-  const groqResult = await parseWithGroq(text);
-  if (groqResult) return groqResult;
+  const fallbackTasks = [];
+  if (groqClient) {
+    fallbackTasks.push(parseWithGroq(text).then((r) => (r ? r : Promise.reject(new Error("groq null")))));
+  }
+  if (appConfig.openrouterApiKey) {
+    fallbackTasks.push(parseWithOpenRouter(text).then((r) => (r ? r : Promise.reject(new Error("openrouter null")))));
+  }
+  if (appConfig.mistralApiKey) {
+    fallbackTasks.push(parseWithMistral(text).then((r) => (r ? r : Promise.reject(new Error("mistral null")))));
+  }
 
-  const openrouterResult = await parseWithOpenRouter(text);
-  if (openrouterResult) return openrouterResult;
+  if (fallbackTasks.length > 0) {
+    try {
+      return await Promise.any(fallbackTasks);
+    } catch {
+      return local;
+    }
+  }
 
-  const mistralResult = await parseWithMistral(text);
-  if (mistralResult) return mistralResult;
-
-  return ruleBasedParse(text);
+  return local;
 };
 
 module.exports = {

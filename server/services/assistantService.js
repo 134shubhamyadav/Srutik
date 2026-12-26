@@ -12,6 +12,7 @@
 const appConfig = require("../config/appConfig");
 const { toISTDateKey } = require("../utils/istDate");
 const { paiseToRupees, rupeesToPaise } = require("../utils/money");
+const { findCustomerInText } = require("../utils/nameMatcher");
 
 let geminiClient = null;
 let groqClient = null;
@@ -218,16 +219,8 @@ function buildGroundedSummary({ user, customers, suppliers, entries, catalog, su
 
 function buildDeterministicBusinessReply({ query, lang, parsedVoice, summary, customers, suppliers }) {
   const lower = String(query || "").toLowerCase();
-  const findByName = (list) =>
-    (list || []).find((item) => {
-      const first = String(item.name || "").trim().toLowerCase().split(/\s+/)[0];
-      if (!first || first.length < 2) return false;
-      const esc = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`(?:^|\\s)${esc}(?:$|\\s|[.,?!])`, "i").test(lower);
-    });
-
-  const matchedCustomer = findByName(customers);
-  const matchedSupplier = findByName(suppliers);
+  const matchedCustomer = findCustomerInText(customers, query);
+  const matchedSupplier = findCustomerInText(suppliers, query);
 
   if (matchedCustomer && !parsedVoice?.amount) {
     const owed = Number(matchedCustomer.totalOwed || 0);
@@ -378,14 +371,20 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
     }),
   ].join("\n");
 
+  const isHelium = String(appConfig.geminiModel || "gemini-helium").includes("helium");
+
   if (geminiClient) {
     try {
-      const interaction = await geminiClient.interactions.create({
-        model: appConfig.geminiModel,
-        system_instruction: systemPrompt,
-        input: query,
-        store: false,
-      });
+      const interaction = await Promise.race([
+        geminiClient.interactions.create({
+          model: appConfig.geminiModel,
+          system_instruction: systemPrompt,
+          input: query,
+          store: false,
+          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini timeout")), 4500)),
+      ]);
       const text = (interaction.output_text || "").trim();
       if (text.length > 5) return { answer: text, aiProvider: "gemini" };
     } catch (err) {
@@ -393,69 +392,80 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
     }
   }
 
-  if (groqClient) {
-    try {
-      const completion = await groqClient.chat.completions.create({
-        model: appConfig.groqModel,
+  const openAiCompatible = async ({ apiKey, model, endpoint, source, headers = {} }) => {
+    if (!apiKey) throw new Error(`${source} not configured`);
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...headers,
+      },
+      body: JSON.stringify({
+        model,
         temperature: 0.2,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: query },
         ],
-      });
-      const text = (completion.choices?.[0]?.message?.content || "").trim();
-      if (text.length > 5) return { answer: text, aiProvider: "groq" };
-    } catch (err) {
-      console.warn("[AssistantService] Groq reply failed:", err.message);
-    }
-  }
+      }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) throw new Error(`${source} HTTP ${res.status}`);
+    const data = await res.json();
+    const text = (data.choices?.[0]?.message?.content || "").trim();
+    if (text.length <= 5) throw new Error(`${source} empty`);
+    return { answer: text, aiProvider: source };
+  };
 
-  const openAiCompatible = async ({ apiKey, model, endpoint, source, headers = {} }) => {
-    if (!apiKey) return null;
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          ...headers,
-        },
-        body: JSON.stringify({
-          model,
+  const fallbackTasks = [];
+  if (groqClient) {
+    fallbackTasks.push(
+      groqClient.chat.completions
+        .create({
+          model: appConfig.groqModel,
           temperature: 0.2,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: query },
           ],
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const text = (data.choices?.[0]?.message?.content || "").trim();
-      return text.length > 5 ? { answer: text, aiProvider: source } : null;
-    } catch (err) {
-      console.warn(`[AssistantService] ${source} reply failed:`, err.message);
+        })
+        .then((completion) => {
+          const text = (completion.choices?.[0]?.message?.content || "").trim();
+          if (text.length <= 5) throw new Error("groq empty");
+          return { answer: text, aiProvider: "groq" };
+        })
+    );
+  }
+  if (appConfig.openrouterApiKey) {
+    fallbackTasks.push(
+      openAiCompatible({
+        apiKey: appConfig.openrouterApiKey,
+        model: appConfig.openrouterModel,
+        endpoint: "https://openrouter.ai/api/v1/chat/completions",
+        source: "openrouter",
+        headers: { "HTTP-Referer": appConfig.publicAppUrl, "X-Title": summary.shopName },
+      })
+    );
+  }
+  if (appConfig.mistralApiKey) {
+    fallbackTasks.push(
+      openAiCompatible({
+        apiKey: appConfig.mistralApiKey,
+        model: appConfig.mistralModel,
+        endpoint: "https://api.mistral.ai/v1/chat/completions",
+        source: "mistral",
+      })
+    );
+  }
+
+  if (fallbackTasks.length > 0) {
+    try {
+      return await Promise.any(fallbackTasks);
+    } catch {
       return null;
     }
-  };
-
-  const openRouterOut = await openAiCompatible({
-    apiKey: appConfig.openrouterApiKey,
-    model: appConfig.openrouterModel,
-    endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    source: "openrouter",
-    headers: { "HTTP-Referer": appConfig.publicAppUrl, "X-Title": summary.shopName },
-  });
-  if (openRouterOut) return openRouterOut;
-
-  const mistralOut = await openAiCompatible({
-    apiKey: appConfig.mistralApiKey,
-    model: appConfig.mistralModel,
-    endpoint: "https://api.mistral.ai/v1/chat/completions",
-    source: "mistral",
-  });
-  if (mistralOut) return mistralOut;
+  }
 
   return null;
 }

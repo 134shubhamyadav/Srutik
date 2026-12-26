@@ -2,12 +2,13 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { Search, Plus, Clock, AlertCircle, Users, Star, CalendarClock, Truck } from "lucide-react";
+import { Search, Plus, Clock, AlertCircle, Users, Star, CalendarClock, Truck, GitMerge, Loader2 } from "lucide-react";
 import { Avatar, RiskBadge, FloatingBlobs } from "@/components/ui";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
+import { matchesSearchQuery, findDuplicateCustomerPairs } from "@/lib/nameMatcher";
 
 function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
   const isOverdue = c.daysOverdue > 0;
@@ -101,6 +102,9 @@ export default function CustomersPage() {
   const [filter, setFilter] = useState("all");
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [mergingKey, setMergingKey] = useState("");
+  const [mergeFeedback, setMergeFeedback] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
   const router = useRouter();
 
   useEffect(() => {
@@ -165,10 +169,35 @@ export default function CustomersPage() {
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("srutik:branch-changed", handleFocus);
     };
-  }, [authLoading, user?.id, user?._id]);
+  }, [authLoading, user?.id, user?._id, refreshTick]);
+
+  const duplicatePairs = findDuplicateCustomerPairs(customers);
+  const isOwner = user?.role !== "munim";
+
+  const handleMergePair = async (pair) => {
+    if (!pair?.duplicate?.id || !pair?.primary?.id || mergingKey) return;
+    setMergingKey(`${pair.duplicate.id}-${pair.primary.id}`);
+    setMergeFeedback("");
+    try {
+      const res = await apiClient.mergeCustomers(pair.duplicate.id, pair.primary.id);
+      if (res?.success) {
+        setMergeFeedback(`Merged "${pair.duplicate.name}" into "${pair.primary.name}". All entries combined.`);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
+        setRefreshTick((n) => n + 1);
+      } else {
+        setMergeFeedback(res?.message || "Could not merge accounts. Please try again.");
+      }
+    } catch (err) {
+      setMergeFeedback(err?.message || "Could not merge accounts. Please try again.");
+    } finally {
+      setMergingKey("");
+    }
+  };
 
   const filtered = customers.filter((c) => {
-    const matchesQ = c.name.toLowerCase().includes(query.toLowerCase());
+    const matchesQ = matchesSearchQuery(c.name, query, c.phone);
     const matchesF = filter === "all" || c.risk === filter || (filter === "overdue" && c.daysOverdue > 0);
     return matchesQ && matchesF;
   });
@@ -219,8 +248,8 @@ export default function CustomersPage() {
             />
           </div>
 
-          {/* Filters */}
-          <div className="flex gap-2 overflow-x-auto pb-1.5 no-scrollbar">
+          {/* Filters — compact spacing on mobile so all 5 labels fit cleanly without clipping */}
+          <div className="flex gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 pr-2 no-scrollbar">
             {[
               ["all", "All"],
               ["overdue", "Pending"],
@@ -231,7 +260,7 @@ export default function CustomersPage() {
               <button
                 key={val}
                 onClick={() => setFilter(val)}
-                className={`flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                className={`flex-shrink-0 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${
                   filter === val
                     ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
                     : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
@@ -241,6 +270,55 @@ export default function CustomersPage() {
               </button>
             ))}
           </div>
+
+          {mergeFeedback && (
+            <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+              {mergeFeedback}
+            </div>
+          )}
+
+          {isOwner && duplicatePairs.length > 0 && (
+            <div className="mt-3 p-3.5 rounded-2xl bg-blue-50/90 border border-blue-200 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                  <GitMerge size={15} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-900">
+                    Same customer found in two languages ({duplicatePairs.length})
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Combine duplicate cards so all udhaar and payments stay in one khata.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {duplicatePairs.slice(0, 3).map((pair) => {
+                  const busyKey = `${pair.duplicate.id}-${pair.primary.id}`;
+                  const isBusy = mergingKey === busyKey;
+                  return (
+                    <div
+                      key={busyKey}
+                      className="flex items-center justify-between gap-2 bg-white rounded-xl border border-blue-100 px-3 py-2"
+                    >
+                      <p className="text-xs font-semibold text-slate-800 truncate">
+                        {pair.duplicate.name} <span className="text-slate-400 font-normal">→</span> {pair.primary.name}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={Boolean(mergingKey)}
+                        onClick={() => handleMergePair(pair)}
+                        className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {isBusy ? <Loader2 size={12} className="animate-spin" /> : <GitMerge size={12} />}
+                        Merge
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Summary count tiles — calm neutral surface, semantic color only when count > 0 */}

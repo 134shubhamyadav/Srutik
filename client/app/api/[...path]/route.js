@@ -29,6 +29,8 @@ import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI } from "@/lib/assistant
 import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise } from "@/lib/money";
+import { findMatchingCustomer } from "@/lib/nameMatcher";
+import { scanBillWithAI } from "@/lib/billScannerServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -610,6 +612,9 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "switch-actor" && method === "POST") {
+      if (!checkOwnerLockRateLimit(`switch:${user._id}`, 10, 60_000)) {
+        return json({ success: false, message: "Too many PIN attempts. Please wait a minute." }, 429);
+      }
       const { staffId, role, pin } = await readBody(request);
       const cookieOpts = {
         httpOnly: true,
@@ -646,7 +651,19 @@ async function handle(request, { params }) {
 
     if (segments[1] === "complete-onboarding" && method === "POST") {
       const body = await readBody(request);
-      if (body.name !== undefined) user.name = body.name ? String(body.name).trim() : null;
+      const isOwner = actor.role !== "munim";
+      const touchingIdentity =
+        body.shopName !== undefined ||
+        body.businessType !== undefined ||
+        body.phone !== undefined ||
+        body.email !== undefined ||
+        body.upiId !== undefined ||
+        body.profilePhoto !== undefined ||
+        body.ownerPin !== undefined;
+      if (!isOwner && touchingIdentity) {
+        return json({ success: false, message: "Only the shop owner can update business identity, UPI, or Owner PIN." }, 403);
+      }
+      if (body.name !== undefined && isOwner) user.name = body.name ? String(body.name).trim() : null;
       if (body.shopName !== undefined) user.shopName = body.shopName ? String(body.shopName).trim() : null;
       if (body.language !== undefined) {
         const validLangs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
@@ -654,10 +671,38 @@ async function handle(request, { params }) {
       }
       if (body.businessType !== undefined) user.businessType = body.businessType;
       if (body.phone !== undefined) user.phone = body.phone ? normalizeIndianPhone10(body.phone) || String(body.phone).trim() : null;
-      if (body.email !== undefined) user.email = body.email ? String(body.email).trim() : null;
-      if (body.profilePhoto !== undefined) user.profilePhoto = body.profilePhoto;
-      if (body.upiId !== undefined) user.upiId = body.upiId ? String(body.upiId).trim() : null;
-      if (body.ownerPin && /^\d{4,6}$/.test(String(body.ownerPin))) {
+      if (body.email !== undefined && !user.email && body.email) {
+        const cleanEmail = String(body.email).toLowerCase().trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return json({ success: false, message: "Enter a valid email address." }, 400);
+        }
+        user.email = cleanEmail;
+      }
+      if (body.profilePhoto !== undefined) {
+        if (!body.profilePhoto) {
+          user.profilePhoto = null;
+        } else if (
+          typeof body.profilePhoto === "string" &&
+          (/^https?:\/\//i.test(body.profilePhoto) || /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(body.profilePhoto))
+        ) {
+          user.profilePhoto = body.profilePhoto;
+        } else {
+          return json({ success: false, message: "Invalid profile photo URL." }, 400);
+        }
+      }
+      if (body.upiId !== undefined) {
+        if (body.upiId) {
+          const cleanUpi = String(body.upiId).trim();
+          if (!/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(cleanUpi)) {
+            return json({ success: false, message: "Enter a valid UPI ID (e.g. name@okaxis)." }, 400);
+          }
+          user.upiId = cleanUpi;
+        } else {
+          user.upiId = null;
+        }
+      }
+      // Never overwrite an already-configured Owner PIN without verifying currentPin via /owner-lock/setup
+      if (body.ownerPin && !user.ownerPinHash && /^\d{4,6}$/.test(String(body.ownerPin))) {
         user.ownerPinHash = hashSecret(String(body.ownerPin));
       }
       if (user.shopName) user.onboardingIncomplete = false;
@@ -827,17 +872,86 @@ async function handle(request, { params }) {
       });
     }
 
+    // POST /api/customers/merge (Owner-only cross-script duplicate merge)
+    if (segments.length === 2 && segments[1] === "merge" && method === "POST") {
+      if (actor.role === "munim") {
+        return json({ success: false, message: "Only the shop owner can merge customer accounts." }, 403);
+      }
+      const { sourceCustomerId, targetCustomerId } = await readBody(request);
+      if (!sourceCustomerId || !targetCustomerId || sourceCustomerId === targetCustomerId) {
+        return json({ success: false, message: "Select two different customer accounts to merge." }, 400);
+      }
+      const source = store.customers.find((c) => c._id === sourceCustomerId && c.userId === userId && c.isActive !== false);
+      const target = store.customers.find((c) => c._id === targetCustomerId && c.userId === userId && c.isActive !== false);
+      if (!source || !target) {
+        return json({ success: false, message: "Customer account not found." }, 404);
+      }
+      let movedEntries = 0;
+      for (const e of store.entries) {
+        if (e.userId === userId && e.customerId === source._id) {
+          e.customerId = target._id;
+          movedEntries += 1;
+        }
+      }
+      for (const r of store.reminders) {
+        if (r.userId === userId && r.customerId === source._id) r.customerId = target._id;
+      }
+      for (const s of store.subscriptions) {
+        if (s.userId === userId && s.customerId === source._id) {
+          s.customerId = target._id;
+          s.customerName = target.name;
+        }
+      }
+      for (const p of store.installments) {
+        if (p.userId === userId && p.customerId === source._id) p.customerId = target._id;
+      }
+      if (!target.phone && source.phone) target.phone = source.phone;
+      if (!target.promiseDate && source.promiseDate) {
+        target.promiseDate = source.promiseDate;
+        target.promiseNote = source.promiseNote || target.promiseNote;
+      }
+      if (source.pinned && !target.pinned) target.pinned = true;
+      if ((source.creditLimit || 0) > (target.creditLimit || 0)) target.creditLimit = source.creditLimit;
+
+      source.isActive = false;
+      source.passbookRevoked = true;
+      source.totalOwed = 0;
+      source.totalOwedPaise = 0;
+      source.advanceBalance = 0;
+      source.advancePaise = 0;
+      target.updatedAt = new Date().toISOString();
+
+      selfHealCustomerBalances(target._id);
+      calculateRisk(target._id);
+
+      return json({
+        success: true,
+        data: {
+          customer: target,
+          mergedFromId: source._id,
+          mergedFromName: source.name,
+          movedEntries,
+        },
+      });
+    }
+
     // POST /api/customers
     if (segments.length === 1 && method === "POST") {
-      const { name, phone, creditLimit, branchId } = await readBody(request);
+      const { name, phone, creditLimit, branchId, forceCreate } = await readBody(request);
       if (!name || !name.trim()) return json({ success: false, message: "name is required" }, 400);
+      const cleanName = name.trim();
+      const activeUserCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+      const existingMatch = findMatchingCustomer(activeUserCustomers, cleanName);
+      if (existingMatch && !forceCreate) {
+        return json({ success: true, data: existingMatch, matchedExisting: true }, 200);
+      }
       const now = new Date().toISOString();
       const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
       const customer = {
         _id: makeId(),
         userId,
         branchId: branchIdForCreate(request, store, userId, branchId),
-        name: name.trim(),
+        name: cleanName,
         phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
         totalOwed: 0,
         totalOwedPaise: 0,
@@ -997,6 +1111,7 @@ async function handle(request, { params }) {
   if (segments[0] === "entries") {
     // GET /api/entries/trash
     if (segments[1] === "trash" && segments.length === 2 && method === "GET") {
+      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       const items = store.entries
         .filter((e) => e.userId === userId && e.deletedAt)
         .sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt))
@@ -1049,10 +1164,8 @@ async function handle(request, { params }) {
           customer = store.customers.find((c) => c._id === item.customerId && c.userId === userId);
         }
         if (!customer && item.customerName && String(item.customerName).trim()) {
-          const target = String(item.customerName).trim().toLowerCase();
-          customer = store.customers.find(
-            (c) => c.userId === userId && c.isActive !== false && c.name.toLowerCase() === target
-          );
+          const userCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+          customer = findMatchingCustomer(userCustomers, String(item.customerName).trim());
           if (!customer) {
             customer = {
               _id: makeId(),
@@ -1217,8 +1330,8 @@ async function handle(request, { params }) {
         customer = store.customers.find((c) => c._id === customerId && c.userId === userId);
         if (!customer) return json({ success: false, message: "Customer not found." }, 404);
       } else {
-        const target = customerName.trim().toLowerCase();
-        customer = store.customers.find((c) => c.userId === userId && c.isActive !== false && c.name.toLowerCase() === target);
+        const userCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+        customer = findMatchingCustomer(userCustomers, customerName.trim());
         if (!customer) {
           isNew = true;
           const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
@@ -1342,6 +1455,7 @@ async function handle(request, { params }) {
 
     // POST /api/entries/:id/restore
     if (segments[2] === "restore" && method === "POST") {
+      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       entry.deletedAt = null;
       entry.updatedAt = new Date().toISOString();
       if (entry.customerId) { selfHealCustomerBalances(entry.customerId); calculateRisk(entry.customerId); }
@@ -1558,6 +1672,7 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "galla-close" && segments[2] === "snapshot" && method === "POST") {
+      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       const body = await readBody(request);
       const targetDate = body?.date || toISTDateKey(new Date());
       const branchKey = branchIdForCreate(request, store, userId, body?.branchId);
@@ -1584,6 +1699,7 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "galla-close" && method === "GET") {
+      if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
       const branchKey = branchIdForCreate(request, store, userId, url.searchParams.get("branchId"));
       const dayEntries = entries
@@ -1623,6 +1739,7 @@ async function handle(request, { params }) {
 
   // ── /api/insights ──────────────────────────────────────────────────────
   if (segments[0] === "insights" && method === "GET") {
+    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
     const RISK_ORDER = { high: 3, medium: 2, low: 1 };
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     for (const c of customers) {
@@ -1734,6 +1851,7 @@ async function handle(request, { params }) {
 
   // ── /api/suppliers (Vyapari / Wholesaler Khata) ────────────────────────
   if (segments[0] === "suppliers") {
+    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
     if (segments.length === 1 && method === "GET") {
       const items = store.suppliers
         .filter((s) => s.userId === userId && s.isActive !== false)
@@ -2118,6 +2236,7 @@ async function handle(request, { params }) {
 
   // ── /api/ml/overview ─────────────────────────────────────────────────────
   if (segments[0] === "ml" && segments[1] === "overview" && method === "GET") {
+    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
     for (const c of customers) {
@@ -2164,8 +2283,30 @@ async function handle(request, { params }) {
     return json({ success: true, data: enhanced });
   }
 
+  // ── /api/bills/scan (Multimodal Multilingual Bill OCR + Math Check) ──────
+  if (segments[0] === "bills" && segments[1] === "scan" && method === "POST") {
+    const body = await readBody(request);
+    try {
+      const result = await scanBillWithAI({
+        imageBase64: body?.imageBase64 || null,
+        mimeType: body?.mimeType || "image/jpeg",
+        rawText: body?.rawText || "",
+      });
+      return json({ success: true, data: result });
+    } catch (err) {
+      return json(
+        {
+          success: false,
+          message: err?.message || "Could not read the bill photo. Please try a clearer image.",
+        },
+        err?.status || 500
+      );
+    }
+  }
+
   // ── /api/reports/eod-digest (One-Tap Evening Shop WhatsApp Summary) ──────
   if (segments[0] === "reports" && segments[1] === "eod-digest" && method === "GET") {
+    if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
     const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
     const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
     const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
