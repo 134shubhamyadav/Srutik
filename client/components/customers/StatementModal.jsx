@@ -32,7 +32,7 @@ export default function StatementModal({
   onClose,
   customer,
   shopName = "Srutik Store",
-  upiId = "merchant@upi",
+  upiId = "",
   mode = "statement",
   entry = null,
 }) {
@@ -83,11 +83,15 @@ export default function StatementModal({
 
   const isReceipt = mode === "receipt" && entry;
   const displayAmount = isReceipt ? Number(entry.amount || 0) : totals.closing;
-  const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${
-    displayAmount > 0 && !(isReceipt && entry.type === "payment") ? `&am=${displayAmount}` : ""
-  }&cu=INR&tn=${encodeURIComponent(
-    isReceipt ? `Receipt #${String(entry.id || "").slice(-6)}` : `Statement for ${customer?.name || "Customer"}`
-  )}`;
+  const cleanUpiId = String(upiId || "").trim();
+  const hasValidUpi = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(cleanUpiId);
+  const upiUrl = hasValidUpi
+    ? `upi://pay?pa=${encodeURIComponent(cleanUpiId)}&pn=${encodeURIComponent(shopName)}${
+        displayAmount > 0 && !(isReceipt && entry.type === "payment") ? `&am=${displayAmount}` : ""
+      }&cu=INR&tn=${encodeURIComponent(
+        isReceipt ? `Receipt #${String(entry.id || "").slice(-6)}` : `Statement for ${customer?.name || "Customer"}`
+      )}`
+    : "";
 
   const handlePrint = () => {
     if (typeof window !== "undefined") window.print();
@@ -106,7 +110,7 @@ export default function StatementModal({
         `Customer: ${customer.name}\n` +
         `Date: ${entry.date}\n` +
         `Amount: ₹${Number(entry.amount || 0).toLocaleString("en-IN")}` +
-        `${entry.paymentMode ? ` (${entry.paymentMode.toUpperCase()})` : ""}\n` +
+        `${(entry.paymentMethod || entry.paymentMode) ? ` (${(entry.paymentMethod || entry.paymentMode).toUpperCase()})` : ""}\n` +
         `Note: ${entry.note || "-"}\n` +
         `Current Balance Due: ₹${Number(customer.pending || 0).toLocaleString("en-IN")}\n\n` +
         `Thank you for your business!`;
@@ -124,13 +128,13 @@ export default function StatementModal({
         `Total Paid: ₹${totals.totalCredit.toLocaleString("en-IN")}\n` +
         `*Balance Due: ₹${totals.closing.toLocaleString("en-IN")}*\n\n` +
         (lines.length ? `Recent Entries:\n${lines.join("\n")}\n\n` : "") +
-        (totals.closing > 0 ? `Pay via UPI: ${upiId}` : `All dues cleared. Thank you!`);
+        (totals.closing > 0 ? (hasValidUpi ? `Pay via UPI: ${cleanUpiId}` : `Please settle at the shop counter.`) : `All dues cleared. Thank you!`);
     }
 
     const url = target
       ? `https://wa.me/${target}?text=${encodeURIComponent(text)}`
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   if (!customer) return null;
@@ -248,7 +252,7 @@ export default function StatementModal({
                     <div className="p-3 rounded-xl border border-slate-200">
                       <p className="text-slate-400 font-semibold tracking-normal text-[10px]">Mode / Status</p>
                       <p className="font-bold text-slate-800 mt-1 uppercase">
-                        {entry.paymentMode || (entry.type === "payment" ? "CASH" : "UDHAAR")} · {entry.status}
+                        {(entry.paymentMethod || entry.paymentMode) || (entry.type === "payment" ? "CASH" : "UDHAAR")} · {entry.status}
                       </p>
                     </div>
                     <div className="col-span-2 p-3 rounded-xl border border-slate-200">
@@ -312,9 +316,9 @@ export default function StatementModal({
                               <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">{row.date}</td>
                               <td className="py-2.5 px-3 text-slate-800 font-medium">
                                 {row.note || (row.type === "credit" ? "Credit" : "Payment")}
-                                {row.paymentMode && row.type === "payment" && (
+                                {(row.paymentMethod || row.paymentMode) && row.type === "payment" && (
                                   <span className="ml-1.5 text-[10px] uppercase font-bold text-slate-400">
-                                    ({row.paymentMode})
+                                    ({row.paymentMethod || row.paymentMode})
                                   </span>
                                 )}
                               </td>
@@ -339,15 +343,21 @@ export default function StatementModal({
               {/* UPI QR Footer */}
               <div className="mt-6 pt-5 border-t border-slate-200 flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Scan to pay via UPI</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{upiId}</p>
+                  <p className="text-xs font-bold text-slate-900">
+                    {hasValidUpi ? "Scan to pay via UPI" : "UPI ID not configured"}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {hasValidUpi ? cleanUpiId : "Add your shop UPI ID in Settings to print a payment QR."}
+                  </p>
                   <p className="text-[10px] text-slate-400 mt-2">
                     Powered by Srutik Digital Ledger
                   </p>
                 </div>
-                <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
-                  <QRCodeSVG value={upiUrl} size={76} level="M" />
-                </div>
+                {hasValidUpi && (
+                  <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
+                    <QRCodeSVG value={upiUrl} size={76} level="M" />
+                  </div>
+                )}
               </div>
             </div>
 

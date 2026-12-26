@@ -138,16 +138,29 @@ const tReceipt = (lang, key, vars = {}) => t(lang, `receipt.${key}`, vars);
 const buildReminderMessage = (lang, tone, ctx) => {
   const { name, amount, shop } = ctx;
 
-  // Extract digits to cleanly format as ₹X,XXX
-  const cleanAmountDigits = String(amount).replace(/[^0-9]/g, '');
-  const formattedAmount = cleanAmountDigits ? `₹${Number(cleanAmountDigits).toLocaleString('en-IN')}` : amount;
+  // Preserve decimal point so formatted paise strings like "₹1,250.50" never multiply by 100x.
+  const rawNumeric = typeof amount === "number"
+    ? amount
+    : Number(String(amount ?? "").replace(/,/g, "").replace(/[^0-9.]/g, ""));
+  const hasDecimals = Number.isFinite(rawNumeric) && Math.abs(rawNumeric % 1) > 0.001;
+  const formattedAmount = Number.isFinite(rawNumeric) && rawNumeric > 0
+    ? `₹${rawNumeric.toLocaleString("en-IN", {
+        minimumFractionDigits: hasDecimals ? 2 : 0,
+        maximumFractionDigits: hasDecimals ? 2 : 0,
+      })}`
+    : String(amount ?? "");
 
   const templates = {
     en: `Namaste {name},\n\nThis is a reminder from {shop}.\n\nYour pending amount is {amount}.\n\nPlease complete the payment.\n\nSupported by Srutik`,
     hi: `नमस्ते {name},\n\nयह {shop} की तरफ से एक रिमाइंडर है।\n\nआपकी लंबित राशि {amount} है।\n\nकृपया भुगतान पूरा करें।\n\nSupported by Srutik`,
-    ta: `வணக்கம் {name},\n\nஇது {shop} இலிருந்து ஒரு நினைவூட்டல் ஆகும்.\n\nஉங்கள் நிலுவையில் உள்ள தொகை {amount} ஆகும்.\n\nதயவுசெய்து கட்டணத்தை முடிக்கவும்.\n\nSupported by Srutik`,
-    mr: `नमस्ते {name},\n\nहा {shop} कडून एक स्मरणपत्र आहे.\n\nतुमची प्रलंबित रक्कम {amount} आहे.\n\nकृपया पेमेंट पूर्ण करा.\n\nSupported by Srutik`,
+    mr: `नमस्ते {name},\n\nहा {shop} कडून एक स्मरणपत्र आहे.\n\nतुमची प्रलंबित रक्कम {amount} आहे।\n\nकृपया पेमेंट पूर्ण करा.\n\nSupported by Srutik`,
     gu: `નમસ્તે {name},\n\nઆ {shop} તરફથી રીમાઇન્ડર છે.\n\nતમારી બાકી રકમ {amount} છે.\n\nકૃપા કરીને ચુકવણી પૂર્ણ કરો.\n\nSupported by Srutik`,
+    bn: `নমস্কার {name},\n\nএটি {shop} থেকে একটি রিমাইন্ডার।\n\nআপনার বাকি পরিমাণ {amount}।\n\nঅনুগ্রহ করে পেমেন্ট সম্পন্ন করুন।\n\nSupported by Srutik`,
+    te: `నమస్కారం {name},\n\nఇది {shop} నుండి రిమైండర్.\n\nమీ బాకీ మొత్తం {amount}.\n\nదయచేసి చెల్లింపు పూర్తి చేయండి.\n\nSupported by Srutik`,
+    ta: `வணக்கம் {name},\n\nஇது {shop} இலிருந்து ஒரு நினைவூட்டல் ஆகும்.\n\nஉங்கள் நிலுவையில் உள்ள தொகை {amount} ஆகும்.\n\nதயவுசெய்து கட்டணத்தை முடிக்கவும்.\n\nSupported by Srutik`,
+    kn: `ನಮಸ್ಕಾರ {name},\n\nಇದು {shop} ನಿಂದ ಜ್ಞಾಪನೆ.\n\nನಿಮ್ಮ ಬಾಕಿ ಮೊತ್ತ {amount}.\n\nದಯವಿಟ್ಟು ಪಾವತಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ.\n\nSupported by Srutik`,
+    pa: `ਸਤ ਸ੍ਰੀ ਅਕਾਲ {name},\n\nਇਹ {shop} ਵੱਲੋਂ ਇੱਕ ਰਿਮਾਈਂਡਰ ਹੈ।\n\nਤੁਹਾਡੀ ਬਕਾਇਆ ਰਕਮ {amount} ਹੈ।\n\nਕਿਰਪਾ ਕਰਕੇ ਭੁਗਤਾਨ ਪੂਰਾ ਕਰੋ।\n\nSupported by Srutik`,
+    ml: `നമസ്കാരം {name},\n\nഇത് {shop}-ൽ നിന്നുള്ള ഒരു ഓർമ്മപ്പെടുത്തലാണ്.\n\nനിങ്ങളുടെ ബാക്കി തുക {amount} ആണ്.\n\nദയവായി പേയ്മെന്റ് പൂർത്തിയാക്കുക.\n\nSupported by Srutik`,
     bho: `प्रणाम {name},\n\nई {shop} के तरफ से एगो रिमाइंडर बा।\n\nराउर बाकी रुपया {amount} बा।\n\nकृपया भुगतान पूरा करीं।\n\nSupported by Srutik`,
     or: `ନମସ୍କାର {name},\n\nଏହା {shop} ତରଫରୁ ଏକ ରିମାଇଣ୍ଡର।\n\nଆପଣଙ୍କର ବାକି ରାଶି {amount} ଅଟେ।\n\nଦୟାକରି ପେମେଣ୍ଟ ପୂରା କରନ୍ତୁ।\n\nSupported by Srutik`,
   };

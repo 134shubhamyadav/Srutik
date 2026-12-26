@@ -7,6 +7,7 @@ const nextConfig = {
   compress: true,
   experimental: {
     optimizePackageImports: ["lucide-react", "framer-motion"],
+    serverComponentsExternalPackages: ["@google/genai"],
   },
   images: {
     unoptimized: true,

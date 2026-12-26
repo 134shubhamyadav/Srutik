@@ -418,7 +418,7 @@ export default function CustomerDetail() {
               type: e.type,
               amount: e.amount,
               remainingAmount: e.remainingAmount,
-              paymentMode: e.paymentMode || null,
+              paymentMode: e.paymentMethod || e.paymentMode || null,
               proofUrl: e.proofUrl || null,
               recordedBy: e.recordedBy || null,
               createdAt: e.createdAt,
@@ -1358,12 +1358,16 @@ export default function CustomerDetail() {
       {/* Dynamic UPI Payment QR Code Modal */}
       <AnimatePresence>
         {isQrOpen && (() => {
-          const upiId = user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "merchant@upi";
+          const upiId = (user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "").trim();
+          const hasValidUpi = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(upiId);
           const shopName = user?.shopName || "Srutik Store";
           const amount = customer.pending > 0 ? customer.pending : "";
-          const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${amount ? `&am=${amount}` : ""}&cu=INR&tn=${encodeURIComponent(`Settlement for ${customer.name}`)}`;
+          const upiUrl = hasValidUpi
+            ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(shopName)}${amount ? `&am=${amount}` : ""}&cu=INR&tn=${encodeURIComponent(`Settlement for ${customer.name}`)}`
+            : "";
 
           const copyLink = async () => {
+            if (!upiUrl) return;
             try {
               await navigator.clipboard.writeText(upiUrl);
               setCopiedUpi(true);
@@ -1401,24 +1405,43 @@ export default function CustomerDetail() {
                   </button>
                 </div>
 
-                <div className="inline-block p-4 bg-white rounded-2xl border border-slate-200 mb-4">
-                  <QRCodeSVG value={upiUrl} size={180} level="M" />
-                </div>
+                {hasValidUpi ? (
+                  <>
+                    <div className="inline-block p-4 bg-white rounded-2xl border border-slate-200 mb-4">
+                      <QRCodeSVG value={upiUrl} size={180} level="M" />
+                    </div>
 
-                <p className="text-2xl font-bold font-display tabular-nums text-slate-900 dark:text-white">
-                  {amount ? `₹${Number(amount).toLocaleString("en-IN")}` : "Any Amount"}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
-                  {shopName} · {upiId}
-                </p>
+                    <p className="text-2xl font-bold font-display tabular-nums text-slate-900 dark:text-white">
+                      {amount ? `₹${Number(amount).toLocaleString("en-IN")}` : "Any Amount"}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+                      {shopName} · {upiId}
+                    </p>
 
-                <button
-                  onClick={copyLink}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  {copiedUpi ? <CheckCircle size={14} /> : <Copy size={14} />}
-                  {copiedUpi ? "UPI Link Copied" : "Copy UPI Link"}
-                </button>
+                    <button
+                      onClick={copyLink}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      {copiedUpi ? <CheckCircle size={14} /> : <Copy size={14} />}
+                      {copiedUpi ? "UPI Link Copied" : "Copy UPI Link"}
+                    </button>
+                  </>
+                ) : (
+                  <div className="space-y-4 py-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      No UPI ID is configured yet. Add your real shop UPI ID in Settings to generate payment QRs.
+                    </p>
+                    <button
+                      onClick={() => {
+                        setIsQrOpen(false);
+                        router.push("/settings");
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      Open Settings
+                    </button>
+                  </div>
+                )}
               </motion.div>
             </motion.div>
           );
@@ -1531,7 +1554,7 @@ export default function CustomerDetail() {
         onClose={() => setStatementOpen(false)}
         customer={customer}
         shopName={user?.shopName || "Srutik Store"}
-        upiId={user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "merchant@upi"}
+        upiId={(user?.upiId || (typeof window !== "undefined" ? localStorage.getItem("srutik_upi_id") : "") || "").trim()}
         mode={statementMode}
         entry={receiptEntry}
       />

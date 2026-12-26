@@ -42,6 +42,8 @@ import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { useT } from "@/lib/i18n";
 import { getLanguageMeta } from "@/lib/languages";
+import BranchSwitcher from "@/components/layout/BranchSwitcher";
+import { toISTDateKey } from "@/lib/istDate";
 
 function TransactionCard({ tx, i }) {
   const isCredit = tx.type === "credit";
@@ -951,9 +953,11 @@ export default function Dashboard() {
     const handleFocus = () => loadDashboard();
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("srutik:branch-changed", handleFocus);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("srutik:branch-changed", handleFocus);
     };
   }, [authLoading, user?.id, user?._id]);
 
@@ -1012,6 +1016,10 @@ export default function Dashboard() {
               </motion.button>
             </div>
           </div>
+          <div className="lg:hidden mt-3">
+            <BranchSwitcher compact />
+          </div>
+          <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} />
         </div>
 
         {/* Main To Collect / To Pay Cash Ledger */}
@@ -2323,5 +2331,66 @@ export default function Dashboard() {
         </AnimatePresence>
       </div>
     </div>
+  );
+}
+
+function ExpiryDashboardChip({ router, user, authLoading }) {
+  const [counts, setCounts] = useState({ expired: 0, expiring: 0 });
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+    let active = true;
+    const load = () => {
+      apiClient
+        .getCatalog()
+        .then((res) => {
+          if (!active) return;
+          const items = res?.data?.items || [];
+          const todayMs = Date.parse(`${toISTDateKey(new Date())}T00:00:00Z`);
+          let expired = 0;
+          let expiring = 0;
+          for (const it of items) {
+            if (!it.expiryDate || !/^\d{4}-\d{2}-\d{2}$/.test(it.expiryDate)) continue;
+            const days = Math.round((Date.parse(`${it.expiryDate}T00:00:00Z`) - todayMs) / 86_400_000);
+            const win = Math.max(1, Number(it.expiryAlertDays) || 30);
+            if (days < 0) expired += 1;
+            else if (days <= win) expiring += 1;
+          }
+          setCounts({ expired, expiring });
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("srutik:branch-changed", load);
+    return () => {
+      active = false;
+      window.removeEventListener("srutik:branch-changed", load);
+    };
+  }, [authLoading, user?.id, user?._id]);
+
+  if (counts.expired === 0 && counts.expiring === 0) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => router.push("/catalog")}
+      className={`mt-3 w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+        counts.expired > 0
+          ? "bg-rose-50 border-rose-200 text-rose-800"
+          : "bg-amber-50 border-amber-200 text-amber-800"
+      }`}
+    >
+      <span className="flex items-center gap-2 truncate">
+        <CalendarClock size={15} className="shrink-0" />
+        {counts.expired > 0
+          ? `${counts.expired} expired item${counts.expired > 1 ? "s" : ""}`
+          : ""}
+        {counts.expired > 0 && counts.expiring > 0 ? " · " : ""}
+        {counts.expiring > 0
+          ? `${counts.expiring} expiring soon`
+          : ""}
+      </span>
+      <span className="text-[11px] font-bold shrink-0">View Stock →</span>
+    </button>
   );
 }

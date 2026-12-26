@@ -127,6 +127,7 @@ export function getStore() {
       installments: [],
       staffMembers: [],
       gallaSnapshots: [],
+      branches: [],
       idempotencyMap: {},
       seededUserIds: new Set(),
     };
@@ -139,6 +140,7 @@ export function getStore() {
   if (!s.installments) s.installments = [];
   if (!s.staffMembers) s.staffMembers = [];
   if (!s.gallaSnapshots) s.gallaSnapshots = [];
+  if (!s.branches) s.branches = [];
   if (!s.idempotencyMap) s.idempotencyMap = {};
   return s;
 }
@@ -155,6 +157,9 @@ export function userPayload(user) {
     profilePhoto: user.profilePhoto || null,
     upiId: user.upiId || null,
     onboardingIncomplete: Boolean(user.onboardingIncomplete),
+    hasOwnerPin: Boolean(user.ownerPinHash),
+    ownerLockEnabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+    ownerBiometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
   };
 }
 

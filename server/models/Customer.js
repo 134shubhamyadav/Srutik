@@ -10,6 +10,12 @@ const customerSchema = new mongoose.Schema(
       required: [true, "userId is required"],
       index: true,
     },
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ShopBranch",
+      default: null,
+      index: true,
+    },
     name: {
       type: String,
       required: [true, "Customer name is required"],

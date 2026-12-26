@@ -6,6 +6,7 @@ import { ArrowLeft, Trash2, RotateCcw, History, AlertTriangle, Lock } from "luci
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { Card } from "@/components/ui";
+import OwnerLockGate from "@/components/security/OwnerLockGate";
 
 export default function HistoryTrashPage() {
   const router = useRouter();
@@ -76,6 +77,7 @@ export default function HistoryTrashPage() {
   };
 
   return (
+    <OwnerLockGate title="Audit History Locked" subtitle="Unlock Owner Desk to view deleted bills and edit history logs.">
     <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
       <div className="max-w-3xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -249,5 +251,6 @@ export default function HistoryTrashPage() {
         )}
       </div>
     </div>
+    </OwnerLockGate>
   );
 }

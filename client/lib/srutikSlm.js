@@ -738,8 +738,8 @@ export function runSrutikAI({ query, parsedVoice = null, preferredLang = "en", s
     const todayISO = toISTDateKey(new Date());
     const todayEntries = entries.filter((e) => !e.deletedAt && toISTDateKey(e.createdAt) === todayISO);
     const sum = (fn) => todayEntries.filter(fn).reduce((a, e) => a + Number(e.amount || 0), 0);
-    const cashIn = sum((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash") + sum((e) => e.type === "cashbook_in");
-    const digitalIn = sum((e) => e.type === "payment" && (e.paymentMode === "upi" || e.paymentMode === "bank"));
+    const cashIn = sum((e) => e.type === "payment" && (e.paymentMethod || e.paymentMode || "cash") === "cash") + sum((e) => e.type === "cashbook_in");
+    const digitalIn = sum((e) => e.type === "payment" && ((e.paymentMethod || e.paymentMode) === "upi" || (e.paymentMethod || e.paymentMode) === "bank"));
     const exp = sum((e) => e.type === "cashbook_out");
     const udhaar = sum((e) => e.type === "credit");
     const netCash = cashIn - exp;

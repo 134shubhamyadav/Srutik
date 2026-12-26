@@ -7,6 +7,7 @@ import { Avatar, FloatingBlobs } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
+import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
 
 const TEMPLATE_TONES = [
@@ -198,7 +199,7 @@ export default function RemindersPage() {
   };
 
   // Prioritize Follow-Up Queue: promiseDate <= today, then risk score, then balance
-  const todayIso = new Date().toISOString().split("T")[0];
+  const todayIso = toISTDateKey(new Date());
   const riskWeight = { high: 3, medium: 2, low: 1 };
   const followUpQueue = [...customers]
     .filter((c) => Number(c.totalOwed || 0) > 0)

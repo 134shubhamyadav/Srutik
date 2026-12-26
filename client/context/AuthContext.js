@@ -11,10 +11,12 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { apiClient } from "@/lib/apiClient";
+import { apiClient, clearApiCache } from "@/lib/apiClient";
 import { normalizeLangCode } from "@/lib/languages";
+import { verifyOwnerBiometric } from "@/lib/ownerLock";
 
 const AuthContext = createContext(null);
+const OWNER_IDLE_LOCK_MS = 5 * 60 * 1000;
 
 export function AuthProvider({ children }) {
   const router = useRouter();
@@ -24,6 +26,20 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState("en");
   const [activeStaff, setActiveStaff] = useState({ name: "Owner Desk", role: "owner" });
+
+  // Multi-Shop / Branch Switcher state
+  const [branches, setBranches] = useState([]);
+  const [combinedBranchStats, setCombinedBranchStats] = useState(null);
+  const [activeBranchId, setActiveBranchId] = useState("all");
+
+  // Owner Desk App-Lock state (unlocked flag stays strictly in React memory)
+  const [ownerLock, setOwnerLock] = useState({
+    hasPin: false,
+    enabled: false,
+    biometricEnabled: false,
+    credentialId: null,
+  });
+  const [ownerUnlocked, setOwnerUnlocked] = useState(false);
 
   // 1. Session Restoration on Boot
   useEffect(() => {
@@ -45,6 +61,11 @@ export function AuthProvider({ children }) {
         if (savedStaff) setActiveStaff(JSON.parse(savedStaff));
       } catch {
         // ignore invalid local staff snapshot
+      }
+
+      const savedBranch = localStorage.getItem("srutik_active_branch_id");
+      if (savedBranch) {
+        setActiveBranchId(savedBranch);
       }
 
       const savedToken = localStorage.getItem("srutik_token");
@@ -82,9 +103,12 @@ export function AuthProvider({ children }) {
               setLanguage(norm);
               localStorage.setItem("srutik_lang", norm);
             }
-            if (loadedUser.activeStaffName || loadedUser.role) {
+            if (loadedUser.activeActor || loadedUser.activeStaffName || loadedUser.role) {
               const staffObj = {
-                name: loadedUser.activeStaffName || (loadedUser.role === "munim" ? "Counter Staff" : "Owner Desk"),
+                name:
+                  loadedUser.activeActor ||
+                  loadedUser.activeStaffName ||
+                  (loadedUser.role === "munim" ? "Counter Staff" : "Owner Desk"),
                 role: loadedUser.role || "owner",
               };
               setActiveStaff(staffObj);
@@ -137,11 +161,120 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("merchant_profile");
       localStorage.removeItem("is_authenticated");
       localStorage.removeItem("srutik_active_staff");
+      localStorage.removeItem("srutik_active_branch_id");
     }
+    clearApiCache();
     setUser(null);
     setToken(null);
     setActiveStaff({ name: "Owner Desk", role: "owner" });
+    setBranches([]);
+    setCombinedBranchStats(null);
+    setActiveBranchId("all");
+    setOwnerLock({ hasPin: false, enabled: false, biometricEnabled: false, credentialId: null });
+    setOwnerUnlocked(false);
   }, []);
+
+  const refreshBranches = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await apiClient.getBranches();
+      if (res?.success && res.data) {
+        const list = Array.isArray(res.data.branches) ? res.data.branches : [];
+        setBranches(list);
+        setCombinedBranchStats(res.data.combined || null);
+        // Ensure active branch still exists
+        setActiveBranchId((curr) => {
+          if (curr === "all" || curr === "main") return curr;
+          return list.some((b) => b._id === curr) ? curr : "all";
+        });
+      }
+    } catch {
+      // leave previous branch state intact offline
+    }
+  }, [user]);
+
+  const switchBranch = useCallback((nextId) => {
+    const clean = nextId || "all";
+    setActiveBranchId(clean);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("srutik_active_branch_id", clean);
+    }
+    clearApiCache();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("srutik:branch-changed", { detail: { branchId: clean } }));
+      window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+    }
+  }, []);
+
+  const refreshOwnerLock = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await apiClient.getOwnerLockStatus();
+      if (res?.success && res.data) {
+        setOwnerLock({
+          hasPin: Boolean(res.data.hasPin),
+          enabled: Boolean(res.data.enabled),
+          biometricEnabled: Boolean(res.data.biometricEnabled),
+          credentialId: res.data.credentialId || null,
+        });
+        if (!res.data.enabled) setOwnerUnlocked(true);
+      }
+    } catch {
+      // keep existing lock state
+    }
+  }, [user]);
+
+  const unlockOwnerWithPin = useCallback(async (pin) => {
+    const res = await apiClient.verifyOwnerLock(pin);
+    if (res?.success && res.data?.verified) {
+      setOwnerUnlocked(true);
+      return true;
+    }
+    throw new Error(res?.message || "Incorrect Owner PIN.");
+  }, []);
+
+  const unlockOwnerWithBiometric = useCallback(async () => {
+    const verified = await verifyOwnerBiometric(ownerLock.credentialId);
+    if (verified) {
+      setOwnerUnlocked(true);
+      return true;
+    }
+    throw new Error("Biometric verification failed.");
+  }, [ownerLock.credentialId]);
+
+  const lockOwnerDesk = useCallback(() => {
+    if (ownerLock.enabled) {
+      setOwnerUnlocked(false);
+    }
+  }, [ownerLock.enabled]);
+
+  // Hydrate branches & owner-lock status when user signs in
+  useEffect(() => {
+    if (loading || !user) return;
+    refreshBranches();
+    refreshOwnerLock();
+  }, [loading, user?.id, user?._id]);
+
+  // Auto-lock Owner Desk after 5 minutes of inactivity when lock is enabled
+  useEffect(() => {
+    if (!ownerLock.enabled || !ownerUnlocked || typeof window === "undefined") return;
+    let timer = setTimeout(() => setOwnerUnlocked(false), OWNER_IDLE_LOCK_MS);
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setOwnerUnlocked(false), OWNER_IDLE_LOCK_MS);
+    };
+    const events = ["pointerdown", "keydown", "touchstart"];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [ownerLock.enabled, ownerUnlocked]);
+
+  const activeBranch =
+    activeBranchId === "all"
+      ? { _id: "all", name: "All Shops", isCombined: true }
+      : branches.find((b) => b._id === activeBranchId) || branches[0] || { _id: "main", name: user?.shopName || "Main Shop" };
 
   const changeLanguage = useCallback(
     async (nextCode) => {
@@ -226,7 +359,11 @@ export function AuthProvider({ children }) {
     const role = staffObj?.role === "munim" ? "munim" : "owner";
     const staffId = staffObj?._id || staffObj?.id || null;
     if (typeof apiClient.switchActor === "function" && user) {
-      const res = await apiClient.switchActor({ staffId, role, pin });
+      const res = await apiClient.switchActor({
+        staffId: staffId === "owner" ? null : staffId,
+        role,
+        pin,
+      });
       if (!res?.success) {
         throw new Error(res?.message || "Could not switch counter role");
       }
@@ -234,9 +371,10 @@ export function AuthProvider({ children }) {
         localStorage.setItem("srutik_token", res.data.token);
         setToken(res.data.token);
       }
+      const actorPayload = res.data?.activeStaff || res.data?.actor;
       const next = {
-        name: res.data?.actor?.name || staffObj?.name || (role === "munim" ? "Counter Staff" : "Owner Desk"),
-        role: res.data?.actor?.role || role,
+        name: actorPayload?.name || staffObj?.name || (role === "munim" ? "Counter Staff" : "Owner Desk"),
+        role: actorPayload?.role || role,
       };
       setActiveStaff(next);
       localStorage.setItem("srutik_active_staff", JSON.stringify(next));
@@ -274,6 +412,18 @@ export function AuthProvider({ children }) {
         changeLanguage,
         activeStaff,
         switchStaffRole,
+        branches,
+        combinedBranchStats,
+        activeBranchId,
+        activeBranch,
+        switchBranch,
+        refreshBranches,
+        ownerLock,
+        ownerUnlocked,
+        refreshOwnerLock,
+        unlockOwnerWithPin,
+        unlockOwnerWithBiometric,
+        lockOwnerDesk,
         loginWithFirebaseToken,
         completeMerchantOnboarding,
         logout,

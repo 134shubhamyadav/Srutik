@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { parseVoice } = require('../controllers/voiceController');
+const { parseVoice, parseVoiceBatch } = require('../controllers/voiceController');
 const { authMiddleware } = require('../middleware/authMiddleware');
 
-// Voice parse requires authentication
+// Voice parsing endpoints require authentication
 router.post('/parse', authMiddleware, parseVoice);
+router.post('/parse-batch', authMiddleware, parseVoiceBatch);
 
 module.exports = router;

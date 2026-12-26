@@ -5,7 +5,7 @@ const Entry = require("../models/Entry");
  * All calculations are derived from Entry documents — no stale cached fields used.
  */
 const getCustomerStats = async (customerId) => {
-  const entries = await Entry.find({ customerId }).sort({ createdAt: 1 }).lean();
+  const entries = await Entry.find({ customerId, deletedAt: null }).sort({ createdAt: 1 }).lean();
 
   if (!entries.length) {
     return {

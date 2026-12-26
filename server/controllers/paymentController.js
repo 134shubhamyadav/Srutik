@@ -10,6 +10,7 @@ const entryController = require("./entryController");
 const makePayment = (req, res, next) => {
   // Normalize params and body to be compatible with entryController
   req.params.id = req.params.entryId;
+  req.body = req.body || {};
   req.body.paidAmount = req.body.amountPaid ?? req.body.paidAmount;
   
   return entryController.makePayment(req, res, next);

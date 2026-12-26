@@ -121,7 +121,7 @@ export default function PublicPassbookPage() {
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {new Date(tx.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-                      {tx.paymentMode ? ` · ${tx.paymentMode.toUpperCase()}` : ""}
+                      {(tx.paymentMethod || tx.paymentMode) ? ` · ${(tx.paymentMethod || tx.paymentMode).toUpperCase()}` : ""}
                     </p>
                   </div>
                   <span

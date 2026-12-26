@@ -15,7 +15,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const StaffMember = require("../models/StaffMember");
 const appConfig = require("../config/appConfig");
-const { verifySecret } = require("../utils/crypto");
+const { hashSecret, verifySecret } = require("../utils/crypto");
 const { normalizeIndianPhoneE164 } = require("../utils/phone");
 
 const SUPPORTED_LANG_CODES = new Set([
@@ -68,6 +68,9 @@ const userPayload = (user, reqUser = null) => ({
   onboardingIncomplete: Boolean(user.onboardingIncomplete),
   role: reqUser?.role || "owner",
   activeActor: reqUser?.actorName || user.name || "Owner Desk",
+  hasOwnerPin: Boolean(user.ownerPinHash),
+  ownerLockEnabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+  ownerBiometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
 });
 
 /**
@@ -321,4 +324,149 @@ const getMe = async (req, res) => {
   }
 };
 
-module.exports = { verifyToken, completeOnboarding, getMe, switchActor, logout };
+/**
+ * GET /api/auth/owner-lock
+ */
+const getOwnerLockStatus = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("ownerPinHash ownerLockEnabled ownerBiometricEnabled ownerBiometricCredentialId");
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    return res.json({
+      success: true,
+      data: {
+        hasPin: Boolean(user.ownerPinHash),
+        enabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+        biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+        credentialId: user.ownerBiometricEnabled ? user.ownerBiometricCredentialId : null,
+      },
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: "Failed to load lock settings." });
+  }
+};
+
+/**
+ * POST /api/auth/owner-lock/setup
+ * Sets, updates, or disables the Owner Desk PIN (4-6 digits, scrypt-hashed).
+ */
+const setupOwnerLock = async (req, res) => {
+  try {
+    if (req.user.role === "munim") {
+      return res.status(403).json({ success: false, message: "Only the shop owner can change Owner Desk Lock settings." });
+    }
+    const { enabled, newPin, currentPin } = req.body || {};
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+
+    // Require existing PIN when modifying or turning off an active lock
+    if (user.ownerPinHash && (newPin !== undefined || enabled === false)) {
+      if (!currentPin || !verifySecret(String(currentPin).trim(), user.ownerPinHash)) {
+        return res.status(403).json({ success: false, message: "Current Owner PIN is incorrect." });
+      }
+    }
+
+    if (newPin !== undefined && newPin !== null && String(newPin).trim() !== "") {
+      const cleanPin = String(newPin).trim();
+      if (!/^\d{4,6}$/.test(cleanPin)) {
+        return res.status(400).json({ success: false, message: "Owner PIN must be 4 to 6 numeric digits." });
+      }
+      user.ownerPinHash = hashSecret(cleanPin);
+    }
+
+    if (enabled === true) {
+      if (!user.ownerPinHash) {
+        return res.status(400).json({ success: false, message: "Set a 4 to 6 digit PIN before enabling Owner Desk Lock." });
+      }
+      user.ownerLockEnabled = true;
+    } else if (enabled === false) {
+      user.ownerLockEnabled = false;
+      user.ownerBiometricEnabled = false;
+      user.ownerBiometricCredentialId = null;
+    }
+
+    await user.save();
+    return res.json({
+      success: true,
+      data: {
+        hasPin: Boolean(user.ownerPinHash),
+        enabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+        biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+      },
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: "Failed to save Owner Desk Lock settings." });
+  }
+};
+
+/**
+ * POST /api/auth/owner-lock/verify
+ */
+const verifyOwnerLockPin = async (req, res) => {
+  try {
+    const { pin } = req.body || {};
+    const user = await User.findById(req.user.id).select("ownerPinHash ownerLockEnabled");
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    if (!user.ownerPinHash || !user.ownerLockEnabled) {
+      return res.json({ success: true, data: { verified: true } });
+    }
+    const cleanPin = String(pin || "").trim();
+    if (!/^\d{4,6}$/.test(cleanPin) || !verifySecret(cleanPin, user.ownerPinHash)) {
+      return res.status(403).json({ success: false, message: "Incorrect Owner PIN." });
+    }
+    return res.json({ success: true, data: { verified: true } });
+  } catch {
+    return res.status(500).json({ success: false, message: "Unable to verify PIN." });
+  }
+};
+
+/**
+ * POST /api/auth/owner-lock/biometric
+ */
+const updateOwnerBiometric = async (req, res) => {
+  try {
+    if (req.user.role === "munim") {
+      return res.status(403).json({ success: false, message: "Only the shop owner can update biometric unlock." });
+    }
+    const { enabled, credentialId } = req.body || {};
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+
+    if (enabled) {
+      if (!user.ownerLockEnabled || !user.ownerPinHash) {
+        return res.status(400).json({ success: false, message: "Enable an Owner PIN first before adding biometric unlock." });
+      }
+      const cleanCred = typeof credentialId === "string" ? credentialId.trim().slice(0, 256) : "";
+      if (!cleanCred) {
+        return res.status(400).json({ success: false, message: "Valid device biometric credential is required." });
+      }
+      user.ownerBiometricEnabled = true;
+      user.ownerBiometricCredentialId = cleanCred;
+    } else {
+      user.ownerBiometricEnabled = false;
+      user.ownerBiometricCredentialId = null;
+    }
+
+    await user.save();
+    return res.json({
+      success: true,
+      data: {
+        biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+        credentialId: user.ownerBiometricEnabled ? user.ownerBiometricCredentialId : null,
+      },
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: "Failed to update biometric settings." });
+  }
+};
+
+module.exports = {
+  verifyToken,
+  completeOnboarding,
+  getMe,
+  switchActor,
+  logout,
+  getOwnerLockStatus,
+  setupOwnerLock,
+  verifyOwnerLockPin,
+  updateOwnerBiometric,
+};

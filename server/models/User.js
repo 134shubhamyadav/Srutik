@@ -60,11 +60,24 @@ const userSchema = new mongoose.Schema(
       enum: SUPPORTED_LANGUAGES,
       default: "en",
     },
-    // Optional hashed PIN for switching back to Owner Desk from Munim mode
+    // Optional hashed PIN for switching back to Owner Desk & Owner Desk App-Lock
     ownerPinHash: {
       type: String,
       default: null,
       select: true,
+    },
+    ownerLockEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    ownerBiometricEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    ownerBiometricCredentialId: {
+      type: String,
+      default: null,
+      trim: true,
     },
     onboardingIncomplete: {
       type: Boolean,

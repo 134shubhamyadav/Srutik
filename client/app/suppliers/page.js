@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/apiClient";
 import { PageHeader, Card, StatsCard, Loader } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
+import OwnerLockGate from "@/components/security/OwnerLockGate";
 
 export default function SuppliersPage() {
   const router = useRouter();
@@ -89,6 +90,7 @@ export default function SuppliersPage() {
   const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
 
   return (
+    <OwnerLockGate title="Suppliers Ledger Locked" subtitle="Unlock Owner Desk to view wholesaler bills and payable balances.">
     <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 pt-6 px-4 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-5">
         <PageHeader
@@ -352,5 +354,6 @@ export default function SuppliersPage() {
         </div>
       )}
     </div>
+    </OwnerLockGate>
   );
 }

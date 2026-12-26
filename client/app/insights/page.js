@@ -17,7 +17,9 @@ import {
 } from "recharts";
 import { apiClient } from "@/lib/apiClient";
 import { downloadCsv } from "@/lib/offlineQueue";
+import { toISTDateKey } from "@/lib/istDate";
 import { useAuth } from "@/context/AuthContext";
+import OwnerLockGate from "@/components/security/OwnerLockGate";
 
 const CHART_COLORS = {
   collected: "#1D4ED8",
@@ -180,6 +182,8 @@ export default function ShopReportPage() {
       }
     }
     loadReport();
+    window.addEventListener("srutik:branch-changed", loadReport);
+    return () => window.removeEventListener("srutik:branch-changed", loadReport);
   }, [authLoading, user?.id, user?._id]);
 
   const pieData = useMemo(
@@ -192,7 +196,7 @@ export default function ShopReportPage() {
 
   const exportCsv = () => {
     downloadCsv(
-      `srutik-shop-report-${new Date().toISOString().split("T")[0]}.csv`,
+      `srutik-shop-report-${toISTDateKey(new Date())}.csv`,
       ["Customer", "Phone", "Pending (INR)", "Status"],
       allCustomers.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
     );
@@ -203,6 +207,7 @@ export default function ShopReportPage() {
   const lowPct = totalCustCount > 0 ? Math.round((regularCount / totalCustCount) * 100) : 0;
 
   return (
+    <OwnerLockGate title="Shop Report Locked" subtitle="Unlock Owner Desk to view business analytics, risk rankings, and cashflow forecasts.">
     <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 lg:px-8 pt-8 text-slate-900 dark:text-white transition-colors">
       <div className="max-w-6xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -535,5 +540,6 @@ export default function ShopReportPage() {
         )}
       </div>
     </div>
+    </OwnerLockGate>
   );
 }

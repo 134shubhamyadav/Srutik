@@ -2,14 +2,16 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Globe, Bell, Mic, Shield, ChevronRight, Store, Phone, LogOut, Sun, Volume2, Download, Zap, CreditCard, Mail, X, Calculator, History, UserCheck, UserPlus, Trash2, Truck, Package, Sparkles } from "lucide-react";
+import { User, Globe, Bell, Mic, Shield, ChevronRight, Store, Phone, LogOut, Sun, Volume2, Download, Zap, CreditCard, Mail, X, Calculator, History, UserCheck, UserPlus, Trash2, Truck, Package, Sparkles, Lock, Fingerprint, Layers, Plus, CheckCircle2 } from "lucide-react";
 import { Toggle, FloatingBlobs } from "@/components/ui";
 import PWAInstallButton from "@/components/layout/PWAInstallButton";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import { downloadCsv } from "@/lib/offlineQueue";
 import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
+import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
+import { isPlatformBiometricAvailable, registerOwnerBiometric } from "@/lib/ownerLock";
 
 function SettingSection({ title, children }) {
   return (
@@ -46,7 +48,22 @@ function SettingRow({ icon: Icon, label, value, action, toggle, onToggle, last, 
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, loading: authLoading, completeMerchantOnboarding, logout, activeStaff, switchStaffRole } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    completeMerchantOnboarding,
+    logout,
+    activeStaff,
+    switchStaffRole,
+    branches,
+    combinedBranchStats,
+    activeBranchId,
+    switchBranch,
+    refreshBranches,
+    ownerLock,
+    refreshOwnerLock,
+    lockOwnerDesk,
+  } = useAuth();
   const { t, lang, setLang, langMeta } = useT();
   const langCode = lang;
   const [notifications, setNotifications] = useState(true);
@@ -57,7 +74,24 @@ export default function SettingsPage() {
   const [staffList, setStaffList] = useState([]);
   const [newStaffName, setNewStaffName] = useState("");
   const [newStaffRole, setNewStaffRole] = useState("munim");
+  const [newStaffPin, setNewStaffPin] = useState("");
+  const [staffError, setStaffError] = useState("");
   const [staffBusy, setStaffBusy] = useState(false);
+
+  // Multi-Shop / Branches State
+  const [branchName, setBranchName] = useState("");
+  const [branchAddress, setBranchAddress] = useState("");
+  const [branchUpi, setBranchUpi] = useState("");
+  const [branchError, setBranchError] = useState("");
+  const [branchBusy, setBranchBusy] = useState(false);
+
+  // Owner Desk App-Lock (PIN + Biometric) State
+  const [currentOwnerPin, setCurrentOwnerPin] = useState("");
+  const [newOwnerPin, setNewOwnerPin] = useState("");
+  const [lockMsg, setLockMsg] = useState("");
+  const [lockErr, setLockErr] = useState("");
+  const [lockBusy, setLockBusy] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
 
   // Dynamic Merchant Profile State
   const [profile, setProfile] = useState({
@@ -104,13 +138,24 @@ export default function SettingsPage() {
   const handleAddStaff = async (e) => {
     e.preventDefault();
     if (!newStaffName.trim()) return;
+    setStaffError("");
+    const pinTrim = newStaffPin.trim();
+    if (pinTrim && !/^\d{4,8}$/.test(pinTrim)) {
+      setStaffError("PIN must be 4 to 8 digits.");
+      return;
+    }
     setStaffBusy(true);
     try {
-      const res = await apiClient.createStaff({ name: newStaffName.trim(), role: newStaffRole });
+      const payload = { name: newStaffName.trim(), role: newStaffRole };
+      if (pinTrim) payload.pin = pinTrim;
+      const res = await apiClient.createStaff(payload);
       if (res?.success && res.data) {
         setStaffList((prev) => [...prev, res.data]);
         setNewStaffName("");
+        setNewStaffPin("");
       }
+    } catch (err) {
+      setStaffError(err?.message || "Could not add staff member.");
     } finally {
       setStaffBusy(false);
     }
@@ -137,8 +182,112 @@ export default function SettingsPage() {
       setSunlightMode(localStorage.getItem('srutik_sunlight') === 'true');
       const savedTts = localStorage.getItem('srutik_tts');
       if (savedTts !== null) setTtsEnabled(savedTts === 'true');
+      isPlatformBiometricAvailable().then(setBiometricAvailable).catch(() => {});
     }
   }, []);
+
+  const handleAddBranch = async (e) => {
+    e.preventDefault();
+    if (!branchName.trim() || branchBusy) return;
+    setBranchError("");
+    setBranchBusy(true);
+    try {
+      const res = await apiClient.createBranch({
+        name: branchName.trim(),
+        address: branchAddress.trim() || null,
+        upiId: branchUpi.trim() || null,
+      });
+      if (res?.success) {
+        setBranchName("");
+        setBranchAddress("");
+        setBranchUpi("");
+        await refreshBranches?.();
+      }
+    } catch (err) {
+      setBranchError(err?.message || "Could not create branch.");
+    } finally {
+      setBranchBusy(false);
+    }
+  };
+
+  const handleDeleteBranch = async (id) => {
+    try {
+      await apiClient.deleteBranch(id);
+      if (activeBranchId === id) switchBranch("all");
+      await refreshBranches?.();
+    } catch {}
+  };
+
+  const handleEnableOrUpdatePin = async (e) => {
+    e.preventDefault();
+    setLockErr("");
+    setLockMsg("");
+    const pinClean = newOwnerPin.trim();
+    if (!/^\d{4,6}$/.test(pinClean)) {
+      setLockErr("Enter a 4 to 6 digit numeric PIN.");
+      return;
+    }
+    setLockBusy(true);
+    try {
+      const res = await apiClient.setupOwnerLock({
+        enabled: true,
+        newPin: pinClean,
+        currentPin: ownerLock?.hasPin ? currentOwnerPin.trim() : undefined,
+      });
+      if (res?.success) {
+        setNewOwnerPin("");
+        setCurrentOwnerPin("");
+        setLockMsg("Owner Desk PIN lock is active.");
+        await refreshOwnerLock?.();
+      }
+    } catch (err) {
+      setLockErr(err?.message || "Could not save Owner PIN.");
+    } finally {
+      setLockBusy(false);
+    }
+  };
+
+  const handleDisableOwnerLock = async () => {
+    setLockErr("");
+    setLockMsg("");
+    setLockBusy(true);
+    try {
+      const res = await apiClient.setupOwnerLock({
+        enabled: false,
+        currentPin: currentOwnerPin.trim() || undefined,
+      });
+      if (res?.success) {
+        setCurrentOwnerPin("");
+        setLockMsg("Owner Desk lock turned off.");
+        await refreshOwnerLock?.();
+      }
+    } catch (err) {
+      setLockErr(err?.message || "Enter your current PIN to turn off lock.");
+    } finally {
+      setLockBusy(false);
+    }
+  };
+
+  const handleToggleBiometric = async () => {
+    setLockErr("");
+    setLockMsg("");
+    setLockBusy(true);
+    try {
+      if (ownerLock?.biometricEnabled) {
+        await apiClient.updateOwnerBiometric({ enabled: false });
+        setLockMsg("Biometric unlock removed.");
+      } else {
+        const credentialId = await registerOwnerBiometric(profile.ownerName || user?.name || "Shop Owner");
+        await apiClient.updateOwnerBiometric({ enabled: true, credentialId });
+        setLockMsg("Fingerprint / Face ID unlock enabled.");
+      }
+      await refreshOwnerLock?.();
+    } catch (err) {
+      setLockErr(err?.message || "Biometric setup failed.");
+    } finally {
+      setLockBusy(false);
+    }
+  };
 
   const handleSunlightToggle = (val) => {
     setSunlightMode(val);
@@ -153,7 +302,7 @@ export default function SettingsPage() {
       const res = await apiClient.getCustomers();
       const items = res?.data?.items || [];
       downloadCsv(
-        `srutik-backup-${new Date().toISOString().split('T')[0]}.csv`,
+        `srutik-backup-${toISTDateKey(new Date())}.csv`,
         ["Name", "Phone", "Pending (INR)", "Risk"],
         items.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
       );
@@ -293,7 +442,14 @@ export default function SettingsPage() {
                   >
                     <button
                       type="button"
-                      onClick={() => switchStaffRole({ name: st.name, role: st.role })}
+                      onClick={async () => {
+                        setStaffError("");
+                        try {
+                          await switchStaffRole({ _id: st._id, name: st.name, role: st.role });
+                        } catch (err) {
+                          setStaffError(err?.message || "Could not switch counter role.");
+                        }
+                      }}
                       className="flex items-center gap-2 text-left flex-1 cursor-pointer"
                     >
                       <UserCheck size={15} className={selected ? "text-[#1D4ED8]" : "text-slate-400"} />
@@ -316,29 +472,43 @@ export default function SettingsPage() {
                 );
               })}
             </div>
-            <form onSubmit={handleAddStaff} className="flex flex-wrap gap-2 pt-1">
-              <input
-                type="text"
-                value={newStaffName}
-                onChange={(e) => setNewStaffName(e.target.value)}
-                placeholder="Add staff member name"
-                className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
-              />
-              <select
-                value={newStaffRole}
-                onChange={(e) => setNewStaffRole(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
-              >
-                <option value="munim">Munim (Staff)</option>
-                <option value="owner">Co-Owner</option>
-              </select>
-              <button
-                type="submit"
-                disabled={staffBusy || !newStaffName.trim()}
-                className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <UserPlus size={13} /> {t("save", "Add")}
-              </button>
+            <form onSubmit={handleAddStaff} className="space-y-2 pt-1">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={newStaffName}
+                  onChange={(e) => setNewStaffName(e.target.value)}
+                  placeholder="Add staff member name"
+                  className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={newStaffPin}
+                  onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, ""))}
+                  placeholder="PIN (4-8 digits)"
+                  className="w-[120px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <select
+                  value={newStaffRole}
+                  onChange={(e) => setNewStaffRole(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  <option value="munim">Munim (Staff)</option>
+                  <option value="owner">Co-Owner</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={staffBusy || !newStaffName.trim()}
+                  className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <UserPlus size={13} /> {t("save", "Add")}
+                </button>
+              </div>
+              {staffError && (
+                <p className="text-[11px] font-semibold text-rose-600">{staffError}</p>
+              )}
             </form>
           </div>
         </SettingSection>
@@ -453,6 +623,225 @@ export default function SettingsPage() {
             color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400"
             last
           />
+        </SettingSection>
+
+        {/* Multi-Shop / Branches */}
+        <div id="branches" className="scroll-mt-6">
+          <SettingSection title="Shops & Branches (Multi-Shop Switcher)">
+            <div className="p-4 space-y-3.5">
+              {combinedBranchStats && branches.length > 1 && (
+                <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-blue-50/70 border border-blue-100 text-center">
+                  <div>
+                    <p className="text-[10px] font-bold text-blue-700">Combined Due</p>
+                    <p className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                      ₹{Number(combinedBranchStats.receivable || 0).toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold text-emerald-700">Today In</p>
+                    <p className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                      ₹{Number((combinedBranchStats.todayCashIn || 0) + (combinedBranchStats.todayDigitalIn || 0)).toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold text-slate-600">Gallas Closed</p>
+                    <p className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                      {combinedBranchStats.closedGallas}/{branches.length}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {branches.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => switchBranch("all")}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left cursor-pointer ${
+                      activeBranchId === "all" ? "bg-blue-50 border-blue-200" : "bg-[#F6F8FB] border-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Layers size={14} className="text-[#1D4ED8]" />
+                      <span className="text-xs font-bold text-slate-800">All Shops (Combined Cashflow)</span>
+                    </div>
+                    {activeBranchId === "all" && <CheckCircle2 size={14} className="text-[#1D4ED8]" />}
+                  </button>
+                )}
+
+                {branches.map((b) => {
+                  const isActive = activeBranchId === b._id || (branches.length === 1 && activeBranchId === "all");
+                  return (
+                    <div
+                      key={b._id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border ${
+                        isActive ? "bg-blue-50 border-blue-200" : "bg-[#F6F8FB] border-slate-200"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => switchBranch(b._id)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
+                          <Store size={13} className="text-[#1D4ED8] shrink-0" /> {b.name}
+                          {b.isDefault && <span className="text-[10px] font-semibold text-slate-400">(Main)</span>}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          Due: ₹{Number(b.stats?.receivable || 0).toLocaleString("en-IN")} · Cash today: ₹
+                          {Number(b.stats?.todayCashIn || 0).toLocaleString("en-IN")} · UPI: ₹
+                          {Number(b.stats?.todayDigitalIn || 0).toLocaleString("en-IN")}
+                        </p>
+                      </button>
+                      {!b.isDefault && activeStaff?.role !== "munim" && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBranch(b._id)}
+                          aria-label="Remove branch"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {activeStaff?.role !== "munim" && (
+                <form onSubmit={handleAddBranch} className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={branchName}
+                      onChange={(e) => setBranchName(e.target.value)}
+                      placeholder="New branch name (e.g. Station Road)"
+                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                    />
+                    <input
+                      type="text"
+                      value={branchAddress}
+                      onChange={(e) => setBranchAddress(e.target.value)}
+                      placeholder="Address / Area (optional)"
+                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={branchUpi}
+                      onChange={(e) => setBranchUpi(e.target.value)}
+                      placeholder="Branch UPI ID (optional)"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={branchBusy || !branchName.trim()}
+                      className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus size={14} /> Add Branch
+                    </button>
+                  </div>
+                  {branchError && <p className="text-[11px] font-semibold text-rose-600">{branchError}</p>}
+                </form>
+              )}
+            </div>
+          </SettingSection>
+        </div>
+
+        {/* Owner Desk Biometric / PIN App-Lock */}
+        <SettingSection title="Owner Desk Lock (PIN & Biometric)">
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${ownerLock?.enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                  <Lock size={15} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    {ownerLock?.enabled ? "App-Lock Enabled" : "Protect Private Shop Data"}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Locks Reports, Suppliers, Cash Close &amp; Audit History behind PIN / Fingerprint
+                  </p>
+                </div>
+              </div>
+              {ownerLock?.enabled && (
+                <button
+                  type="button"
+                  onClick={lockOwnerDesk}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Lock Now
+                </button>
+              )}
+            </div>
+
+            {lockMsg && <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{lockMsg}</p>}
+            {lockErr && <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{lockErr}</p>}
+
+            {activeStaff?.role !== "munim" && (
+              <>
+                <form onSubmit={handleEnableOrUpdatePin} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {ownerLock?.hasPin && (
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={currentOwnerPin}
+                      onChange={(e) => setCurrentOwnerPin(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Current PIN"
+                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                    />
+                  )}
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={newOwnerPin}
+                    onChange={(e) => setNewOwnerPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder={ownerLock?.hasPin ? "New 4-6 digit PIN" : "Set 4-6 digit PIN"}
+                    className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={lockBusy || newOwnerPin.trim().length < 4}
+                    className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {ownerLock?.enabled ? "Update PIN" : "Enable PIN Lock"}
+                  </button>
+                </form>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {ownerLock?.enabled && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={lockBusy || (!biometricAvailable && !ownerLock?.biometricEnabled)}
+                        onClick={handleToggleBiometric}
+                        className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-[#1D4ED8] disabled:opacity-40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Fingerprint size={14} />
+                        {ownerLock?.biometricEnabled
+                          ? "Disable Fingerprint / Face ID"
+                          : biometricAvailable
+                          ? "Enable Fingerprint / Face ID"
+                          : "Biometric Unavailable Here"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={lockBusy}
+                        onClick={handleDisableOwnerLock}
+                        className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 text-xs font-bold cursor-pointer"
+                      >
+                        Turn Off Lock
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </SettingSection>
 
         {/* Data & Export */}

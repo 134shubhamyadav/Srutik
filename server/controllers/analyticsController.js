@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const { getCustomerStats } = require("../services/analyticsService");
 const { calculateRisk } = require("../services/riskService");
 const Customer = require("../models/Customer");
@@ -5,6 +6,9 @@ const Customer = require("../models/Customer");
 const getStats = async (req, res) => {
   try {
     const { customerId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ success: false, message: "Invalid customerId." });
+    }
     
     // Ensure the customer belongs to the authenticated user
     const customer = await Customer.findOne({ _id: customerId, userId: req.user.id, isActive: true });

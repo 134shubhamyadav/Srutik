@@ -31,6 +31,7 @@ const Subscription = require("../models/Subscription");
 const InstallmentPlan = require("../models/InstallmentPlan");
 const StaffMember = require("../models/StaffMember");
 const GallaClose = require("../models/GallaClose");
+const ShopBranch = require("../models/ShopBranch");
 const { reconcileCustomerLedger } = require("../services/paymentService");
 const { calculateRisk } = require("../services/riskService");
 const { generateWhatsAppLink } = require("../services/reminderService");
@@ -96,6 +97,7 @@ router.get(
           phoneMasked: maskPhone(customer.phone),
           totalOwed: balances.totalOwed,
           advanceBalance: balances.advanceBalance,
+          creditLimit: customer.creditLimit || 10000,
           promiseDate: customer.promiseDate || null,
         },
         shop: {
@@ -190,19 +192,56 @@ router.delete("/suppliers/:id", asyncHandler(async (req, res) => {
   res.json({ success: true, message: "Supplier archived." });
 }));
 
-// ─── Catalog & Stock Rate Book ────────────────────────────────────────────────
+// ─── Catalog & Stock Rate Book (with Barcode / QR & Expiry Tracking) ────────
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const normalizeBranchId = async (rawBranch, userId) => {
+  if (!rawBranch || rawBranch === "all" || rawBranch === "main") return null;
+  if (!mongoose.Types.ObjectId.isValid(rawBranch)) return null;
+  const branch = await ShopBranch.findOne({ _id: rawBranch, userId, isActive: true }).select("_id").lean();
+  return branch ? branch._id : null;
+};
+
 router.get("/catalog", asyncHandler(async (req, res) => {
-  const items = await CatalogItem.find({ userId: req.user.id, isActive: true }).sort({ name: 1 }).lean();
+  const filter = { userId: req.user.id, isActive: true };
+  const rawBranch = req.query.branchId || req.headers["x-branch-id"];
+  if (rawBranch === "main") {
+    filter.branchId = null;
+  } else if (rawBranch && rawBranch !== "all" && mongoose.Types.ObjectId.isValid(rawBranch)) {
+    const owned = await normalizeBranchId(rawBranch, req.user.id);
+    if (owned) filter.branchId = owned;
+  }
+  const items = await CatalogItem.find(filter).sort({ name: 1 }).lean();
   res.json({ success: true, data: { items } });
 }));
 
+router.get("/catalog/by-barcode/:code", asyncHandler(async (req, res) => {
+  const code = String(req.params.code || "").trim();
+  if (!code || code.length > 80) {
+    return res.status(400).json({ success: false, message: "Valid barcode is required." });
+  }
+  const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const item = await CatalogItem.findOne({
+    userId: req.user.id,
+    isActive: true,
+    barcode: new RegExp(`^${escaped}$`, "i"),
+  }).lean();
+  if (!item) return res.status(404).json({ success: false, message: "No item found for this barcode." });
+  res.json({ success: true, data: item });
+}));
+
 router.post("/catalog", asyncHandler(async (req, res) => {
-  const { name, rate, unit = "pcs", stockQty = 0, lowStockThreshold = 5, category = "General" } = req.body || {};
+  const {
+    name, rate, unit = "pcs", stockQty = 0, lowStockThreshold = 5, category = "General",
+    barcode = null, batchNo = null, expiryDate = null, expiryAlertDays = 30, branchId = null,
+  } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Item name is required." });
   const rateCheck = validatePositiveRupees(rate);
   if (!rateCheck.valid) return res.status(400).json({ success: false, message: rateCheck.message });
+  const cleanExpiry = expiryDate && ISO_DATE_RE.test(String(expiryDate).trim()) ? String(expiryDate).trim() : null;
+  const resolvedBranchId = await normalizeBranchId(branchId || req.headers["x-branch-id"], req.user.id);
   const item = await CatalogItem.create({
     userId: req.user.id,
+    branchId: resolvedBranchId,
     name: String(name).trim().slice(0, 120),
     ratePaise: rateCheck.amountPaise,
     rate: rateCheck.amountRupees,
@@ -210,6 +249,10 @@ router.post("/catalog", asyncHandler(async (req, res) => {
     stockQty: Math.max(0, Number(stockQty) || 0),
     lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 5),
     category: String(category).trim().slice(0, 60) || "General",
+    barcode: barcode && String(barcode).trim() ? String(barcode).trim().slice(0, 80) : null,
+    batchNo: batchNo && String(batchNo).trim() ? String(batchNo).trim().slice(0, 40) : null,
+    expiryDate: cleanExpiry,
+    expiryAlertDays: Math.max(1, Math.min(365, parseInt(expiryAlertDays, 10) || 30)),
   });
   res.status(201).json({ success: true, data: item });
 }));
@@ -226,9 +269,18 @@ router.patch("/catalog/:id", asyncHandler(async (req, res) => {
     item.rate = check.amountRupees;
   }
   if (body.unit !== undefined) item.unit = String(body.unit).trim().slice(0, 24);
+  if (body.category !== undefined) item.category = String(body.category).trim().slice(0, 60) || "General";
   if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty) || 0);
   if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta || 0));
   if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold) || 0);
+  if (body.barcode !== undefined) item.barcode = body.barcode && String(body.barcode).trim() ? String(body.barcode).trim().slice(0, 80) : null;
+  if (body.batchNo !== undefined) item.batchNo = body.batchNo && String(body.batchNo).trim() ? String(body.batchNo).trim().slice(0, 40) : null;
+  if (body.expiryDate !== undefined) {
+    item.expiryDate = body.expiryDate && ISO_DATE_RE.test(String(body.expiryDate).trim()) ? String(body.expiryDate).trim() : null;
+  }
+  if (body.expiryAlertDays !== undefined) {
+    item.expiryAlertDays = Math.max(1, Math.min(365, parseInt(body.expiryAlertDays, 10) || 30));
+  }
   await item.save();
   res.json({ success: true, data: item });
 }));
@@ -237,6 +289,129 @@ router.delete("/catalog/:id", asyncHandler(async (req, res) => {
   const updated = await CatalogItem.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } });
   if (!updated) return res.status(404).json({ success: false, message: "Catalog item not found." });
   res.json({ success: true, message: "Catalog item removed." });
+}));
+
+// ─── Multi-Shop / Branch Switcher & Combined Cashflow Rollup ──────────────────
+router.get("/branches", asyncHandler(async (req, res) => {
+  const dateKey = req.query.date || toISTDateKey();
+  const { start, end } = getISTDayBounds(dateKey);
+  const [owner, savedBranches, customers, dayEntries, gallaDocs] = await Promise.all([
+    User.findById(req.user.id).select("shopName phone upiId").lean(),
+    ShopBranch.find({ userId: req.user.id, isActive: true }).sort({ isDefault: -1, createdAt: 1 }).lean(),
+    Customer.find({ userId: req.user.id, isActive: true }).select("branchId totalOwed").lean(),
+    Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } })
+      .select("branchId type paymentMethod amount amountPaise")
+      .lean(),
+    GallaClose.find({ userId: req.user.id, dateKey }).select("branchId variancePaise countedDrawerCashPaise closedAt").lean(),
+  ]);
+
+  const computeBranchStats = (bId) => {
+    const match = (doc) => (bId === "main" ? !doc.branchId : String(doc.branchId || "") === String(bId));
+    const bCusts = customers.filter(match);
+    const bEntries = dayEntries.filter(match);
+    const sumR = (fn) => paiseToRupees(bEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0));
+    const cash = sumR((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash") + sumR((e) => e.type === "cashbook_in");
+    const digital = sumR((e) => e.type === "payment" && ["upi", "bank"].includes(e.paymentMethod));
+    const expense = sumR((e) => e.type === "cashbook_out");
+    const udhaar = sumR((e) => e.type === "credit");
+    const receivable = bCusts.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
+    const galla = gallaDocs.find((g) => (bId === "main" ? !g.branchId : String(g.branchId || "") === String(bId))) || null;
+    return {
+      customerCount: bCusts.length,
+      receivable,
+      todayCashIn: cash,
+      todayDigitalIn: digital,
+      todayExpense: expense,
+      todayUdhaar: udhaar,
+      gallaClosed: Boolean(galla),
+      gallaCounted: galla ? paiseToRupees(galla.countedDrawerCashPaise || 0) : null,
+      gallaVariance: galla ? paiseToRupees(galla.variancePaise || 0) : null,
+    };
+  };
+
+  const mainBranch = {
+    _id: "main",
+    name: owner?.shopName || "Main Shop",
+    address: null,
+    phone: owner?.phone || null,
+    upiId: owner?.upiId || null,
+    isDefault: true,
+    stats: computeBranchStats("main"),
+  };
+  const branches = [
+    mainBranch,
+    ...savedBranches.map((b) => ({
+      ...b,
+      _id: String(b._id),
+      isDefault: false,
+      stats: computeBranchStats(String(b._id)),
+    })),
+  ];
+
+  const combined = branches.reduce(
+    (acc, b) => ({
+      customerCount: acc.customerCount + b.stats.customerCount,
+      receivable: acc.receivable + b.stats.receivable,
+      todayCashIn: acc.todayCashIn + b.stats.todayCashIn,
+      todayDigitalIn: acc.todayDigitalIn + b.stats.todayDigitalIn,
+      todayExpense: acc.todayExpense + b.stats.todayExpense,
+      todayUdhaar: acc.todayUdhaar + b.stats.todayUdhaar,
+      closedGallas: acc.closedGallas + (b.stats.gallaClosed ? 1 : 0),
+    }),
+    { customerCount: 0, receivable: 0, todayCashIn: 0, todayDigitalIn: 0, todayExpense: 0, todayUdhaar: 0, closedGallas: 0 }
+  );
+
+  res.json({ success: true, data: { dateKey, branches, combined } });
+}));
+
+router.post("/branches", requireRole("owner"), asyncHandler(async (req, res) => {
+  const { name, address = null, phone = null, upiId = null } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Branch name is required." });
+  const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
+  if (phone && !normalizedPhone) return res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
+  const cleanUpi = upiId && String(upiId).trim() ? String(upiId).trim() : null;
+  if (cleanUpi && !isValidUpiId(cleanUpi)) return res.status(400).json({ success: false, message: "Enter a valid UPI ID." });
+  const branch = await ShopBranch.create({
+    userId: req.user.id,
+    name: String(name).trim().slice(0, 120),
+    address: address ? String(address).trim().slice(0, 240) : null,
+    phone: normalizedPhone,
+    upiId: cleanUpi,
+    isDefault: false,
+  });
+  res.status(201).json({ success: true, data: branch });
+}));
+
+router.patch("/branches/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid branch ID." });
+  }
+  const branch = await ShopBranch.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!branch) return res.status(404).json({ success: false, message: "Branch not found." });
+  const { name, address, phone, upiId } = req.body || {};
+  if (name !== undefined && String(name).trim()) branch.name = String(name).trim().slice(0, 120);
+  if (address !== undefined) branch.address = address ? String(address).trim().slice(0, 240) : null;
+  if (phone !== undefined) branch.phone = phone ? normalizeIndianPhone10(phone) : null;
+  if (upiId !== undefined) {
+    const clean = upiId ? String(upiId).trim() : null;
+    if (clean && !isValidUpiId(clean)) return res.status(400).json({ success: false, message: "Enter a valid UPI ID." });
+    branch.upiId = clean;
+  }
+  await branch.save();
+  res.json({ success: true, data: branch });
+}));
+
+router.delete("/branches/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Cannot remove main shop." });
+  }
+  const updated = await ShopBranch.findOneAndUpdate(
+    { _id: req.params.id, userId: req.user.id, isDefault: false },
+    { $set: { isActive: false } },
+    { new: true }
+  );
+  if (!updated) return res.status(404).json({ success: false, message: "Branch not found." });
+  res.json({ success: true, message: "Branch archived." });
 }));
 
 // ─── Subscriptions (Daily Milk / Water / Tiffin Passbooks) ────────────────────
@@ -272,9 +447,14 @@ router.post("/subscriptions", asyncHandler(async (req, res) => {
 router.post("/subscriptions/:id/toggle-day", asyncHandler(async (req, res) => {
   const sub = await Subscription.findOne({ _id: req.params.id, userId: req.user.id });
   if (!sub) return res.status(404).json({ success: false, message: "Subscription not found." });
-  const dayKey = req.body?.date || toISTDateKey();
+  const rawDate = req.body?.date;
+  const dayKey = typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())
+    ? rawDate.trim()
+    : toISTDateKey();
   const current = sub.deliveryLog.get(dayKey);
-  const nextState = req.body?.state || (current === "delivered" ? "paused" : "delivered");
+  const nextState = req.body?.state === "delivered" || req.body?.state === "paused"
+    ? req.body.state
+    : current === "delivered" ? "paused" : "delivered";
   sub.deliveryLog.set(dayKey, nextState);
   await sub.save();
   res.json({ success: true, data: sub });
@@ -317,6 +497,9 @@ router.delete("/subscriptions/:id", asyncHandler(async (req, res) => {
 
 // ─── Installment Plans ────────────────────────────────────────────────────────
 router.get("/customers/:id/installments", asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid customerId." });
+  }
   const items = await InstallmentPlan.find({ customerId: req.params.id, userId: req.user.id }).sort({ createdAt: -1 }).lean();
   res.json({ success: true, data: { items } });
 }));
@@ -354,17 +537,36 @@ router.post("/customers/:id/installments", asyncHandler(async (req, res) => {
 }));
 
 router.post("/customers/:id/installments/:planId/pay-part", asyncHandler(async (req, res) => {
-  const plan = await InstallmentPlan.findOne({ _id: req.params.planId, customerId: req.params.id, userId: req.user.id });
-  if (!plan) return res.status(404).json({ success: false, message: "Installment plan not found." });
-  const part = plan.parts.find((pt) => pt.index === Number(req.body?.partIndex));
-  if (!part) return res.status(404).json({ success: false, message: "Installment part not found." });
-  if (part.status === "paid") return res.status(400).json({ success: false, message: "Part already settled." });
+  const partIndex = Number(req.body?.partIndex);
+  if (!Number.isInteger(partIndex) || partIndex < 1) {
+    return res.status(400).json({ success: false, message: "Valid partIndex is required." });
+  }
+  const existingPlan = await InstallmentPlan.findOne({
+    _id: req.params.planId,
+    customerId: req.params.id,
+    userId: req.user.id,
+  });
+  if (!existingPlan) return res.status(404).json({ success: false, message: "Installment plan not found." });
+  const existingPart = existingPlan.parts.find((pt) => pt.index === partIndex);
+  if (!existingPart) return res.status(404).json({ success: false, message: "Installment part not found." });
 
-  part.status = "paid";
-  part.paidAt = new Date();
-  await plan.save();
+  // Atomic conditional update prevents concurrent double-payments on the same installment part.
+  const plan = await InstallmentPlan.findOneAndUpdate(
+    {
+      _id: req.params.planId,
+      customerId: req.params.id,
+      userId: req.user.id,
+      parts: { $elemMatch: { index: partIndex, status: "pending" } },
+    },
+    { $set: { "parts.$.status": "paid", "parts.$.paidAt": new Date() } },
+    { new: true }
+  );
+  if (!plan) return res.status(400).json({ success: false, message: "Part already settled." });
+  const part = plan.parts.find((pt) => pt.index === partIndex);
 
-  const paymentMethod = ["cash", "upi", "bank", "other"].includes(req.body?.paymentMode) ? req.body.paymentMode : "cash";
+  const paymentMethod = ["cash", "upi", "bank", "other"].includes(req.body?.paymentMode || req.body?.paymentMethod)
+    ? (req.body.paymentMode || req.body.paymentMethod)
+    : "cash";
   const payEntry = await Entry.create({
     userId: req.user.id,
     customerId: req.params.id,
@@ -415,11 +617,16 @@ router.delete("/staff/:id", requireRole("owner"), asyncHandler(async (req, res) 
   res.json({ success: true, message: "Staff removed." });
 }));
 
-// ─── Galla Close Snapshots (Persistent) ───────────────────────────────────────
+// ─── Galla Close Snapshots (Persistent, Branch-Scoped) ───────────────────────
 router.post("/dashboard/galla-close/snapshot", asyncHandler(async (req, res) => {
   const dateKey = req.body?.date || toISTDateKey();
+  const rawBranch = req.body?.branchId || req.headers["x-branch-id"];
+  const branchId = await normalizeBranchId(rawBranch, req.user.id);
   const { start, end } = getISTDayBounds(dateKey);
-  const dayEntries = await Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } }).lean();
+  const entryFilter = { userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } };
+  if (rawBranch === "main") entryFilter.branchId = null;
+  else if (branchId) entryFilter.branchId = branchId;
+  const dayEntries = await Entry.find(entryFilter).lean();
 
   const sumP = (fn) => dayEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
   const cashReceivedPaise = sumP((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash");
@@ -430,13 +637,15 @@ router.post("/dashboard/galla-close/snapshot", asyncHandler(async (req, res) => 
   const cashbookOutPaise = sumP((e) => e.type === "cashbook_out");
   const expectedDrawerCashPaise = cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
 
-  const countedRupees = Number(req.body?.countedDrawerCash ?? paiseToRupees(expectedDrawerCashPaise));
+  const rawCounted = req.body?.countedDrawerCash ?? req.body?.countedCash;
+  const countedRupees = rawCounted !== undefined && rawCounted !== null ? Number(rawCounted) : paiseToRupees(expectedDrawerCashPaise);
   const countedDrawerCashPaise = Number.isFinite(countedRupees) ? Math.max(0, rupeesToPaise(countedRupees)) : expectedDrawerCashPaise;
 
   const snapshot = await GallaClose.findOneAndUpdate(
-    { userId: req.user.id, dateKey },
+    { userId: req.user.id, branchId, dateKey },
     {
       $set: {
+        branchId,
         cashReceivedPaise,
         upiReceivedPaise,
         bankReceivedPaise,

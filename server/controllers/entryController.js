@@ -535,8 +535,19 @@ const getEntries = asyncHandler(async (req, res) => {
     }
     filter.customerId = customerId;
   }
-  if (type) filter.type = type;
-  if (status) filter.status = status;
+  const ALLOWED_STATUS = new Set(["pending", "partial", "overdue", "paid", "disputed"]);
+  if (type !== undefined && type !== "") {
+    if (typeof type !== "string" || !ALLOWED_TYPES.includes(type)) {
+      return res.status(400).json({ success: false, message: "Invalid entry type filter." });
+    }
+    filter.type = type;
+  }
+  if (status !== undefined && status !== "") {
+    if (typeof status !== "string" || !ALLOWED_STATUS.has(status)) {
+      return res.status(400).json({ success: false, message: "Invalid entry status filter." });
+    }
+    filter.status = status;
+  }
   if (hasHistory === "true") filter["history.0"] = { $exists: true };
 
   const safePage = Math.max(1, Number(page) || 1);
@@ -625,7 +636,7 @@ const updateEntry = asyncHandler(async (req, res) => {
       entry.dueDate = nextDue;
     }
   }
-  if (body.paymentMethod !== undefined || body.paymentMode !== undefined) {
+  if (entry.type !== "credit" && (body.paymentMethod !== undefined || body.paymentMode !== undefined)) {
     const nextMode = normalizePaymentMethod(body);
     if (nextMode !== entry.paymentMethod) {
       changes.push({ field: "paymentMethod", from: entry.paymentMethod, to: nextMode });

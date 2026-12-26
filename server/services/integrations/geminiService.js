@@ -1,6 +1,6 @@
 /**
  * geminiService.js
- * Genuine Google Gemini integration via @google/generative-ai.
+ * Genuine Google Gemini integration via @google/genai Interactions API.
  * Never returns fake confidence or regex results claiming to be Gemini.
  */
 
@@ -11,10 +11,13 @@ const appConfig = require("../../config/appConfig");
 let geminiClient = null;
 if (appConfig.geminiApiKey) {
   try {
-    const { GoogleGenerativeAI } = require("@google/generative-ai");
-    geminiClient = new GoogleGenerativeAI(appConfig.geminiApiKey);
+    const { GoogleGenAI } = require("@google/genai");
+    geminiClient = new GoogleGenAI({
+      apiKey: appConfig.geminiApiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
   } catch (err) {
-    console.warn("[GeminiService] Failed to load @google/generative-ai:", err.message);
+    console.warn("[GeminiService] Failed to load @google/genai:", err.message);
   }
 }
 
@@ -25,10 +28,28 @@ const parseWithGemini = async (text) => {
   if (!geminiClient || !text || !String(text).trim()) return null;
 
   try {
-    const model = geminiClient.getGenerativeModel({ model: appConfig.geminiModel });
-    const prompt = `Extract JSON only for this Indian shop ledger utterance. Return { "customerName": string|null, "amount": number|null, "type": "credit"|"payment"|"cashbook_in"|"cashbook_out"|null, "note": string|null }. Never guess an amount.\nUtterance: "${String(text).replace(/"/g, '\\"')}"`;
-    const result = await model.generateContent(prompt);
-    const raw = result.response.text() || "";
+    const interaction = await geminiClient.interactions.create({
+      model: appConfig.geminiModel,
+      input: `Extract JSON only for this Indian shop ledger utterance. Never guess an amount.\nUtterance: "${String(text).replace(/"/g, '\\"')}"`,
+      system_instruction:
+        'You extract Indian shop ledger transactions as strict JSON with keys customerName, amount, type ("credit"|"payment"|"cashbook_in"|"cashbook_out"|null), and note. Return null when uncertain.',
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            customerName: { type: ["string", "null"] },
+            amount: { type: ["number", "null"] },
+            type: { type: ["string", "null"] },
+            note: { type: ["string", "null"] },
+          },
+          required: ["customerName", "amount", "type", "note"],
+        },
+      },
+    });
+    const raw = (interaction.output_text || "").trim();
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
     const parsed = JSON.parse(json);
     const amount = Number(parsed.amount);

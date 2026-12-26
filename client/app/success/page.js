@@ -347,7 +347,7 @@ export default function SuccessPage() {
     }
 
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappMsg)}`;
-    window.open(url, '_blank');
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const isCredit = txData.type === 'credit';

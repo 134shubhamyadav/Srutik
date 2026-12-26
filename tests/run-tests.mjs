@@ -768,4 +768,96 @@ test("Srutik AI & Voice Parser: rejects GST/math/questions as ledger entries and
   assert.ok(custDetailUi.includes("mlProfile.expectedRecoveryDays != null"), "Customer detail must guard null expectedRecoveryDays (~d)");
 });
 
+test("Full-repo audit regressions: Gemini SDK, decimals, 12-lang reminders, UPI/alert cleanup, atomic updates", () => {
+  // 1. server/services/integrations/geminiService.js migrated off legacy SDK
+  const gemSvc = fs.readFileSync(path.resolve("server/services/integrations/geminiService.js"), "utf8");
+  assert.ok(gemSvc.includes("@google/genai"), "geminiService.js must use @google/genai");
+  assert.ok(gemSvc.includes("interactions.create"), "geminiService.js must use interactions.create");
+  assert.equal(gemSvc.includes("@google/generative-ai"), false, "geminiService.js must not use @google/generative-ai");
+
+  // 2. buildReminderMessage preserves decimals and supports all 12 languages
+  const { buildReminderMessage } = require("../server/i18n/index.js");
+  const decMsg = buildReminderMessage("en", "friendly", { name: "Ramesh", amount: "₹1,250.50", shop: "Shubh Mart" });
+  assert.ok(decMsg.includes("₹1,250.50"), `Expected ₹1,250.50 in reminder message, got: ${decMsg}`);
+  assert.equal(decMsg.includes("1,25,050"), false, "Reminder must not multiply decimals by 100x");
+
+  const codes = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  const uniqueBodies = new Set();
+  for (const code of codes) {
+    const msg = buildReminderMessage(code, "normal", { name: "Asha", amount: 500, shop: "Kirana" });
+    assert.ok(msg.includes("₹500") && msg.includes("Asha") && msg.includes("Kirana"), `Missing vars in ${code}`);
+    uniqueBodies.add(msg);
+  }
+  assert.equal(uniqueBodies.size, 12, "Expected 12 distinct language reminder templates");
+
+  // 3. srutikSlm checks paymentMethod before paymentMode
+  const slmSrc = fs.readFileSync(path.resolve("client/lib/srutikSlm.js"), "utf8");
+  assert.ok(slmSrc.includes("e.paymentMethod || e.paymentMode"), "srutikSlm must prefer paymentMethod over paymentMode");
+
+  // 4. Server soft-delete & security invariants
+  const custDetailsSrc = fs.readFileSync(path.resolve("server/services/customerDetailsService.js"), "utf8");
+  assert.ok(custDetailsSrc.includes("deletedAt: null"), "customerDetailsService must exclude soft-deleted entries");
+  const analyticsSvcSrc = fs.readFileSync(path.resolve("server/services/analyticsService.js"), "utf8");
+  assert.ok(analyticsSvcSrc.includes("deletedAt: null"), "analyticsService must exclude soft-deleted entries");
+  const voiceRoutesSrc = fs.readFileSync(path.resolve("server/routes/voiceRoutes.js"), "utf8");
+  assert.ok(voiceRoutesSrc.includes("/parse-batch"), "voiceRoutes must expose /parse-batch");
+  const extendedSrc = fs.readFileSync(path.resolve("server/routes/extendedRoutes.js"), "utf8");
+  assert.ok(extendedSrc.includes("findOneAndUpdate"), "extendedRoutes pay-part must use atomic findOneAndUpdate");
+  assert.ok(extendedSrc.includes("ObjectId.isValid"), "extendedRoutes must validate ObjectId");
+
+  // 5. No alert() or hardcoded merchant@upi fallback in client app/components
+  const walk = (dir) => {
+    let out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) out = out.concat(walk(full));
+      else if (/\.(js|jsx)$/.test(ent.name)) out.push(full);
+    }
+    return out;
+  };
+  for (const file of [...walk(path.resolve("client/app")), ...walk(path.resolve("client/components"))]) {
+    const src = fs.readFileSync(file, "utf8");
+    assert.equal(/\balert\s*\(/.test(src), false, `Found alert() in ${file}`);
+    assert.equal(src.includes('|| "merchant@upi"') || src.includes("|| 'merchant@upi'"), false, `Found fake merchant@upi fallback in ${file}`);
+  }
+});
+
+test("Features 1, 7, 8: Barcode/Expiry catalog, Multi-Shop branches, Owner Desk PIN & Biometric Lock", () => {
+  // Feature 1: Barcode / QR Quick Billing & Expiry Alerts
+  const catModel = fs.readFileSync(path.resolve("server/models/CatalogItem.js"), "utf8");
+  assert.ok(catModel.includes("barcode") && catModel.includes("expiryDate") && catModel.includes("expiryAlertDays"), "CatalogItem must define barcode and expiry fields");
+  const extRoutes = fs.readFileSync(path.resolve("server/routes/extendedRoutes.js"), "utf8");
+  assert.ok(extRoutes.includes("/catalog/by-barcode/:code"), "Express must expose barcode lookup route");
+  const scannerUi = fs.readFileSync(path.resolve("client/components/catalog/BarcodeScannerModal.jsx"), "utf8");
+  assert.ok(scannerUi.includes("BarcodeDetector") && scannerUi.includes("getTracks().forEach"), "Scanner must support BarcodeDetector and stop camera tracks");
+  const catalogUi = fs.readFileSync(path.resolve("client/app/catalog/page.js"), "utf8");
+  assert.ok(catalogUi.includes("Quick Counter Bill") && catalogUi.includes("Expiring Soon"), "Catalog must provide Quick Counter Bill cart and Expiry filters");
+
+  // Feature 7: Multi-Shop / Branch Switcher
+  const branchModel = fs.readFileSync(path.resolve("server/models/ShopBranch.js"), "utf8");
+  assert.ok(branchModel.includes("shopBranchSchema"), "ShopBranch model must exist");
+  const gallaModel = fs.readFileSync(path.resolve("server/models/GallaClose.js"), "utf8");
+  assert.ok(gallaModel.includes("branchId") && gallaModel.includes("{ userId: 1, branchId: 1, dateKey: 1 }"), "GallaClose must be indexed per branch");
+  assert.ok(extRoutes.includes('"/branches"') && extRoutes.includes("combined"), "Express must expose /branches with combined rollup");
+  const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+  assert.ok(apiClientSrc.includes("X-Branch-Id") && apiClientSrc.includes("getBranches"), "apiClient must send X-Branch-Id header and expose getBranches");
+  assert.ok(fs.existsSync(path.resolve("client/components/layout/BranchSwitcher.jsx")), "BranchSwitcher component must exist");
+
+  // Feature 8: Owner Desk PIN & Biometric App-Lock
+  const authCtrl = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
+  assert.ok(authCtrl.includes("hashSecret") && authCtrl.includes("setupOwnerLock") && authCtrl.includes("verifyOwnerLockPin") && authCtrl.includes("updateOwnerBiometric"), "authController must implement scrypt-hashed Owner Desk Lock handlers");
+  const authRoutes = fs.readFileSync(path.resolve("server/routes/authRoutes.js"), "utf8");
+  assert.ok(authRoutes.includes("ownerLockLimiter") && authRoutes.includes("/owner-lock/verify"), "authRoutes must rate-limit Owner Desk Lock routes");
+  const ownerHelper = fs.readFileSync(path.resolve("client/lib/ownerLock.js"), "utf8");
+  assert.ok(ownerHelper.includes("navigator.credentials.create") && ownerHelper.includes("navigator.credentials.get"), "ownerLock helper must use WebAuthn platform biometrics");
+  for (const page of [
+    "client/app/insights/page.js",
+    "client/app/suppliers/page.js",
+    "client/app/history/page.js",
+    "client/app/galla/page.js",
+  ]) {
+    const src = fs.readFileSync(path.resolve(page), "utf8");
+    assert.ok(src.includes("<OwnerLockGate"), `${page} must be guarded by OwnerLockGate`);
+  }
+});
 

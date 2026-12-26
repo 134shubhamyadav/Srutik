@@ -23,6 +23,8 @@ import { useAuth } from "@/context/AuthContext";
 import { Card } from "@/components/ui";
 import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
+import OwnerLockGate from "@/components/security/OwnerLockGate";
+import BranchSwitcher from "@/components/layout/BranchSwitcher";
 
 const DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
 const SNAPSHOT_KEY = "srutik_galla_closes";
@@ -33,7 +35,7 @@ function getTodayIso() {
 
 export default function GallaClosePage() {
   const router = useRouter();
-  const { activeStaff, user, loading: authLoading } = useAuth();
+  const { activeStaff, user, loading: authLoading, activeBranchId, activeBranch, refreshBranches } = useAuth();
   const { t } = useT();
   const [date, setDate] = useState(getTodayIso());
   const [data, setData] = useState(null);
@@ -66,7 +68,14 @@ export default function GallaClosePage() {
   useEffect(() => {
     if (authLoading || !user) return;
     loadDay(date);
-  }, [date, loadDay, authLoading, user?.id, user?._id]);
+  }, [date, loadDay, authLoading, user?.id, user?._id, activeBranchId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onBranch = () => loadDay(date);
+    window.addEventListener("srutik:branch-changed", onBranch);
+    return () => window.removeEventListener("srutik:branch-changed", onBranch);
+  }, [date, loadDay]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -104,7 +113,7 @@ export default function GallaClosePage() {
       cashReceived: Number(data?.cashReceived || 0),
       upiReceived: Number(data?.upiReceived || 0),
       bankReceived: Number(data?.bankReceived || 0),
-      creditGiven: Number(data?.creditGiven || 0),
+      creditGiven: Number(data?.udhaarGiven ?? data?.creditGiven ?? 0),
       cashbookIn: Number(data?.cashbookIn || 0),
       cashbookOut: Number(data?.cashbookOut || 0),
       notes: notes.trim(),
@@ -113,10 +122,13 @@ export default function GallaClosePage() {
       if (typeof apiClient.saveGallaSnapshot === "function") {
         await apiClient.saveGallaSnapshot({
           date,
+          branchId: activeBranchId !== "all" ? activeBranchId : undefined,
+          countedDrawerCash: physicalTotal,
           countedCash: physicalTotal,
           expectedDrawerCash: expectedClosing,
           denominations: counts,
         });
+        refreshBranches?.();
       }
     } catch {
       // Keep local snapshot cache if offline
@@ -147,6 +159,7 @@ export default function GallaClosePage() {
   };
 
   return (
+    <OwnerLockGate title="Daily Cash Close Locked" subtitle="Unlock Owner Desk to reconcile the cash drawer and closing totals.">
     <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
       <div className="max-w-4xl mx-auto space-y-5">
         {/* Header */}
@@ -164,11 +177,12 @@ export default function GallaClosePage() {
                 {t("dailyCashDrawer", "Daily Cash Close")}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Match cash drawer, UPI, bank & udhaar · Counter: {activeStaff?.name || "Owner Desk"}
+                {activeBranch?.name || "All Shops"} · Counter: {activeStaff?.name || "Owner Desk"}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <BranchSwitcher compact />
             <input
               type="date"
               value={date}
@@ -512,5 +526,6 @@ export default function GallaClosePage() {
         </div>
       )}
     </div>
+    </OwnerLockGate>
   );
 }

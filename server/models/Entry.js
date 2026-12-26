@@ -16,6 +16,12 @@ const entrySchema = new mongoose.Schema(
       required: [true, "userId is required"],
       index: true,
     },
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ShopBranch",
+      default: null,
+      index: true,
+    },
     // Authoritative integer paise fields (1 INR = 100 paise)
     amountPaise: {
       type: Number,

@@ -30,6 +30,7 @@ import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise } from "@/lib/money";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -56,6 +57,34 @@ function checkTtsRateLimit(key, limit = 30, windowMs = 60_000) {
   list.push(now);
   ttsBuckets.set(key, list);
   return true;
+}
+
+const ownerLockBuckets = new Map();
+function checkOwnerLockRateLimit(key, limit = 8, windowMs = 60_000) {
+  const now = Date.now();
+  const list = (ownerLockBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= limit) return false;
+  list.push(now);
+  ownerLockBuckets.set(key, list);
+  return true;
+}
+
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function resolveActiveBranch(request, store, userId, explicitBranch = null) {
+  const raw = explicitBranch ?? new URL(request.url).searchParams.get("branchId") ?? request.headers.get("x-branch-id") ?? "all";
+  if (!raw || raw === "all") return "all";
+  if (raw === "main") return "main";
+  const found = store.branches.find((b) => b._id === raw && b.userId === userId && b.isActive !== false);
+  return found ? found._id : "all";
+}
+function matchBranch(doc, activeBranch) {
+  if (!activeBranch || activeBranch === "all") return true;
+  if (activeBranch === "main") return !doc.branchId;
+  return doc.branchId === activeBranch;
+}
+function branchIdForCreate(request, store, userId, explicitBranch = null) {
+  const active = resolveActiveBranch(request, store, userId, explicitBranch);
+  return active === "all" || active === "main" ? null : active;
 }
 
 async function proxyToCanonicalBackend(request, segments) {
@@ -582,6 +611,101 @@ async function handle(request, { params }) {
       const token = buildTokenForUser(user, { role: actor.role, staffId: actor.staffId, actorName: actor.name });
       return json({ success: true, data: { token, user: userPayload(user) } });
     }
+
+    if (segments[1] === "owner-lock" && segments.length === 2 && method === "GET") {
+      return json({
+        success: true,
+        data: {
+          hasPin: Boolean(user.ownerPinHash),
+          enabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+          biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+          credentialId: user.ownerBiometricEnabled ? user.ownerBiometricCredentialId : null,
+        },
+      });
+    }
+
+    if (segments[1] === "owner-lock" && segments[2] === "setup" && method === "POST") {
+      if (!checkOwnerLockRateLimit(`setup:${user._id}`)) {
+        return json({ success: false, message: "Too many attempts. Please wait a minute." }, 429);
+      }
+      if (actor.role === "munim") {
+        return json({ success: false, message: "Only the shop owner can change Owner Desk Lock settings." }, 403);
+      }
+      const { enabled, newPin, currentPin } = await readBody(request);
+      if (user.ownerPinHash && (newPin !== undefined || enabled === false)) {
+        if (!currentPin || !verifySecret(String(currentPin).trim(), user.ownerPinHash)) {
+          return json({ success: false, message: "Current Owner PIN is incorrect." }, 403);
+        }
+      }
+      if (newPin !== undefined && newPin !== null && String(newPin).trim() !== "") {
+        const cleanPin = String(newPin).trim();
+        if (!/^\d{4,6}$/.test(cleanPin)) {
+          return json({ success: false, message: "Owner PIN must be 4 to 6 numeric digits." }, 400);
+        }
+        user.ownerPinHash = hashSecret(cleanPin);
+      }
+      if (enabled === true) {
+        if (!user.ownerPinHash) {
+          return json({ success: false, message: "Set a 4 to 6 digit PIN before enabling Owner Desk Lock." }, 400);
+        }
+        user.ownerLockEnabled = true;
+      } else if (enabled === false) {
+        user.ownerLockEnabled = false;
+        user.ownerBiometricEnabled = false;
+        user.ownerBiometricCredentialId = null;
+      }
+      return json({
+        success: true,
+        data: {
+          hasPin: Boolean(user.ownerPinHash),
+          enabled: Boolean(user.ownerLockEnabled && user.ownerPinHash),
+          biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+        },
+      });
+    }
+
+    if (segments[1] === "owner-lock" && segments[2] === "verify" && method === "POST") {
+      if (!checkOwnerLockRateLimit(`verify:${user._id}`)) {
+        return json({ success: false, message: "Too many PIN attempts. Please wait a minute." }, 429);
+      }
+      const { pin } = await readBody(request);
+      if (!user.ownerPinHash || !user.ownerLockEnabled) {
+        return json({ success: true, data: { verified: true } });
+      }
+      const cleanPin = String(pin || "").trim();
+      if (!/^\d{4,6}$/.test(cleanPin) || !verifySecret(cleanPin, user.ownerPinHash)) {
+        return json({ success: false, message: "Incorrect Owner PIN." }, 403);
+      }
+      return json({ success: true, data: { verified: true } });
+    }
+
+    if (segments[1] === "owner-lock" && segments[2] === "biometric" && method === "POST") {
+      if (actor.role === "munim") {
+        return json({ success: false, message: "Only the shop owner can update biometric unlock." }, 403);
+      }
+      const { enabled, credentialId } = await readBody(request);
+      if (enabled) {
+        if (!user.ownerLockEnabled || !user.ownerPinHash) {
+          return json({ success: false, message: "Enable an Owner PIN first before adding biometric unlock." }, 400);
+        }
+        const cleanCred = typeof credentialId === "string" ? credentialId.trim().slice(0, 256) : "";
+        if (!cleanCred) {
+          return json({ success: false, message: "Valid device biometric credential is required." }, 400);
+        }
+        user.ownerBiometricEnabled = true;
+        user.ownerBiometricCredentialId = cleanCred;
+      } else {
+        user.ownerBiometricEnabled = false;
+        user.ownerBiometricCredentialId = null;
+      }
+      return json({
+        success: true,
+        data: {
+          biometricEnabled: Boolean(user.ownerBiometricEnabled && user.ownerBiometricCredentialId),
+          credentialId: user.ownerBiometricEnabled ? user.ownerBiometricCredentialId : null,
+        },
+      });
+    }
   }
 
   // ── Auth guard for all remaining routes ────────────────────────────────
@@ -624,7 +748,8 @@ async function handle(request, { params }) {
     // GET /api/customers (no N+1 recalculation on read; balances maintained on writes)
     if (segments.length === 1 && method === "GET") {
       const sort = url.searchParams.get("sort");
-      let items = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+      const activeBranch = resolveActiveBranch(request, store, userId);
+      let items = store.customers.filter((c) => c.userId === userId && c.isActive !== false && matchBranch(c, activeBranch));
       if (sort === "highDue") items.sort((a, b) => (b.totalOwed || 0) - (a.totalOwed || 0));
       else if (sort === "recentActivity") items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
       else if (sort === "createdAt") items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -641,13 +766,14 @@ async function handle(request, { params }) {
 
     // POST /api/customers
     if (segments.length === 1 && method === "POST") {
-      const { name, phone, creditLimit } = await readBody(request);
+      const { name, phone, creditLimit, branchId } = await readBody(request);
       if (!name || !name.trim()) return json({ success: false, message: "name is required" }, 400);
       const now = new Date().toISOString();
       const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
       const customer = {
         _id: makeId(),
         userId,
+        branchId: branchIdForCreate(request, store, userId, branchId),
         name: name.trim(),
         phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
         totalOwed: 0,
@@ -692,11 +818,9 @@ async function handle(request, { params }) {
       const remainder = numTotal - perPart * numParts;
       const partList = [];
       for (let i = 0; i < numParts; i++) {
-        const dt = new Date();
-        dt.setDate(dt.getDate() + i * freq);
         partList.push({
           index: i + 1,
-          dueDate: dt.toISOString().split("T")[0],
+          dueDate: addDaysIST(i * freq),
           amount: i === numParts - 1 ? perPart + remainder : perPart,
           status: "pending",
           paidAt: null,
@@ -986,11 +1110,13 @@ async function handle(request, { params }) {
 
       const paymentMode =
         type === "credit" ? null : ["cash", "upi", "bank"].includes(rawMode) ? rawMode : "cash";
+      const entryBranchId = branchIdForCreate(request, store, userId, body.branchId);
       const now = new Date().toISOString();
       if (type === "cashbook_in" || type === "cashbook_out") {
         const entry = {
           _id: makeId(),
           userId,
+          branchId: entryBranchId,
           customerId: null,
           amount: numAmount,
           amountPaise: rupeesToPaise(numAmount),
@@ -1061,6 +1187,7 @@ async function handle(request, { params }) {
       const entry = {
         _id: makeId(),
         userId,
+        branchId: entryBranchId ?? customer.branchId ?? null,
         customerId: customer._id,
         amount: numAmount,
         amountPaise: rupeesToPaise(numAmount),
@@ -1130,8 +1257,9 @@ async function handle(request, { params }) {
         changes.push({ field: "dueDate", from: entry.dueDate || "", to: body.dueDate || "" });
         entry.dueDate = body.dueDate || null;
       }
-      if (body.paymentMode !== undefined && body.paymentMode !== entry.paymentMode) {
-        const valid = ["cash", "upi", "bank"].includes(body.paymentMode) ? body.paymentMode : null;
+      const rawEditMode = body.paymentMethod !== undefined ? body.paymentMethod : body.paymentMode;
+      if (rawEditMode !== undefined && rawEditMode !== entry.paymentMode) {
+        const valid = ["cash", "upi", "bank"].includes(rawEditMode) ? rawEditMode : null;
         changes.push({ field: "paymentMode", from: entry.paymentMode || "none", to: valid || "none" });
         entry.paymentMode = valid;
       }
@@ -1142,7 +1270,7 @@ async function handle(request, { params }) {
       const now = new Date().toISOString();
       if (changes.length > 0) {
         if (!Array.isArray(entry.history)) entry.history = [];
-        entry.history.push({ editedAt: now, changes, before });
+        entry.history.push({ editedAt: now, editedBy: actor.name, changes, before });
         entry.updatedAt = now;
         if (entry.customerId) { selfHealCustomerBalances(entry.customerId); calculateRisk(entry.customerId); }
       }
@@ -1278,8 +1406,9 @@ async function handle(request, { params }) {
 
   // ── /api/dashboard/* ───────────────────────────────────────────────────
   if (segments[0] === "dashboard") {
-    const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
-    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+    const activeBranch = resolveActiveBranch(request, store, userId);
+    const customers = store.customers.filter((c) => c.userId === userId && c.isActive !== false && matchBranch(c, activeBranch));
+    const entries = store.entries.filter((e) => e.userId === userId && !e.deletedAt && matchBranch(e, activeBranch));
     for (const c of customers) {
       c.totalOwed = selfHealCustomerBalances(c._id);
       calculateRisk(c._id);
@@ -1368,18 +1497,24 @@ async function handle(request, { params }) {
     if (segments[1] === "galla-close" && segments[2] === "snapshot" && method === "POST") {
       const body = await readBody(request);
       const targetDate = body?.date || toISTDateKey(new Date());
+      const branchKey = branchIdForCreate(request, store, userId, body?.branchId);
+      const countedVal = Number(body?.countedDrawerCash ?? body?.countedCash ?? 0);
+      const expectedVal = Number(body?.expectedDrawerCash ?? 0);
       const snapshot = {
         _id: makeId(),
         userId,
+        branchId: branchKey,
         date: targetDate,
-        countedCash: Number(body?.countedCash || 0),
-        expectedDrawerCash: Number(body?.expectedDrawerCash || 0),
-        variance: Number(body?.countedCash || 0) - Number(body?.expectedDrawerCash || 0),
+        countedCash: Number.isFinite(countedVal) ? countedVal : 0,
+        expectedDrawerCash: Number.isFinite(expectedVal) ? expectedVal : 0,
+        variance: (Number.isFinite(countedVal) ? countedVal : 0) - (Number.isFinite(expectedVal) ? expectedVal : 0),
         denominations: body?.denominations || {},
         closedBy: actor.name,
         closedAt: new Date().toISOString(),
       };
-      const existingIdx = store.gallaSnapshots.findIndex((s) => s.userId === userId && s.date === targetDate);
+      const existingIdx = store.gallaSnapshots.findIndex(
+        (s) => s.userId === userId && s.date === targetDate && (s.branchId || null) === branchKey
+      );
       if (existingIdx >= 0) store.gallaSnapshots[existingIdx] = snapshot;
       else store.gallaSnapshots.push(snapshot);
       return json({ success: true, data: snapshot }, 201);
@@ -1387,6 +1522,7 @@ async function handle(request, { params }) {
 
     if (segments[1] === "galla-close" && method === "GET") {
       const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
+      const branchKey = branchIdForCreate(request, store, userId, url.searchParams.get("branchId"));
       const dayEntries = entries
         .filter((e) => toISTDateKey(e.createdAt) === targetDate)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -1399,7 +1535,8 @@ async function handle(request, { params }) {
       const cashbookIn = sumBy((e) => e.type === "cashbook_in");
       const cashbookOut = sumBy((e) => e.type === "cashbook_out");
       const expectedDrawerCash = cashReceived + cashbookIn - cashbookOut;
-      const snapshot = store.gallaSnapshots.find((s) => s.userId === userId && s.date === targetDate) || null;
+      const snapshot =
+        store.gallaSnapshots.find((s) => s.userId === userId && s.date === targetDate && (s.branchId || null) === branchKey) || null;
 
       return json({
         success: true,
@@ -1434,9 +1571,24 @@ async function handle(request, { params }) {
       .slice(0, 5)
       .map((c) => ({ name: c.name, amount: c.totalOwed, riskScore: c.riskScore }));
     const totalOutstanding = parseFloat(customers.reduce((s, c) => s + (c.totalOwed || 0), 0).toFixed(2));
+    const settledCredits = store.entries.filter(
+      (e) => e.userId === userId && !e.deletedAt && e.type === "credit" && e.status === "paid" && e.dueDate
+    );
+    const avgPaymentDelay =
+      settledCredits.length > 0
+        ? parseFloat(
+            (
+              settledCredits.reduce((s, e) => {
+                const paidMs = new Date(e.settledAt || e.updatedAt || Date.now()).getTime();
+                const dueMs = new Date(e.dueDate).getTime();
+                return s + Math.max(0, (paidMs - dueMs) / 86_400_000);
+              }, 0) / settledCredits.length
+            ).toFixed(1)
+          )
+        : null;
     return json({
       success: true,
-      data: { topRiskCustomers, totalOutstanding, avgPaymentDelay: 8 },
+      data: { topRiskCustomers, totalOutstanding, avgPaymentDelay, delaySampleSize: settledCredits.length },
     });
   }
 
@@ -1593,28 +1745,46 @@ async function handle(request, { params }) {
     }
   }
 
-  // ── /api/catalog (Rate Book & Inventory) ───────────────────────────────
+  // ── /api/catalog (Rate Book, Barcode / QR & Expiry Tracking) ───────────
   if (segments[0] === "catalog") {
     if (segments.length === 1 && method === "GET") {
+      const activeBranch = resolveActiveBranch(request, store, userId);
       const items = store.catalog
-        .filter((i) => i.userId === userId)
+        .filter((i) => i.userId === userId && matchBranch(i, activeBranch))
         .sort((a, b) => a.name.localeCompare(b.name));
       return json({ success: true, data: { items } });
     }
+    if (segments[1] === "by-barcode" && segments[2] && method === "GET") {
+      const code = decodeURIComponent(segments[2]).trim().toLowerCase();
+      const item = store.catalog.find(
+        (i) => i.userId === userId && i.barcode && String(i.barcode).trim().toLowerCase() === code
+      );
+      if (!item) return json({ success: false, message: "No item found for this barcode." }, 404);
+      return json({ success: true, data: item });
+    }
     if (segments.length === 1 && method === "POST") {
-      const { name, rate, unit = "pcs", stockQty = 10, lowStockThreshold = 5, category = "General" } = await readBody(request);
+      const {
+        name, rate, unit = "pcs", stockQty = 10, lowStockThreshold = 5, category = "General",
+        barcode = null, batchNo = null, expiryDate = null, expiryAlertDays = 30, branchId = null,
+      } = await readBody(request);
       if (!name || !String(name).trim() || !Number(rate)) {
         return json({ success: false, message: "Item name and rate are required." }, 400);
       }
+      const cleanExpiry = expiryDate && ISO_DATE_ONLY_RE.test(String(expiryDate).trim()) ? String(expiryDate).trim() : null;
       const item = {
         _id: makeId(),
         userId,
+        branchId: branchIdForCreate(request, store, userId, branchId),
         name: String(name).trim(),
         rate: Number(rate),
         unit: String(unit).trim() || "pcs",
-        stockQty: Number(stockQty) || 0,
-        lowStockThreshold: Number(lowStockThreshold) || 5,
+        stockQty: Math.max(0, Number(stockQty) || 0),
+        lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 5),
         category: String(category).trim() || "General",
+        barcode: barcode && String(barcode).trim() ? String(barcode).trim().slice(0, 80) : null,
+        batchNo: batchNo && String(batchNo).trim() ? String(batchNo).trim().slice(0, 40) : null,
+        expiryDate: cleanExpiry,
+        expiryAlertDays: Math.max(1, Math.min(365, parseInt(expiryAlertDays, 10) || 30)),
         updatedAt: new Date().toISOString(),
       };
       store.catalog.push(item);
@@ -1627,9 +1797,18 @@ async function handle(request, { params }) {
       if (body.name !== undefined) item.name = String(body.name).trim();
       if (body.rate !== undefined) item.rate = Number(body.rate);
       if (body.unit !== undefined) item.unit = String(body.unit).trim();
+      if (body.category !== undefined) item.category = String(body.category).trim() || "General";
       if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty));
       if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta));
       if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold));
+      if (body.barcode !== undefined) item.barcode = body.barcode && String(body.barcode).trim() ? String(body.barcode).trim().slice(0, 80) : null;
+      if (body.batchNo !== undefined) item.batchNo = body.batchNo && String(body.batchNo).trim() ? String(body.batchNo).trim().slice(0, 40) : null;
+      if (body.expiryDate !== undefined) {
+        item.expiryDate = body.expiryDate && ISO_DATE_ONLY_RE.test(String(body.expiryDate).trim()) ? String(body.expiryDate).trim() : null;
+      }
+      if (body.expiryAlertDays !== undefined) {
+        item.expiryAlertDays = Math.max(1, Math.min(365, parseInt(body.expiryAlertDays, 10) || 30));
+      }
       item.updatedAt = new Date().toISOString();
       return json({ success: true, data: item });
     }
@@ -1637,6 +1816,113 @@ async function handle(request, { params }) {
       const idx = store.catalog.findIndex((i) => i._id === item._id);
       if (idx !== -1) store.catalog.splice(idx, 1);
       return json({ success: true, message: "Catalog item removed." });
+    }
+  }
+
+  // ── /api/branches (Multi-Shop / Branch Switcher & Combined Cashflow) ───
+  if (segments[0] === "branches") {
+    if (segments.length === 1 && method === "GET") {
+      const dateKey = url.searchParams.get("date") || toISTDateKey(new Date());
+      const userCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
+      const dayEntries = store.entries.filter((e) => e.userId === userId && !e.deletedAt && toISTDateKey(e.createdAt) === dateKey);
+      const savedBranches = store.branches.filter((b) => b.userId === userId && b.isActive !== false);
+
+      const computeStats = (bId) => {
+        const match = (doc) => (bId === "main" ? !doc.branchId : doc.branchId === bId);
+        const bCusts = userCustomers.filter(match);
+        const bEntries = dayEntries.filter(match);
+        const sum = (fn) => bEntries.filter(fn).reduce((s, e) => s + Number(e.amount || 0), 0);
+        const todayCashIn =
+          sum((e) => e.type === "payment" && ((e.paymentMethod || e.paymentMode || "cash") === "cash")) +
+          sum((e) => e.type === "cashbook_in");
+        const todayDigitalIn = sum((e) => e.type === "payment" && ["upi", "bank"].includes(e.paymentMethod || e.paymentMode));
+        const todayExpense = sum((e) => e.type === "cashbook_out");
+        const todayUdhaar = sum((e) => e.type === "credit");
+        const receivable = bCusts.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
+        const galla = store.gallaSnapshots.find(
+          (g) => g.userId === userId && g.date === dateKey && (bId === "main" ? !g.branchId : g.branchId === bId)
+        );
+        return {
+          customerCount: bCusts.length,
+          receivable,
+          todayCashIn,
+          todayDigitalIn,
+          todayExpense,
+          todayUdhaar,
+          gallaClosed: Boolean(galla),
+          gallaCounted: galla ? Number(galla.countedCash || 0) : null,
+          gallaVariance: galla ? Number(galla.variance || 0) : null,
+        };
+      };
+
+      const branches = [
+        {
+          _id: "main",
+          name: user.shopName || "Main Shop",
+          address: null,
+          phone: user.phone || null,
+          upiId: user.upiId || null,
+          isDefault: true,
+          stats: computeStats("main"),
+        },
+        ...savedBranches.map((b) => ({ ...b, isDefault: false, stats: computeStats(b._id) })),
+      ];
+
+      const combined = branches.reduce(
+        (acc, b) => ({
+          customerCount: acc.customerCount + b.stats.customerCount,
+          receivable: acc.receivable + b.stats.receivable,
+          todayCashIn: acc.todayCashIn + b.stats.todayCashIn,
+          todayDigitalIn: acc.todayDigitalIn + b.stats.todayDigitalIn,
+          todayExpense: acc.todayExpense + b.stats.todayExpense,
+          todayUdhaar: acc.todayUdhaar + b.stats.todayUdhaar,
+          closedGallas: acc.closedGallas + (b.stats.gallaClosed ? 1 : 0),
+        }),
+        { customerCount: 0, receivable: 0, todayCashIn: 0, todayDigitalIn: 0, todayExpense: 0, todayUdhaar: 0, closedGallas: 0 }
+      );
+
+      return json({ success: true, data: { dateKey, branches, combined } });
+    }
+
+    if (segments.length === 1 && method === "POST") {
+      if (actor.role !== "owner") {
+        return json({ success: false, message: "Only the shop owner can add branches." }, 403);
+      }
+      const { name, address = null, phone = null, upiId = null } = await readBody(request);
+      if (!name || !String(name).trim()) return json({ success: false, message: "Branch name is required." }, 400);
+      const branch = {
+        _id: makeId(),
+        userId,
+        name: String(name).trim().slice(0, 120),
+        address: address ? String(address).trim().slice(0, 240) : null,
+        phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
+        upiId: upiId && String(upiId).trim() ? String(upiId).trim() : null,
+        isDefault: false,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      store.branches.push(branch);
+      return json({ success: true, data: branch }, 201);
+    }
+
+    const branchId = segments[1];
+    const branch = store.branches.find((b) => b._id === branchId && b.userId === userId && b.isActive !== false);
+    if (!branch) return json({ success: false, message: "Branch not found." }, 404);
+
+    if (segments.length === 2 && method === "PATCH") {
+      if (actor.role !== "owner") return json({ success: false, message: "Only the shop owner can edit branches." }, 403);
+      const { name, address, phone, upiId } = await readBody(request);
+      if (name !== undefined && String(name).trim()) branch.name = String(name).trim().slice(0, 120);
+      if (address !== undefined) branch.address = address ? String(address).trim().slice(0, 240) : null;
+      if (phone !== undefined) branch.phone = phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null;
+      if (upiId !== undefined) branch.upiId = upiId && String(upiId).trim() ? String(upiId).trim() : null;
+      return json({ success: true, data: branch });
+    }
+
+    if (segments.length === 2 && method === "DELETE") {
+      if (actor.role !== "owner") return json({ success: false, message: "Only the shop owner can remove branches." }, 403);
+      branch.isActive = false;
+      return json({ success: true, message: "Branch archived." });
     }
   }
 
@@ -1676,9 +1962,14 @@ async function handle(request, { params }) {
 
     if (segments[2] === "toggle-day" && method === "POST") {
       const { date, state } = await readBody(request);
-      const dayKey = date || new Date().toISOString().split("T")[0];
+      const rawDate = date;
+      const dayKey = typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())
+        ? rawDate.trim()
+        : toISTDateKey(new Date());
       const current = sub.deliveryLog[dayKey];
-      const nextState = state || (current === "delivered" ? "paused" : "delivered");
+      const nextState = state === "delivered" || state === "paused"
+        ? state
+        : (current === "delivered" ? "paused" : "delivered");
       sub.deliveryLog[dayKey] = nextState;
       return json({ success: true, data: sub });
     }

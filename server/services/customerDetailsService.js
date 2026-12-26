@@ -11,7 +11,7 @@ const getCustomerDetails = async (customerId) => {
   const customer = await Customer.findById(customerId).lean();
   if (!customer) return null;
 
-  const entries = await Entry.find({ customerId }).sort({ createdAt: -1 }).lean();
+  const entries = await Entry.find({ customerId, deletedAt: null }).sort({ createdAt: -1 }).lean();
 
   const credits = entries.filter((e) => e.type === "credit");
   const payments = entries.filter((e) => e.type === "payment");
@@ -27,7 +27,7 @@ const getCustomerDetails = async (customerId) => {
   let avgDelay = 0;
   if (delayedEntries.length > 0) {
     const totalDelay = delayedEntries.reduce((sum, e) => {
-      const paymentDate = e.updatedAt || new Date();
+      const paymentDate = e.settledAt || e.updatedAt || new Date();
       return sum + calculateDelay({ dueDate: e.dueDate, paymentDate });
     }, 0);
     avgDelay = Math.round(totalDelay / delayedEntries.length);

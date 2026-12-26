@@ -23,6 +23,7 @@ import {
   Camera,
 } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
+import { toISTDateKey } from "@/lib/istDate";
 import { downloadCsv } from "@/lib/offlineQueue";
 
 import { useT } from "@/lib/i18n";
@@ -107,7 +108,7 @@ export default function CommandPalette({ open, onClose }) {
   const exportCsv = () => {
     if (customers.length === 0) return;
     downloadCsv(
-      `srutik-customers-${new Date().toISOString().split("T")[0]}.csv`,
+      `srutik-customers-${toISTDateKey(new Date())}.csv`,
       ["Name", "Phone", "Pending (INR)", "Status"],
       customers.map((c) => [c.name, c.phone || "", c.totalOwed || 0, c.riskScore || "low"])
     );

@@ -6,6 +6,7 @@ import { Search, Plus, Clock, AlertCircle, Users, Star, CalendarClock, Truck } f
 import { Avatar, RiskBadge, FloatingBlobs } from "@/components/ui";
 import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
+import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
 
 function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
@@ -49,7 +50,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
             </>
           )}
           {c.promiseDate && c.pending > 0 && (() => {
-            const today = new Date().toISOString().split("T")[0];
+            const today = toISTDateKey(new Date());
             const isDue = c.promiseDate <= today;
             const label =
               c.promiseDate === today
@@ -157,10 +158,12 @@ export default function CustomersPage() {
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("srutik:branch-changed", handleFocus);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("srutik:branch-changed", handleFocus);
     };
   }, [authLoading, user?.id, user?._id]);
 

@@ -5,6 +5,7 @@ const mongoose = require("mongoose");
 const gallaCloseSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    branchId: { type: mongoose.Schema.Types.ObjectId, ref: "ShopBranch", default: null, index: true },
     dateKey: { type: String, required: true }, // IST YYYY-MM-DD
     cashReceivedPaise: { type: Number, default: 0 },
     upiReceivedPaise: { type: Number, default: 0 },
@@ -23,5 +24,5 @@ const gallaCloseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-gallaCloseSchema.index({ userId: 1, dateKey: 1 }, { unique: true });
+gallaCloseSchema.index({ userId: 1, branchId: 1, dateKey: 1 }, { unique: true });
 module.exports = mongoose.model("GallaClose", gallaCloseSchema);

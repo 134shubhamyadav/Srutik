@@ -39,8 +39,10 @@ async function request(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
 
   let token = null;
+  let activeBranchId = "all";
   if (typeof window !== "undefined") {
     token = localStorage.getItem("srutik_token");
+    activeBranchId = localStorage.getItem("srutik_active_branch_id") || "all";
   }
 
   // Mutations invalidate cached reads so UI always stays fresh after writes
@@ -48,7 +50,7 @@ async function request(endpoint, options = {}) {
     responseCache.clear();
   }
 
-  const cacheKey = isGet ? `${token || "anon"}:${endpoint}` : null;
+  const cacheKey = isGet ? `${token || "anon"}:${activeBranchId}:${endpoint}` : null;
   const canCache = isGet && !bypassCache && !endpoint.startsWith("/auth/") && !endpoint.startsWith("/health");
 
   if (canCache) {
@@ -69,6 +71,9 @@ async function request(endpoint, options = {}) {
 
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
+  }
+  if (activeBranchId && activeBranchId !== "all" && !headers["X-Branch-Id"]) {
+    headers["X-Branch-Id"] = activeBranchId;
   }
   if (idempotencyKey) {
     headers["Idempotency-Key"] = idempotencyKey;
@@ -133,13 +138,28 @@ export const apiClient = {
   completeOnboarding: (profileData) =>
     request("/auth/complete-onboarding", { method: "POST", body: JSON.stringify(profileData) }),
 
-  switchActor: (staffId, pin) =>
-    request("/auth/switch-actor", { method: "POST", body: JSON.stringify({ staffId, pin }) }),
+  switchActor: (staffIdOrPayload, pin) => {
+    const body =
+      staffIdOrPayload && typeof staffIdOrPayload === "object"
+        ? {
+            staffId: staffIdOrPayload.staffId ?? null,
+            role: staffIdOrPayload.role,
+            pin: staffIdOrPayload.pin ?? pin,
+          }
+        : { staffId: staffIdOrPayload ?? null, pin };
+    return request("/auth/switch-actor", { method: "POST", body: JSON.stringify(body) });
+  },
 
   logout: () =>
     request("/auth/logout", { method: "POST", silent: true }).catch(() => {}),
 
   getMe: () => request("/auth/me", { silent: true }),
+
+  // ── Owner Desk App-Lock (PIN + Biometric) ──────────────────────────────
+  getOwnerLockStatus: () => request("/auth/owner-lock", { silent: true, bypassCache: true }),
+  setupOwnerLock: (data) => request("/auth/owner-lock/setup", { method: "POST", body: JSON.stringify(data) }),
+  verifyOwnerLock: (pin) => request("/auth/owner-lock/verify", { method: "POST", body: JSON.stringify({ pin }) }),
+  updateOwnerBiometric: (data) => request("/auth/owner-lock/biometric", { method: "POST", body: JSON.stringify(data) }),
 
   ping: () => request("/health", { silent: true }).catch(() => {}),
 
@@ -249,13 +269,24 @@ export const apiClient = {
     request(`/suppliers/${id}/entries`, { method: "POST", body: JSON.stringify(data) }),
   deleteSupplier: (id) => request(`/suppliers/${id}`, { method: "DELETE" }),
 
-  // ── Catalog & Stock Rate Book ──────────────────────────────────────────
+  // ── Catalog & Stock Rate Book (Barcode / QR & Expiry) ──────────────────
   getCatalog: () => request("/catalog"),
+  getCatalogByBarcode: (code) =>
+    request(`/catalog/by-barcode/${encodeURIComponent(String(code || "").trim())}`, { silent: true, bypassCache: true }),
   createCatalogItem: (data) =>
     request("/catalog", { method: "POST", body: JSON.stringify(data) }),
   updateCatalogItem: (id, data) =>
     request(`/catalog/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCatalogItem: (id) => request(`/catalog/${id}`, { method: "DELETE" }),
+
+  // ── Multi-Shop / Branch Switcher ────────────────────────────────────────
+  getBranches: (date) =>
+    request(`/branches${date ? `?date=${encodeURIComponent(date)}` : ""}`, { bypassCache: true }),
+  createBranch: (data) =>
+    request("/branches", { method: "POST", body: JSON.stringify(data) }),
+  updateBranch: (id, data) =>
+    request(`/branches/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteBranch: (id) => request(`/branches/${id}`, { method: "DELETE" }),
 
   // ── Recurring Passbooks (Milk / Water / Tiffin) ─────────────────────────
   getSubscriptions: () => request("/subscriptions"),
