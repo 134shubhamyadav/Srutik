@@ -80,17 +80,30 @@ async function request(endpoint, options = {}) {
   }
 
   const exec = (async () => {
+    const maxAttempts = isGet ? 2 : 1;
     let response;
-    try {
-      response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
-    } catch (networkErr) {
-      const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
-      err.isNetworkError = true;
-      err.status = 0;
-      if (!silent) {
-        console.error(`[API network] ${endpoint} →`, err.message);
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
+      } catch (networkErr) {
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 1200));
+          continue;
+        }
+        const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
+        err.isNetworkError = true;
+        err.status = 0;
+        if (!silent) {
+          console.error(`[API network] ${endpoint} →`, err.message);
+        }
+        throw err;
       }
-      throw err;
+
+      if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      break;
     }
 
     let result = {};

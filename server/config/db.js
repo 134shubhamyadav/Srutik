@@ -207,6 +207,30 @@ const fixEntryIndexes = async () => {
   }
 };
 
+/**
+ * Migration: Drop legacy userId_1_dateKey_1 unique index on gallacloses so
+ * each branch can store its own daily Galla Close snapshot without E11000 errors.
+ */
+const fixGallaCloseIndexes = async () => {
+  try {
+    const collection = mongoose.connection.db.collection("gallacloses");
+    const indexes = await collection.indexes();
+    for (const ix of indexes) {
+      if (ix.name === "userId_1_dateKey_1") {
+        await collection.dropIndex("userId_1_dateKey_1");
+        console.log("[DB Migration] Dropped legacy userId_1_dateKey_1 index from gallacloses.");
+      }
+    }
+    const GallaClose = require("../models/GallaClose");
+    await GallaClose.syncIndexes();
+    console.log("[DB Migration] GallaClose indexes synced successfully.");
+  } catch (err) {
+    if (!err.message?.includes("index not found") && !err.message?.includes("ns does not exist")) {
+      console.warn("[DB Migration] Could not fix galla close indexes:", err.message);
+    }
+  }
+};
+
 const connectDB = async () => {
   mongoose.set("bufferCommands", false);
   try {
@@ -220,6 +244,7 @@ const connectDB = async () => {
     await fixUserIndexes();
     await fixCustomerIndexes();
     await fixEntryIndexes();
+    await fixGallaCloseIndexes();
   } catch (error) {
     console.warn(`MongoDB not connected — some features may not work: ${error.message}`);
   }

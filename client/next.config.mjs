@@ -32,6 +32,18 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   register: true,
   skipWaiting: true,
+  extendDefaultRuntimeCaching: true,
+  workboxOptions: {
+    clientsClaim: true,
+    cleanupOutdatedCaches: true,
+    runtimeCaching: [
+      {
+        urlPattern: ({ sameOrigin, url: { pathname } }) => sameOrigin && pathname.startsWith("/api/"),
+        handler: "NetworkOnly",
+        method: "GET",
+      },
+    ],
+  },
 });
 
 export default withPWA(nextConfig);

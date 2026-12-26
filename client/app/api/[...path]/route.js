@@ -110,7 +110,15 @@ async function proxyToCanonicalBackend(request, segments) {
   }
 
   const headers = new Headers();
-  const forwardHeaders = ["authorization", "content-type", "idempotency-key", "x-requested-with", "cookie", "accept"];
+  const forwardHeaders = [
+    "authorization",
+    "content-type",
+    "idempotency-key",
+    "x-requested-with",
+    "x-branch-id",
+    "cookie",
+    "accept",
+  ];
   for (const h of forwardHeaders) {
     const val = request.headers.get(h);
     if (val) headers.set(h, val);
@@ -122,17 +130,34 @@ async function proxyToCanonicalBackend(request, segments) {
     method === "GET" ||
     method === "HEAD" ||
     routePath === "auth/verify-token" ||
+    routePath === "auth/owner-lock/verify" ||
     headers.has("idempotency-key");
   const maxAttempts = canRetry ? 3 : 1;
+  // Keep total retry window safely inside Vercel's maxDuration (60s) so we return
+  // structured JSON instead of letting the platform abort with an HTML 502/504.
+  const deadlineMs = Date.now() + 44_000;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs <= 1_000) {
+      return json(
+        {
+          success: false,
+          code: "UPSTREAM_WAKING",
+          message: "Backend server is waking up after an update. Please try again in a few seconds.",
+        },
+        503
+      );
+    }
+    const perAttemptTimeoutMs = Math.min(15_000, Math.max(4_000, remainingMs));
+
     try {
       const init = {
         method,
         headers,
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(perAttemptTimeoutMs),
       };
       if (bodyBuffer) {
         init.body = bodyBuffer.slice(0);
@@ -140,16 +165,19 @@ async function proxyToCanonicalBackend(request, segments) {
 
       const upstream = await fetch(targetUrl, init);
       if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
+        const waitMs = Math.min(800 * attempt, Math.max(0, deadlineMs - Date.now() - 3_000));
+        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
 
-      const body = await upstream.arrayBuffer();
+      const isNullBodyStatus = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
+      const body = isNullBodyStatus ? null : await upstream.arrayBuffer();
       const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
       if (upstream.status >= 500 && !contentType.includes("application/json")) {
         return json(
           {
             success: false,
+            code: "UPSTREAM_WAKING",
             message: `Backend server is waking up or temporarily unavailable (HTTP ${upstream.status}). Please wait a few seconds and try again.`,
           },
           upstream.status
@@ -171,15 +199,16 @@ async function proxyToCanonicalBackend(request, segments) {
       }
       return new Response(body, { status: upstream.status, headers: resHeaders });
     } catch (err) {
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
+      if (attempt < maxAttempts && deadlineMs - Date.now() > 4_000) {
+        const waitMs = 800 * attempt;
+        await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
       const message =
-        err?.name === "TimeoutError"
+        err?.name === "TimeoutError" || err?.name === "AbortError"
           ? "Backend server timed out while starting up. Please try again in a few seconds."
-          : "Backend API is unreachable. Please try again shortly.";
-      return json({ success: false, message }, 502);
+          : "Backend API is temporarily unreachable. Please try again shortly.";
+      return json({ success: false, code: "UPSTREAM_UNREACHABLE", message }, 502);
     }
   }
 }
@@ -348,6 +377,7 @@ async function handle(request, { params }) {
           const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
           const res = await fetch(ttsUrl, {
             headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+            signal: AbortSignal.timeout(8_000),
           });
           if (!res.ok) throw new Error(`TTS upstream ${res.status}`);
           const arr = await res.arrayBuffer();
@@ -479,7 +509,14 @@ async function handle(request, { params }) {
   if (segments[0] === "auth") {
     if (segments[1] === "logout" && method === "POST") {
       const res = json({ success: true, message: "Signed out." });
-      res.cookies.set("srutik_session", "", { httpOnly: true, path: "/", maxAge: 0 });
+      res.cookies.set("srutik_session", "", {
+        httpOnly: true,
+        secure: IS_PROD,
+        sameSite: IS_PROD ? "none" : "lax",
+        partitioned: IS_PROD ? true : undefined,
+        path: "/",
+        maxAge: 0,
+      });
       return res;
     }
 
@@ -540,14 +577,19 @@ async function handle(request, { params }) {
       }
 
       const token = buildTokenForUser(user);
+      const setSessionCookie = (resObj, jwtToken) => {
+        resObj.cookies.set("srutik_session", jwtToken, {
+          httpOnly: true,
+          secure: IS_PROD,
+          sameSite: IS_PROD ? "none" : "lax",
+          partitioned: IS_PROD ? true : undefined,
+          path: "/",
+          maxAge: 60 * 60 * 24 * 30,
+        });
+        return resObj;
+      };
       const res = json({ success: true, data: { token, user: userPayload(user), isNewUser } });
-      res.cookies.set("srutik_session", token, {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 7,
-      });
-      return res;
+      return setSessionCookie(res, token);
     }
 
     const auth = getAuthContext(request);
@@ -569,12 +611,22 @@ async function handle(request, { params }) {
 
     if (segments[1] === "switch-actor" && method === "POST") {
       const { staffId, role, pin } = await readBody(request);
+      const cookieOpts = {
+        httpOnly: true,
+        secure: IS_PROD,
+        sameSite: IS_PROD ? "none" : "lax",
+        partitioned: IS_PROD ? true : undefined,
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      };
       if (role === "owner" || !staffId) {
         if (user.ownerPinHash && !verifySecret(pin || "", user.ownerPinHash)) {
           return json({ success: false, message: "Invalid owner PIN." }, 403);
         }
         const token = buildTokenForUser(user, { role: "owner", staffId: null, actorName: "Owner Desk" });
-        return json({ success: true, data: { token, actor: { name: "Owner Desk", role: "owner" } } });
+        const res = json({ success: true, data: { token, actor: { name: "Owner Desk", role: "owner" } } });
+        res.cookies.set("srutik_session", token, cookieOpts);
+        return res;
       }
       const member = store.staffMembers.find((s) => s._id === staffId && s.userId === user._id && s.active !== false);
       if (!member) return json({ success: false, message: "Staff member not found." }, 404);
@@ -587,7 +639,9 @@ async function handle(request, { params }) {
         staffId: member._id,
         actorName: member.name,
       });
-      return json({ success: true, data: { token, actor: nextActor } });
+      const res = json({ success: true, data: { token, actor: nextActor } });
+      res.cookies.set("srutik_session", token, cookieOpts);
+      return res;
     }
 
     if (segments[1] === "complete-onboarding" && method === "POST") {
@@ -609,7 +663,16 @@ async function handle(request, { params }) {
       if (user.shopName) user.onboardingIncomplete = false;
       seedMerchantData(user._id);
       const token = buildTokenForUser(user, { role: actor.role, staffId: actor.staffId, actorName: actor.name });
-      return json({ success: true, data: { token, user: userPayload(user) } });
+      const res = json({ success: true, data: { token, user: userPayload(user) } });
+      res.cookies.set("srutik_session", token, {
+        httpOnly: true,
+        secure: IS_PROD,
+        sameSite: IS_PROD ? "none" : "lax",
+        partitioned: IS_PROD ? true : undefined,
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+      return res;
     }
 
     if (segments[1] === "owner-lock" && segments.length === 2 && method === "GET") {

@@ -51,6 +51,7 @@ function clearSessionCookie(res) {
     httpOnly: true,
     secure: appConfig.isProduction,
     sameSite: appConfig.isProduction ? "none" : "lax",
+    partitioned: appConfig.isProduction ? true : undefined,
     path: "/",
   });
 }

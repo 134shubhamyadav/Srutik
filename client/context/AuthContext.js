@@ -92,6 +92,7 @@ export function AuthProvider({ children }) {
           // ignore corrupted cache
         }
 
+        let shouldRevalidateLater = false;
         try {
           const response = await apiClient.getMe();
           if (response.success && response.data.user) {
@@ -114,17 +115,76 @@ export function AuthProvider({ children }) {
               setActiveStaff(staffObj);
               localStorage.setItem("srutik_active_staff", JSON.stringify(staffObj));
             }
-          } else {
-            throw new Error("Invalid session profile");
+          } else if (response && response.success === false) {
+            clearSession();
           }
         } catch (err) {
-          // Clear session immediately when token is rejected/expired (e.g., server restart or logout elsewhere)
-          clearSession();
+          // ONLY clear session when the server explicitly rejects the token (HTTP 401).
+          // Transient errors (HTTP 502/503/504, timeouts, cold starts, offline) during
+          // updates or redeploys must NOT log the merchant out.
+          if (err?.status === 401) {
+            clearSession();
+          } else {
+            shouldRevalidateLater = true;
+          }
+        }
+        if (shouldRevalidateLater) {
+          window.dispatchEvent(new CustomEvent("srutik:session-pending-retry"));
         }
       }
       setLoading(false);
     }
     restoreSession();
+  }, []);
+
+  // 1a. Automatically revalidate session when server recovers from a 502/503/offline boot
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let retryTimer = null;
+    let cancelled = false;
+    let attempt = 0;
+
+    const revalidate = async () => {
+      const savedToken = localStorage.getItem("srutik_token");
+      if (!savedToken || cancelled) return;
+      try {
+        const res = await apiClient.getMe();
+        if (res?.success && res.data?.user && !cancelled) {
+          const loadedUser = res.data.user;
+          setUser(loadedUser);
+          localStorage.setItem("merchant_profile", JSON.stringify(loadedUser));
+          attempt = 0;
+        }
+      } catch (err) {
+        if (err?.status === 401) {
+          clearSession();
+          return;
+        }
+        attempt += 1;
+        if (attempt <= 4 && !cancelled) {
+          retryTimer = setTimeout(revalidate, Math.min(3000 * attempt, 12000));
+        }
+      }
+    };
+
+    const onPendingRetry = () => {
+      if (retryTimer) clearTimeout(retryTimer);
+      attempt = 0;
+      retryTimer = setTimeout(revalidate, 3000);
+    };
+    const onOnline = () => {
+      attempt = 0;
+      revalidate();
+    };
+
+    window.addEventListener("srutik:session-pending-retry", onPendingRetry);
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener("srutik:session-pending-retry", onPendingRetry);
+      window.removeEventListener("online", onOnline);
+    };
   }, []);
 
   // 1b. Handle mid-session 401 expiration cleanly without console spam

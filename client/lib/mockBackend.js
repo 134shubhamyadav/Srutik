@@ -59,7 +59,7 @@ const base64url = (input) =>
 export function signSessionToken(payload) {
   const secret = getSessionSecret();
   const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30;
   const body = base64url(JSON.stringify({ ...payload, exp }));
   const sig = crypto
     .createHmac("sha256", secret)
