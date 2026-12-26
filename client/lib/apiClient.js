@@ -289,6 +289,8 @@ export const apiClient = {
   createSupplier: (data) =>
     request("/suppliers", { method: "POST", body: JSON.stringify(data) }),
   getSupplierDetails: (id) => request(`/suppliers/${id}`),
+  updateSupplier: (id, data) =>
+    request(`/suppliers/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   addSupplierEntry: (id, data) =>
     request(`/suppliers/${id}/entries`, { method: "POST", body: JSON.stringify(data) }),
   deleteSupplier: (id) => request(`/suppliers/${id}`, { method: "DELETE" }),

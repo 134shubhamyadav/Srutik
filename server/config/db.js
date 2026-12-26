@@ -158,9 +158,15 @@ const fixCustomerIndexes = async () => {
     const indexes = await collection.indexes();
 
     for (const ix of indexes) {
-      if (ix.name === "userId_1_phone_1" && !ix.partialFilterExpression) {
-        await collection.dropIndex("userId_1_phone_1");
-        console.log("[DB Migration] Dropped legacy non-partial userId_1_phone_1 index from customers.");
+      if (ix.name === "userId_1_phone_1") {
+        const hasActivePartial =
+          ix.partialFilterExpression &&
+          ix.partialFilterExpression.isActive === true &&
+          Boolean(ix.partialFilterExpression.phone);
+        if (!hasActivePartial) {
+          await collection.dropIndex("userId_1_phone_1");
+          console.log("[DB Migration] Dropped legacy userId_1_phone_1 index (missing isActive: true partial filter) from customers.");
+        }
       }
     }
 
@@ -168,7 +174,7 @@ const fixCustomerIndexes = async () => {
     await Customer.syncIndexes();
     console.log("[DB Migration] Customer indexes synced successfully.");
   } catch (err) {
-    if (!err.message?.includes("index not found")) {
+    if (!err.message?.includes("index not found") && !err.message?.includes("ns does not exist")) {
       console.warn("[DB Migration] Could not fix customer indexes:", err.message);
     }
   }

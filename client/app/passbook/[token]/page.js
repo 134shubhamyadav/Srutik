@@ -12,16 +12,44 @@ export default function PublicPassbookPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!token) return;
+  const loadPassbook = () => {
+    if (!token) {
+      setError("Invalid passbook link.");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setError("Khata service is taking too long to respond. Please try again.");
+        setLoading(false);
+      }
+    }, 10000);
+
     apiClient
       .getPublicPassbook(token)
       .then((res) => {
-        if (res?.success) setData(res.data);
-        else setError("Khata link not found.");
+        if (settled) return;
+        settled = true;
+        if (res?.success && res?.data) setData(res.data);
+        else setError(res?.message || "Khata link not found.");
       })
-      .catch((err) => setError(err.message || "Khata link not found."))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        setError(err?.message || "Khata link not found or temporarily unavailable.");
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    loadPassbook();
   }, [token]);
 
   if (loading) {
@@ -35,11 +63,18 @@ export default function PublicPassbookPage() {
   if (error || !data) {
     return (
       <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex items-center justify-center p-4">
-        <Card className="max-w-md w-full p-6 text-center space-y-2">
+        <Card className="max-w-md w-full p-6 text-center space-y-3">
           <h1 className="text-base font-bold text-slate-900 dark:text-white">Khata Unavailable</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {error || "This customer passbook link may have expired."}
           </p>
+          <button
+            type="button"
+            onClick={loadPassbook}
+            className="px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
+          >
+            Try Again
+          </button>
         </Card>
       </div>
     );

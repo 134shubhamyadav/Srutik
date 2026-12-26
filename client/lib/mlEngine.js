@@ -504,6 +504,17 @@ export function buildMLOverview({ customers = [], entries = [] }) {
     return acc;
   }, {});
 
+  const totalCreditIssued = entries
+    .filter((e) => e.type === "credit")
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  const totalCreditRemaining = entries
+    .filter((e) => e.type === "credit")
+    .reduce((s, e) => s + Number(e.remainingAmount ?? e.amount ?? 0), 0);
+  const settledCredit = Math.min(totalCreditIssued, Math.max(0, totalCreditIssued - totalCreditRemaining));
+  const collectionRate = totalCreditIssued > 0
+    ? Math.min(100, Math.round((settledCredit / totalCreditIssued) * 100))
+    : 0;
+
   return {
     status: cashflow7d.status,
     cashflow7d,
@@ -512,7 +523,8 @@ export function buildMLOverview({ customers = [], entries = [] }) {
     anomalies,
     segmentCounts,
     portfolioHealth: {
-      avgRepaymentProbability: avgRepayProb,
+      collectionRate,
+      avgRepaymentProbability: avgRepayProb ?? (totalCreditIssued > 0 ? collectionRate : null),
       highRiskCustomers: customerScores.filter((s) => s.riskTier === "high").length,
       anomalyCount: anomalies.length,
     },

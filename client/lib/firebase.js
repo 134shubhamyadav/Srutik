@@ -61,7 +61,10 @@ export async function getFirebaseAuth() {
 }
 
 export async function isDemoAuthAllowed() {
-  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true" || process.env.NODE_ENV !== "production") {
+  if (process.env.NODE_ENV === "production") {
+    return false;
+  }
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
     return true;
   }
   if (runtimeDemoEnabled === null && typeof window !== "undefined") {

@@ -84,6 +84,13 @@ function CustomerCard({ c, i, onClick, toCollectLabel = "To Collect" }) {
             </p>
             <p className="text-[10px] text-slate-400 font-bold tracking-normal mt-0.5">{toCollectLabel}</p>
           </>
+        ) : c.advanceBalance > 0 ? (
+          <>
+            <p className="text-sm font-bold tabular-nums text-[#1D4ED8] dark:text-blue-400">
+              ₹{c.advanceBalance.toLocaleString("en-IN")}
+            </p>
+            <p className="text-[10px] text-blue-600 dark:text-blue-400 font-bold tracking-normal mt-0.5">Advance</p>
+          </>
         ) : (
           <>
             <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">Clear</p>
@@ -130,6 +137,7 @@ export default function CustomersPage() {
               avatar: initials,
               color: avatars[i % avatars.length],
               pending: c.totalOwed || 0,
+              advanceBalance: Number(c.advanceBalance || 0),
               totalCredit: c.totalOwed || 0,
               totalPaid: 0,
               risk: c.riskScore || "low",

@@ -992,7 +992,13 @@ export default function Dashboard() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs text-slate-500 font-medium truncate">
-                {activeStaff?.name ? `${activeStaff.name} · Counter Active` : `Digital Khata · ${langMeta.nativeLabel}`}
+                {activeStaff?.role === "munim" && activeStaff?.name
+                  ? `${activeStaff.name} · Counter Active`
+                  : user?.name && user.name !== "Merchant"
+                  ? `${user.name} · ${langMeta.nativeLabel}`
+                  : activeStaff?.name && activeStaff.name !== "Merchant"
+                  ? `${activeStaff.name} · Counter Active`
+                  : `Digital Khata · ${langMeta.nativeLabel}`}
               </p>
               <h1 className="text-xl lg:text-2xl font-bold text-slate-900 tracking-tight font-display mt-0.5 leading-tight truncate">
                 {merchantProfile.shopName || user?.shopName || "Srutik Store"}

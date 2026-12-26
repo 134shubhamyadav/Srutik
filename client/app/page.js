@@ -29,6 +29,7 @@ export default function OnboardingPage() {
   const [setupPhone, setSetupPhone] = useState("");
   const [businessType, setBusinessType] = useState("Kirana");
   const [language, setLanguage] = useState(() => normalizeLangCode(authLanguage || "en"));
+  const [demoAllowedMode, setDemoAllowedMode] = useState(false);
 
   const otpRefs = [useRef(null), useRef(null), useRef(null), useRef(null), useRef(null), useRef(null)];
   const verifyingOtpRef = useRef(false);
@@ -56,6 +57,9 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     apiClient.ping();
+    isDemoAuthAllowed()
+      .then((allowed) => setDemoAllowedMode(Boolean(allowed)))
+      .catch(() => setDemoAllowedMode(false));
   }, []);
 
   useEffect(() => {
@@ -179,10 +183,13 @@ export default function OnboardingPage() {
     }
   };
 
-  const FIREBASE_TEST_NUMBERS = {
-    "9876543210": "741852",
-    "9988776655": "987654",
-  };
+  const FIREBASE_TEST_NUMBERS =
+    process.env.NODE_ENV !== "production"
+      ? {
+          "9876543210": "741852",
+          "9988776655": "987654",
+        }
+      : {};
 
   const handleMobileSubmit = async (e) => {
     e.preventDefault();
@@ -191,8 +198,11 @@ export default function OnboardingPage() {
     setLoadingVerify(true);
     verifiedPhoneCredRef.current = null;
 
-    const demoAllowed = await isDemoAuthAllowed();
-    const DEMO_NUMBERS = ["9999999999", "8888888888", "1234567890", "1111111111", "0000000000"];
+    const demoAllowed = process.env.NODE_ENV !== "production" ? await isDemoAuthAllowed() : false;
+    const DEMO_NUMBERS =
+      process.env.NODE_ENV !== "production"
+        ? ["9999999999", "8888888888", "1234567890", "1111111111", "0000000000"]
+        : [];
     try {
       if (typeof window === "undefined") return;
       if (demoAllowed && DEMO_NUMBERS.includes(mobileNumber)) {
@@ -309,7 +319,7 @@ export default function OnboardingPage() {
     } catch (err) {
       const code = err?.code || "";
       if (code === "auth/invalid-verification-code" || err?.message === "Invalid test OTP") {
-        if (FIREBASE_TEST_NUMBERS[mobileNumber] === finalOtp) {
+        if (demoAllowedMode && FIREBASE_TEST_NUMBERS[mobileNumber] === finalOtp) {
           setOtpError(
             `OTP ${finalOtp} was rejected by Firebase. Ensure +91 ${mobileNumber} (code ${finalOtp}) is added in Firebase Console → Phone → Testing.`
           );
@@ -601,23 +611,25 @@ export default function OnboardingPage() {
                       className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-16 pr-4 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
-                  <div className="mt-2.5 text-xs text-slate-500 bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                    <p>
-                      Firebase test numbers (click to fill):
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {Object.entries(FIREBASE_TEST_NUMBERS).map(([num, code]) => (
-                        <button
-                          key={num}
-                          type="button"
-                          onClick={() => { setOtpError(""); setMobileNumber(num); }}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1D4ED8] text-slate-700 font-semibold transition-colors cursor-pointer"
-                        >
-                          +91 {num.slice(0, 5)} {num.slice(5)} <span className="text-slate-400 font-normal">(OTP: {code})</span>
-                        </button>
-                      ))}
+                  {demoAllowedMode && (
+                    <div className="mt-2.5 text-xs text-slate-500 bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                      <p>
+                        Firebase test numbers (click to fill):
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {Object.entries(FIREBASE_TEST_NUMBERS).map(([num, code]) => (
+                          <button
+                            key={num}
+                            type="button"
+                            onClick={() => { setOtpError(""); setMobileNumber(num); }}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1D4ED8] text-slate-700 font-semibold transition-colors cursor-pointer"
+                          >
+                            +91 {num.slice(0, 5)} {num.slice(5)} <span className="text-slate-400 font-normal">(OTP: {code})</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <button
@@ -641,7 +653,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
-              {FIREBASE_TEST_NUMBERS[mobileNumber] && (
+              {demoAllowedMode && FIREBASE_TEST_NUMBERS[mobileNumber] && (
                 <div className="mb-4 p-3 bg-blue-50 text-blue-800 text-xs rounded-xl font-medium border border-blue-200 flex items-center justify-between gap-2">
                   <span>
                     Test OTP for +91 {mobileNumber}: <strong>{FIREBASE_TEST_NUMBERS[mobileNumber]}</strong>

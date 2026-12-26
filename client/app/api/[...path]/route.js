@@ -28,7 +28,7 @@ import { runSrutikAI } from "@/lib/srutikSlm";
 import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI } from "@/lib/assistantAiServer";
 import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
-import { rupeesToPaise } from "@/lib/money";
+import { rupeesToPaise, paiseToRupees, isEntryOverdue } from "@/lib/money";
 import { findMatchingCustomer } from "@/lib/nameMatcher";
 import { scanBillWithAI } from "@/lib/billScannerServer";
 
@@ -48,7 +48,7 @@ const BACKEND_API_URL =
     ? `https://${RAW_BACKEND_API_URL}`
     : RAW_BACKEND_API_URL;
 const IS_PROD = process.env.NODE_ENV === "production";
-const DEV_DEMO_ENABLED = !IS_PROD || process.env.DEMO_MODE === "true";
+const DEV_DEMO_ENABLED = !IS_PROD && process.env.DEMO_MODE === "true";
 
 // Simple per-instance sliding-window rate limiter for /api/tts
 const ttsBuckets = new Map();
@@ -263,7 +263,7 @@ function getAuthContext(request) {
   const store = getStore();
   let user = store.users.find((u) => u._id === decoded.id);
   if (!user) {
-    if (IS_PROD && process.env.DEMO_MODE !== "true") return null;
+    if (IS_PROD) return null;
     // Rehydrate verified JWT user cleanly if the dev in-memory store restarted
     const isDemoUid = typeof decoded.firebaseUid === "string" && decoded.firebaseUid.startsWith("demo-uid-");
     user = {
@@ -412,7 +412,7 @@ async function handle(request, { params }) {
       measurementId: (process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || process.env.FIREBASE_MEASUREMENT_ID || "").trim(),
     };
     const configured = Boolean(config.apiKey && config.authDomain && config.projectId);
-    const demoEnabled = !IS_PROD || process.env.DEMO_MODE === "true" || process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+    const demoEnabled = !IS_PROD && process.env.DEMO_MODE === "true";
     return NextResponse.json(
       {
         success: true,
@@ -432,7 +432,7 @@ async function handle(request, { params }) {
   }
 
   // Fail closed in production when canonical backend is not configured
-  if (IS_PROD && process.env.DEMO_MODE !== "true") {
+  if (IS_PROD) {
     if (segments.length === 1 && segments[0] === "health" && method === "GET") {
       return json({ success: false, data: { status: "degraded", reason: "BACKEND_API_URL not configured" } }, 503);
     }
@@ -535,7 +535,7 @@ async function handle(request, { params }) {
           401
         );
       }
-      if (!DEV_DEMO_ENABLED) {
+      if (IS_PROD || !DEV_DEMO_ENABLED) {
         return json({ success: false, message: "Demo login is disabled in production." }, 403);
       }
 
@@ -940,6 +940,19 @@ async function handle(request, { params }) {
       const { name, phone, creditLimit, branchId, forceCreate } = await readBody(request);
       if (!name || !name.trim()) return json({ success: false, message: "name is required" }, 400);
       const cleanName = name.trim();
+      let normalizedPhone = null;
+      if (phone !== undefined && phone !== null && String(phone).trim() !== "") {
+        normalizedPhone = normalizeIndianPhone10(phone);
+        if (!normalizedPhone) {
+          return json({ success: false, message: "Enter a valid 10-digit Indian mobile number" }, 400);
+        }
+        const dupPhone = store.customers.find(
+          (c) => c.userId === userId && c.isActive !== false && c.phone === normalizedPhone
+        );
+        if (dupPhone) {
+          return json({ success: false, message: `Phone number is already assigned to ${dupPhone.name}.` }, 409);
+        }
+      }
       const activeUserCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
       const existingMatch = findMatchingCustomer(activeUserCustomers, cleanName);
       if (existingMatch && !forceCreate) {
@@ -952,7 +965,7 @@ async function handle(request, { params }) {
         userId,
         branchId: branchIdForCreate(request, store, userId, branchId),
         name: cleanName,
-        phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
+        phone: normalizedPhone,
         totalOwed: 0,
         totalOwedPaise: 0,
         advanceBalance: 0,
@@ -1038,18 +1051,20 @@ async function handle(request, { params }) {
       if (part.status === "paid") return json({ success: false, message: "Part already settled." }, 400);
 
       const now = new Date().toISOString();
-      const actor = getActor(request);
       part.status = "paid";
       part.paidAt = now;
 
+      const payPaise = rupeesToPaise(part.amount);
       const payEntry = {
         _id: makeId(),
         userId,
         customerId: id,
-        amount: part.amount,
+        amount: paiseToRupees(payPaise),
+        amountPaise: payPaise,
         remainingAmount: 0,
+        remainingPaise: 0,
         type: "payment",
-        paymentMode: ["cash", "upi", "bank"].includes(paymentMode) ? paymentMode : "cash",
+        paymentMode: ["cash", "upi", "bank", "other"].includes(paymentMode) ? paymentMode : "cash",
         status: "paid",
         dueDate: null,
         note: `${plan.title} · Part ${part.index}/${plan.parts.length}`,
@@ -1074,11 +1089,21 @@ async function handle(request, { params }) {
       const entries = store.entries
         .filter((e) => e.customerId === id && !e.deletedAt)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-      const totalTaken = entries.filter((e) => e.type === "credit").reduce((s, e) => s + e.amount, 0);
-      const totalPaid = entries.filter((e) => e.type === "payment").reduce((s, e) => s + e.amount, 0);
+      const totalTakenPaise = entries
+        .filter((e) => e.type === "credit")
+        .reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+      const totalPaidPaise = entries
+        .filter((e) => e.type === "payment")
+        .reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+      const totalTaken = parseFloat((totalTakenPaise / 100).toFixed(2));
+      const totalPaid = parseFloat((totalPaidPaise / 100).toFixed(2));
       return json({
         success: true,
-        data: { customer, stats: { totalTaken, totalPaid, avgDelay: 0 }, recentTransactions: entries.slice(0, 10) },
+        data: {
+          customer,
+          stats: { totalTaken, totalPaid, advanceBalance: Number(customer.advanceBalance || 0), avgDelay: 0 },
+          recentTransactions: entries.slice(0, 10),
+        },
       });
     }
 
@@ -1092,8 +1117,39 @@ async function handle(request, { params }) {
     // PATCH /api/customers/:id
     if (segments.length === 2 && method === "PATCH") {
       const body = await readBody(request);
-      if (body.name !== undefined) customer.name = String(body.name).trim();
-      if (body.phone !== undefined) customer.phone = body.phone || null;
+      if (body.name !== undefined) {
+        const cleanName = String(body.name).trim().slice(0, 100);
+        if (!cleanName) return json({ success: false, message: "Customer name cannot be empty." }, 400);
+        customer.name = cleanName;
+      }
+      if (body.phone !== undefined) {
+        if (body.phone && String(body.phone).trim()) {
+          const normalized = normalizeIndianPhone10(body.phone);
+          if (!normalized) {
+            return json({ success: false, message: "Enter a valid 10-digit Indian mobile number" }, 400);
+          }
+          const dupPhone = store.customers.find(
+            (c) => c._id !== id && c.userId === userId && c.isActive !== false && c.phone === normalized
+          );
+          if (dupPhone) {
+            return json({ success: false, message: `Phone number is already assigned to ${dupPhone.name}.` }, 409);
+          }
+          customer.phone = normalized;
+        } else {
+          customer.phone = null;
+        }
+      }
+      if (body.isActive === true && !customer.isActive) {
+        const targetPhone = customer.phone;
+        if (targetPhone) {
+          const dupActive = store.customers.find(
+            (c) => c._id !== id && c.userId === userId && c.isActive !== false && c.phone === targetPhone
+          );
+          if (dupActive) {
+            return json({ success: false, message: `Cannot restore: phone number is already assigned to active customer ${dupActive.name}.` }, 409);
+          }
+        }
+      }
       if (body.isActive !== undefined) customer.isActive = Boolean(body.isActive);
       if (body.pinned !== undefined) customer.pinned = Boolean(body.pinned);
       if (body.creditLimit !== undefined) {
@@ -1261,7 +1317,8 @@ async function handle(request, { params }) {
     // POST /api/entries
     if (segments.length === 1 && method === "POST") {
       const body = await readBody(request);
-      const { customerId, customerName, amount, type, status: rawStatus, dueDate, note, voiceTranscript, proofUrl, phone, paymentMode: rawMode } = body;
+      const { customerId, customerName, amount, type, status: rawStatus, dueDate, note, voiceTranscript, proofUrl, phone, customerPhone, paymentMode: rawMode } = body;
+      const rawPhone = phone ?? customerPhone;
       const numAmount = Number(amount);
 
       if (!amount || isNaN(numAmount) || numAmount <= 0) {
@@ -1285,7 +1342,7 @@ async function handle(request, { params }) {
       }
 
       const paymentMode =
-        type === "credit" ? null : ["cash", "upi", "bank"].includes(rawMode) ? rawMode : "cash";
+        type === "credit" ? null : ["cash", "upi", "bank", "other"].includes(rawMode) ? rawMode : "cash";
       const entryBranchId = branchIdForCreate(request, store, userId, body.branchId);
       const now = new Date().toISOString();
       if (type === "cashbook_in" || type === "cashbook_out") {
@@ -1333,13 +1390,24 @@ async function handle(request, { params }) {
         const userCustomers = store.customers.filter((c) => c.userId === userId && c.isActive !== false);
         customer = findMatchingCustomer(userCustomers, customerName.trim());
         if (!customer) {
+          let normalizedPhone = null;
+          if (rawPhone !== undefined && rawPhone !== null && String(rawPhone).trim() !== "") {
+            normalizedPhone = normalizeIndianPhone10(rawPhone);
+            if (!normalizedPhone) {
+              return json({ success: false, message: "Enter a valid 10-digit Indian mobile number." }, 400);
+            }
+            const dup = userCustomers.find((c) => c.phone && normalizeIndianPhone10(c.phone) === normalizedPhone);
+            if (dup) {
+              return json({ success: false, message: `A customer with this phone number already exists (${dup.name}).` }, 409);
+            }
+          }
           isNew = true;
           const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
           customer = {
             _id: makeId(),
             userId,
             name: customerName.trim(),
-            phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
+            phone: normalizedPhone,
             totalOwed: 0,
             totalOwedPaise: 0,
             advanceBalance: 0,
@@ -1422,8 +1490,17 @@ async function handle(request, { params }) {
       const changes = [];
       if (body.amount !== undefined) {
         const num = Number(body.amount);
-        if (isNaN(num) || num <= 0) return json({ success: false, message: "amount must be positive." }, 400);
-        if (num !== entry.amount) { changes.push({ field: "amount", from: entry.amount, to: num }); entry.amount = num; }
+        if (!Number.isFinite(num) || num <= 0) return json({ success: false, message: "amount must be a positive finite number." }, 400);
+        const nextPaise = rupeesToPaise(num);
+        if (nextPaise <= 0) return json({ success: false, message: "amount must be positive." }, 400);
+        const nextRupees = paiseToRupees(nextPaise);
+        const currentPaise =
+          typeof entry.amountPaise === "number" ? entry.amountPaise : rupeesToPaise(entry.amount);
+        if (nextPaise !== currentPaise || nextRupees !== entry.amount) {
+          changes.push({ field: "amount", from: entry.amount, to: nextRupees });
+          entry.amount = nextRupees;
+          entry.amountPaise = nextPaise;
+        }
       }
       if (body.note !== undefined && body.note !== entry.note) {
         changes.push({ field: "note", from: entry.note || "", to: body.note || "" });
@@ -1435,7 +1512,7 @@ async function handle(request, { params }) {
       }
       const rawEditMode = body.paymentMethod !== undefined ? body.paymentMethod : body.paymentMode;
       if (rawEditMode !== undefined && rawEditMode !== entry.paymentMode) {
-        const valid = ["cash", "upi", "bank"].includes(rawEditMode) ? rawEditMode : null;
+        const valid = ["cash", "upi", "bank", "other"].includes(rawEditMode) ? rawEditMode : null;
         changes.push({ field: "paymentMode", from: entry.paymentMode || "none", to: valid || "none" });
         entry.paymentMode = valid;
       }
@@ -1464,7 +1541,6 @@ async function handle(request, { params }) {
 
     // DELETE /api/entries/:id/permanent
     if (segments[2] === "permanent" && method === "DELETE") {
-      const actor = getActor(request);
       if (actor.role === "munim") {
         return json({ success: false, message: "Only Owner Desk can permanently delete ledger entries." }, 403);
       }
@@ -1486,7 +1562,13 @@ async function handle(request, { params }) {
     // PATCH /api/entries/:id/status
     if (segments[2] === "status" && method === "PATCH") {
       const { status } = await readBody(request);
-      if (!["pending", "paid", "overdue", "disputed", "partial"].includes(status)) {
+      if (status === "paid" && entry.type === "credit") {
+        return json({
+          success: false,
+          message: "Record a payment via POST /api/entries/:id/pay to mark a credit entry as paid.",
+        }, 400);
+      }
+      if (!["pending", "overdue", "disputed"].includes(status)) {
         return json({ success: false, message: "Invalid status value." }, 400);
       }
       entry.status = status;
@@ -1542,7 +1624,7 @@ async function handle(request, { params }) {
         amountPaise: rupeesToPaise(numPaid),
         remainingAmount: 0,
         type: "payment",
-        paymentMode: ["cash", "upi", "bank"].includes(paymentMethod) ? paymentMethod : "cash",
+        paymentMode: ["cash", "upi", "bank", "other"].includes(paymentMethod) ? paymentMethod : "cash",
         status: "paid",
         dueDate: null,
         note: `Payment via ${paymentMethod}`,
@@ -1592,13 +1674,26 @@ async function handle(request, { params }) {
     }
 
     const totalPending = parseFloat(customers.reduce((s, c) => s + (c.totalOwed || 0), 0).toFixed(2));
-    const credits = entries.filter((e) => e.type === "credit");
-    const totalIssued = credits.reduce((s, e) => s + e.amount, 0);
-    const totalRemaining = credits.reduce((s, e) => s + (e.remainingAmount ?? e.amount), 0);
-    const totalCollected = parseFloat(Math.max(0, totalIssued - totalRemaining).toFixed(2));
-    const collectionRate = totalIssued > 0 ? Math.round((totalCollected / totalIssued) * 100) : 0;
+    const totalAdvance = parseFloat(customers.reduce((s, c) => s + (c.advanceBalance || 0), 0).toFixed(2));
+    const activeCustSet = new Set(customers.map((c) => c._id));
+    const credits = entries.filter((e) => e.type === "credit" && (!e.customerId || activeCustSet.has(e.customerId)));
+    const payments = entries.filter((e) => e.type === "payment" && (!e.customerId || activeCustSet.has(e.customerId)));
+    const totalIssuedPaise = credits.reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+    const totalRemainingPaise = credits.reduce(
+      (s, e) => s + (e.remainingPaise ?? rupeesToPaise(e.remainingAmount ?? e.amount)),
+      0
+    );
+    const totalCollectedPaise = payments.reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+    const settledCreditPaise = Math.min(totalIssuedPaise, Math.max(0, totalIssuedPaise - totalRemainingPaise));
+    const totalCollected = paiseToRupees(totalCollectedPaise);
+    const collectionRate = totalIssuedPaise > 0
+      ? Math.min(100, Math.round((settledCreditPaise / totalIssuedPaise) * 100))
+      : 0;
     const highRiskCount = customers.filter((c) => c.riskScore === "high").length;
-    const overdueCustomerIds = new Set(entries.filter((e) => e.status === "overdue" && e.customerId).map((e) => e.customerId));
+    const nowMs = Date.now();
+    const overdueCustomerIds = new Set(
+      credits.filter((e) => e.customerId && isEntryOverdue(e, nowMs)).map((e) => e.customerId)
+    );
 
     if (segments[1] === "summary" && method === "GET") {
       const recentActivity = [...entries]
@@ -1613,7 +1708,7 @@ async function handle(request, { params }) {
             customer: name,
             avatar,
             type: e.type,
-            amount: e.amount,
+            amount: typeof e.amountPaise === "number" ? paiseToRupees(e.amountPaise) : e.amount,
             time: getRelativeTimeString(e.createdAt),
             note: e.note || (e.type === "credit" ? "Udhaar entry" : "Payment received"),
           };
@@ -1623,6 +1718,7 @@ async function handle(request, { params }) {
         success: true,
         data: {
           totalPending,
+          totalAdvance,
           totalCollected,
           collectionRate,
           highRiskCount,
@@ -1634,8 +1730,8 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "insights" && method === "GET") {
-      const oldestOverdue = entries
-        .filter((e) => e.status === "overdue" && e.customerId)
+      const oldestOverdue = credits
+        .filter((e) => e.customerId && isEntryOverdue(e, nowMs))
         .sort((a, b) => new Date(a.dueDate || a.createdAt) - new Date(b.dueDate || b.createdAt))[0];
 
       const aiInsights = [
@@ -1645,7 +1741,7 @@ async function handle(request, { params }) {
       ];
       if (oldestOverdue) {
         const cust = store.customers.find((c) => c._id === oldestOverdue.customerId);
-        const days = Math.max(1, Math.round((Date.now() - new Date(oldestOverdue.dueDate || oldestOverdue.createdAt).getTime()) / (1000 * 60 * 60 * 24)));
+        const days = Math.max(1, Math.round((nowMs - new Date(oldestOverdue.dueDate || oldestOverdue.createdAt).getTime()) / (1000 * 60 * 60 * 24)));
         aiInsights.unshift(`${cust?.name || "A customer"} has been overdue for ${days} day${days !== 1 ? "s" : ""}. Follow up today.`);
       } else {
         aiInsights.unshift("All customers are current, outstanding risk is low. Great work!");
@@ -1664,10 +1760,40 @@ async function handle(request, { params }) {
     }
 
     if (segments[1] === "business-summary" && method === "GET") {
-      const paymentsTotal = entries.filter((e) => e.type === "payment").reduce((s, e) => s + e.amount, 0);
+      const todayKey = toISTDateKey(new Date());
+      const weekStartKey = addDaysIST(-6, new Date());
+      const monthPrefix = todayKey.slice(0, 7);
+      const entryP = (e) => (typeof e.amountPaise === "number" ? Math.round(e.amountPaise) : rupeesToPaise(e.amount));
+      const remP = (e) =>
+        typeof e.remainingPaise === "number" ? Math.round(e.remainingPaise) : rupeesToPaise(e.remainingAmount ?? e.amount);
+
+      const todayP = payments.filter((e) => toISTDateKey(e.createdAt) === todayKey).reduce((s, e) => s + entryP(e), 0);
+      const weeklyP = payments
+        .filter((e) => {
+          const dk = toISTDateKey(e.createdAt);
+          return dk >= weekStartKey && dk <= todayKey;
+        })
+        .reduce((s, e) => s + entryP(e), 0);
+      const monthlyP = payments
+        .filter((e) => toISTDateKey(e.createdAt).startsWith(monthPrefix))
+        .reduce((s, e) => s + entryP(e), 0);
+
+      const monthCredits = credits.filter((e) => toISTDateKey(e.createdAt).startsWith(monthPrefix));
+      const monthlyIssuedP = monthCredits.reduce((s, e) => s + entryP(e), 0);
+      const monthlyRemainingP = monthCredits.reduce((s, e) => s + remP(e), 0);
+      const monthlySettledP = Math.min(monthlyIssuedP, Math.max(0, monthlyIssuedP - monthlyRemainingP));
+      const periodCollectionRate =
+        monthlyIssuedP > 0 ? Math.min(100, Math.round((monthlySettledP / monthlyIssuedP) * 100)) : 0;
+
       return json({
         success: true,
-        data: { todayCollection: paymentsTotal, weeklyCollection: paymentsTotal, monthlyCollection: paymentsTotal, pendingAmount: totalPending, collectionRate },
+        data: {
+          todayCollection: paiseToRupees(todayP),
+          weeklyCollection: paiseToRupees(weeklyP),
+          monthlyCollection: paiseToRupees(monthlyP),
+          pendingAmount: totalPending,
+          collectionRate: periodCollectionRate,
+        },
       });
     }
 
@@ -1675,18 +1801,64 @@ async function handle(request, { params }) {
       if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       const body = await readBody(request);
       const targetDate = body?.date || toISTDateKey(new Date());
-      const branchKey = branchIdForCreate(request, store, userId, body?.branchId);
-      const countedVal = Number(body?.countedDrawerCash ?? body?.countedCash ?? 0);
-      const expectedVal = Number(body?.expectedDrawerCash ?? 0);
+      const rawBranch = body?.branchId || request.headers.get("x-branch-id");
+      let branchKey = null;
+      let scopedEntries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+      if (rawBranch && rawBranch !== "all") {
+        if (rawBranch === "main") {
+          branchKey = null;
+          scopedEntries = scopedEntries.filter((e) => !e.branchId);
+        } else {
+          const found = store.branches.find((b) => b._id === rawBranch && b.userId === userId && b.isActive !== false);
+          if (!found) return json({ success: false, message: "Branch not found." }, 404);
+          branchKey = found._id;
+          scopedEntries = scopedEntries.filter((e) => e.branchId === found._id);
+        }
+      }
+      const dayEntries = scopedEntries.filter((e) => toISTDateKey(e.createdAt) === targetDate);
+      const sumByPaise = (fn) =>
+        dayEntries.filter(fn).reduce((s, e) => s + (typeof e.amountPaise === "number" ? Math.round(e.amountPaise) : rupeesToPaise(e.amount)), 0);
+
+      const rawOpening = Number(body?.openingCash ?? body?.openingFloat ?? 0);
+      const openingCashPaise = Number.isFinite(rawOpening) && rawOpening > 0 ? rupeesToPaise(rawOpening) : 0;
+      const cashReceivedPaise = sumByPaise((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash");
+      const upiReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "upi");
+      const bankReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "bank");
+      const otherReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "other");
+      const udhaarGivenPaise = sumByPaise((e) => e.type === "credit");
+      const cashbookInPaise = sumByPaise((e) => e.type === "cashbook_in");
+      const cashbookOutPaise = sumByPaise((e) => e.type === "cashbook_out");
+      const expectedDrawerCashPaise = openingCashPaise + cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
+
+      const rawCounted = body?.countedDrawerCash ?? body?.countedCash;
+      const countedVal = rawCounted !== undefined && rawCounted !== null ? Number(rawCounted) : paiseToRupees(expectedDrawerCashPaise);
+      const countedDrawerCashPaise = Number.isFinite(countedVal) ? Math.max(0, rupeesToPaise(countedVal)) : expectedDrawerCashPaise;
+      const variancePaise = countedDrawerCashPaise - expectedDrawerCashPaise;
+      const rawNote = body?.note ?? body?.notes;
+      const note = rawNote && String(rawNote).trim() ? String(rawNote).trim().slice(0, 500) : null;
+
       const snapshot = {
         _id: makeId(),
         userId,
         branchId: branchKey,
         date: targetDate,
-        countedCash: Number.isFinite(countedVal) ? countedVal : 0,
-        expectedDrawerCash: Number.isFinite(expectedVal) ? expectedVal : 0,
-        variance: (Number.isFinite(countedVal) ? countedVal : 0) - (Number.isFinite(expectedVal) ? expectedVal : 0),
+        openingCashPaise,
+        openingCash: paiseToRupees(openingCashPaise),
+        cashReceivedPaise,
+        upiReceivedPaise,
+        bankReceivedPaise,
+        otherReceivedPaise,
+        udhaarGivenPaise,
+        cashbookInPaise,
+        cashbookOutPaise,
+        expectedDrawerCashPaise,
+        countedDrawerCashPaise,
+        variancePaise,
+        countedCash: paiseToRupees(countedDrawerCashPaise),
+        expectedDrawerCash: paiseToRupees(expectedDrawerCashPaise),
+        variance: paiseToRupees(variancePaise),
         denominations: body?.denominations || {},
+        note,
         closedBy: actor.name,
         closedAt: new Date().toISOString(),
       };
@@ -1701,34 +1873,60 @@ async function handle(request, { params }) {
     if (segments[1] === "galla-close" && method === "GET") {
       if (actor.role === "munim") return json({ success: false, message: "Owner access required." }, 403);
       const targetDate = url.searchParams.get("date") || toISTDateKey(new Date());
-      const branchKey = branchIdForCreate(request, store, userId, url.searchParams.get("branchId"));
-      const dayEntries = entries
+      const rawBranch = url.searchParams.get("branchId") || request.headers.get("x-branch-id");
+      let branchKey = null;
+      let branchLabel = "all";
+      let scopedEntries = store.entries.filter((e) => e.userId === userId && !e.deletedAt);
+      if (rawBranch && rawBranch !== "all") {
+        if (rawBranch === "main") {
+          branchKey = null;
+          branchLabel = "main";
+          scopedEntries = scopedEntries.filter((e) => !e.branchId);
+        } else {
+          const found = store.branches.find((b) => b._id === rawBranch && b.userId === userId && b.isActive !== false);
+          if (!found) return json({ success: false, message: "Branch not found." }, 404);
+          branchKey = found._id;
+          branchLabel = found._id;
+          scopedEntries = scopedEntries.filter((e) => e.branchId === found._id);
+        }
+      }
+      const dayEntries = scopedEntries
         .filter((e) => toISTDateKey(e.createdAt) === targetDate)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-      const sumBy = (fn) => dayEntries.filter(fn).reduce((s, e) => s + Number(e.amount || 0), 0);
-      const cashReceived = sumBy((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash");
-      const upiReceived = sumBy((e) => e.type === "payment" && e.paymentMode === "upi");
-      const bankReceived = sumBy((e) => e.type === "payment" && e.paymentMode === "bank");
-      const udhaarGiven = sumBy((e) => e.type === "credit");
-      const cashbookIn = sumBy((e) => e.type === "cashbook_in");
-      const cashbookOut = sumBy((e) => e.type === "cashbook_out");
-      const expectedDrawerCash = cashReceived + cashbookIn - cashbookOut;
+      const sumByPaise = (fn) =>
+        dayEntries.filter(fn).reduce((s, e) => s + (typeof e.amountPaise === "number" ? Math.round(e.amountPaise) : rupeesToPaise(e.amount)), 0);
+      const cashReceivedPaise = sumByPaise((e) => e.type === "payment" && (e.paymentMode || "cash") === "cash");
+      const upiReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "upi");
+      const bankReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "bank");
+      const otherReceivedPaise = sumByPaise((e) => e.type === "payment" && e.paymentMode === "other");
+      const udhaarGivenPaise = sumByPaise((e) => e.type === "credit");
+      const cashbookInPaise = sumByPaise((e) => e.type === "cashbook_in");
+      const cashbookOutPaise = sumByPaise((e) => e.type === "cashbook_out");
       const snapshot =
         store.gallaSnapshots.find((s) => s.userId === userId && s.date === targetDate && (s.branchId || null) === branchKey) || null;
+      const openingCashPaise =
+        typeof snapshot?.openingCashPaise === "number"
+          ? Math.round(snapshot.openingCashPaise)
+          : rupeesToPaise(snapshot?.openingCash || 0);
+      const expectedDrawerCashPaise = openingCashPaise + cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
 
       return json({
         success: true,
         data: {
           date: targetDate,
-          cashReceived,
-          upiReceived,
-          bankReceived,
-          udhaarGiven,
-          cashbookIn,
-          cashbookOut,
-          expectedDrawerCash,
-          totalCollected: cashReceived + upiReceived + bankReceived,
+          branchId: branchLabel,
+          openingCash: paiseToRupees(openingCashPaise),
+          cashReceived: paiseToRupees(cashReceivedPaise),
+          upiReceived: paiseToRupees(upiReceivedPaise),
+          bankReceived: paiseToRupees(bankReceivedPaise),
+          otherReceived: paiseToRupees(otherReceivedPaise),
+          udhaarGiven: paiseToRupees(udhaarGivenPaise),
+          creditGiven: paiseToRupees(udhaarGivenPaise),
+          cashbookIn: paiseToRupees(cashbookInPaise),
+          cashbookOut: paiseToRupees(cashbookOutPaise),
+          expectedDrawerCash: paiseToRupees(expectedDrawerCashPaise),
+          totalCollected: paiseToRupees(cashReceivedPaise + upiReceivedPaise + bankReceivedPaise + otherReceivedPaise),
           count: dayEntries.length,
           snapshot,
           entries: dayEntries.map(populateEntry),
@@ -1901,14 +2099,15 @@ async function handle(request, { params }) {
       if (!num || isNaN(num) || num <= 0) {
         return json({ success: false, message: "amount must be positive." }, 400);
       }
-      const actor = getActor(request);
       const now = new Date().toISOString();
+      const supPaise = rupeesToPaise(num);
       const entry = {
         _id: makeId(),
         userId,
         supplierId: supId,
         type,
-        amount: num,
+        amount: paiseToRupees(supPaise),
+        amountPaise: supPaise,
         note: note || (type === "purchase" ? "Stock purchase bill" : "Supplier payment"),
         paymentMode: type === "payment" ? paymentMode || "bank" : null,
         invoiceRef: invoiceRef || null,
@@ -1918,6 +2117,27 @@ async function handle(request, { params }) {
       store.supplierEntries.push(entry);
       supplier.totalPayable = selfHealSupplierBalances(supId);
       return json({ success: true, data: { entry, supplier } }, 201);
+    }
+
+    if (segments.length === 2 && method === "PATCH") {
+      const body = await readBody(request);
+      if (body.name !== undefined) {
+        if (!String(body.name).trim()) return json({ success: false, message: "Supplier name is required." }, 400);
+        supplier.name = String(body.name).trim().slice(0, 120);
+      }
+      if (body.phone !== undefined) {
+        if (body.phone && String(body.phone).trim()) {
+          const normalized = normalizeIndianPhone10(body.phone);
+          if (!normalized) return json({ success: false, message: "Enter a valid 10-digit Indian mobile number." }, 400);
+          supplier.phone = normalized;
+        } else {
+          supplier.phone = null;
+        }
+      }
+      if (body.category !== undefined) supplier.category = String(body.category).trim().slice(0, 60) || "Wholesale";
+      if (body.dueDate !== undefined) supplier.dueDate = body.dueDate || null;
+      supplier.updatedAt = new Date().toISOString();
+      return json({ success: true, data: supplier });
     }
 
     if (segments.length === 2 && method === "DELETE") {
@@ -1975,13 +2195,31 @@ async function handle(request, { params }) {
     if (!item) return json({ success: false, message: "Catalog item not found." }, 404);
     if (method === "PATCH") {
       const body = await readBody(request);
-      if (body.name !== undefined) item.name = String(body.name).trim();
-      if (body.rate !== undefined) item.rate = Number(body.rate);
-      if (body.unit !== undefined) item.unit = String(body.unit).trim();
+      if (body.name !== undefined) {
+        const cleanName = String(body.name).trim().slice(0, 120);
+        if (!cleanName) return json({ success: false, message: "Item name cannot be empty." }, 400);
+        item.name = cleanName;
+      }
+      if (body.rate !== undefined) {
+        const nextRate = Number(body.rate);
+        if (!Number.isFinite(nextRate) || nextRate <= 0) {
+          return json({ success: false, message: "Rate must be a positive number." }, 400);
+        }
+        item.rate = nextRate;
+      }
+      if (body.unit !== undefined) item.unit = String(body.unit).trim() || "pcs";
       if (body.category !== undefined) item.category = String(body.category).trim() || "General";
-      if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty));
-      if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta));
-      if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold));
+      if (body.stockQty !== undefined) {
+        const nextQty = Number(body.stockQty);
+        if (!Number.isFinite(nextQty)) return json({ success: false, message: "Invalid stock quantity." }, 400);
+        item.stockQty = Math.max(0, nextQty);
+      }
+      if (body.stockDelta !== undefined) {
+        const delta = Number(body.stockDelta);
+        if (!Number.isFinite(delta)) return json({ success: false, message: "Invalid stock change." }, 400);
+        item.stockQty = Math.max(0, Number(item.stockQty || 0) + delta);
+      }
+      if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold) || 0);
       if (body.barcode !== undefined) item.barcode = body.barcode && String(body.barcode).trim() ? String(body.barcode).trim().slice(0, 80) : null;
       if (body.batchNo !== undefined) item.batchNo = body.batchNo && String(body.batchNo).trim() ? String(body.batchNo).trim().slice(0, 40) : null;
       if (body.expiryDate !== undefined) {
@@ -2159,14 +2397,16 @@ async function handle(request, { params }) {
       const deliveredDays = Object.values(sub.deliveryLog || {}).filter((v) => v === "delivered").length;
       if (deliveredDays === 0) return json({ success: false, message: "No delivered days to bill yet." }, 400);
       const billAmt = deliveredDays * Number(sub.dailyRate || 0);
+      const billPaise = rupeesToPaise(billAmt);
       const now = new Date().toISOString();
-      const actor = getActor(request);
       const entry = {
         _id: makeId(),
         userId,
         customerId: sub.customerId,
-        amount: billAmt,
-        remainingAmount: billAmt,
+        amount: paiseToRupees(billPaise),
+        amountPaise: billPaise,
+        remainingAmount: paiseToRupees(billPaise),
+        remainingPaise: billPaise,
         type: "credit",
         paymentMode: null,
         status: "pending",

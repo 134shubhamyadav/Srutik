@@ -257,7 +257,9 @@ export default function SrutikAIPage() {
     }
   };
 
-  const repaymentRate = shopSnapshot?.portfolioHealth?.avgRepaymentProbability;
+  const repaymentRate =
+    shopSnapshot?.portfolioHealth?.collectionRate ??
+    shopSnapshot?.portfolioHealth?.avgRepaymentProbability;
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] pb-32 lg:pb-12 pt-6 px-4 sm:px-6">

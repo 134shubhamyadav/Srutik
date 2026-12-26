@@ -57,6 +57,10 @@ export default function GallaClosePage() {
       const res = await apiClient.getGallaClose(selectedDate);
       if (res?.success && res?.data) {
         setData(res.data);
+        const snap = res.data.snapshot;
+        const savedOpening = snap?.openingCash ?? (snap?.openingCashPaise ? snap.openingCashPaise / 100 : res.data.openingCash);
+        setOpeningFloat(savedOpening !== undefined && savedOpening !== null ? String(savedOpening) : "0");
+        setNotes(snap?.note || snap?.notes || "");
       }
     } catch {
       setData(null);
@@ -97,8 +101,12 @@ export default function GallaClosePage() {
     [counts]
   );
 
-  const openingNum = parseFloat(openingFloat) || 0;
-  const expectedClosing = openingNum + Number(data?.expectedDrawerCash || 0);
+  const openingNum = Math.max(0, parseFloat(openingFloat) || 0);
+  const expectedClosing =
+    openingNum +
+    Number(data?.cashReceived || 0) +
+    Number(data?.cashbookIn || 0) -
+    Number(data?.cashbookOut || 0);
   const variance = physicalTotal - expectedClosing;
 
   const handleSaveSnapshot = async () => {
@@ -123,10 +131,12 @@ export default function GallaClosePage() {
         await apiClient.saveGallaSnapshot({
           date,
           branchId: activeBranchId !== "all" ? activeBranchId : undefined,
+          openingCash: openingNum,
           countedDrawerCash: physicalTotal,
           countedCash: physicalTotal,
           expectedDrawerCash: expectedClosing,
           denominations: counts,
+          note: notes.trim() || undefined,
         });
         refreshBranches?.();
       }
@@ -235,14 +245,18 @@ export default function GallaClosePage() {
               <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
                 ₹{Number(data?.bankReceived || 0).toLocaleString("en-IN")}
               </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">NEFT / IMPS / Cheque</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {Number(data?.otherReceived || 0) > 0
+                  ? `NEFT / IMPS · +Other ₹${Number(data.otherReceived).toLocaleString("en-IN")}`
+                  : "NEFT / IMPS / Cheque"}
+              </p>
             </Card>
             <Card className="p-4">
               <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-normal text-slate-600">
                 <TrendingDown size={13} /> Udhaar Given
               </div>
               <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
-                ₹{Number(data?.creditGiven || 0).toLocaleString("en-IN")}
+                ₹{Number(data?.udhaarGiven ?? data?.creditGiven ?? 0).toLocaleString("en-IN")}
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5">
                 Expenses ₹{Number(data?.cashbookOut || 0).toLocaleString("en-IN")}

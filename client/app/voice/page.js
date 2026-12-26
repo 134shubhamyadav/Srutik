@@ -494,33 +494,55 @@ export default function VoicePage() {
         const nextParsed = {
           customer: resultData.customerName || "",
           amount: resultData.amount ? String(resultData.amount) : "",
-          type: resultData.type || "credit",
+          type: ["credit", "payment", "cashbook_in", "cashbook_out"].includes(resultData.type)
+            ? resultData.type
+            : "",
           paymentMode: resultData.paymentMode || "cash",
           dueDate: resultData.dueDate || "",
           note: resultData.note || "",
           confidence: Math.round((resultData.confidence || 0.8) * 100),
           raw: trimmed,
           isSupplierIntent,
+          needsClarification: Boolean(resultData.needsClarification),
+          isQuery: Boolean(resultData.isQuery),
+          isMultiEntry: Boolean(resultData.isMultiEntry),
+          clarificationMessage:
+            resultData.clarificationMessage ||
+            resultData.message ||
+            resultData.reply ||
+            "",
         };
         setParsed(nextParsed);
-        localStorage.setItem(
-          "voice_intent",
-          JSON.stringify({
-            customer: nextParsed.customer,
-            amount: Number(nextParsed.amount) || 0,
-            type: nextParsed.type,
-            paymentMode: nextParsed.type === "credit" ? null : nextParsed.paymentMode,
-            dueDate: nextParsed.dueDate || null,
-            note: nextParsed.note,
-            confidence: nextParsed.confidence,
-            raw: nextParsed.raw,
-          })
-        );
+        const canProceed =
+          !nextParsed.isQuery &&
+          !nextParsed.isMultiEntry &&
+          Boolean(nextParsed.type) &&
+          Number(nextParsed.amount) > 0 &&
+          (nextParsed.type.startsWith("cashbook") || Boolean(nextParsed.customer.trim()));
+        if (canProceed) {
+          localStorage.setItem(
+            "voice_intent",
+            JSON.stringify({
+              customer: nextParsed.customer,
+              amount: Number(nextParsed.amount) || 0,
+              type: nextParsed.type,
+              paymentMode: nextParsed.type === "credit" ? null : nextParsed.paymentMode,
+              dueDate: nextParsed.dueDate || null,
+              note: nextParsed.note,
+              confidence: nextParsed.confidence,
+              raw: nextParsed.raw,
+            })
+          );
+        }
         if (typeof navigator !== "undefined" && navigator.vibrate) {
           navigator.vibrate(25);
         }
-        speakFeedback(resultData);
+        if (canProceed) {
+          speakFeedback(resultData);
+        }
         if (
+          canProceed &&
+          !nextParsed.needsClarification &&
           typeof window !== "undefined" &&
           localStorage.getItem("srutik_voice_confirm") === "false"
         ) {
@@ -662,7 +684,15 @@ export default function VoicePage() {
     parseAndPresent(manualText.trim());
   };
 
+  const isParsedReady =
+    !parsed.isQuery &&
+    !parsed.isMultiEntry &&
+    ["credit", "payment", "cashbook_in", "cashbook_out"].includes(parsed.type) &&
+    Number(parsed.amount) > 0 &&
+    (parsed.type.startsWith("cashbook") || Boolean(String(parsed.customer || "").trim()));
+
   const handleConfirm = () => {
+    if (!isParsedReady) return;
     localStorage.setItem(
       "voice_intent",
       JSON.stringify({
@@ -852,10 +882,30 @@ export default function VoicePage() {
             )}
             {state === "done" && (
               <>
-                <h2 className="text-2xl font-bold font-display text-emerald-700 dark:text-emerald-400 mb-1">
-                  {t.extracted}
+                <h2
+                  className={`text-2xl font-bold font-display mb-1 ${
+                    batchItems.length > 0 || isParsedReady
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-amber-600 dark:text-amber-400"
+                  }`}
+                >
+                  {batchItems.length > 0 || isParsedReady
+                    ? t.extracted
+                    : parsed.isQuery
+                    ? "Not a Ledger Entry"
+                    : parsed.isMultiEntry
+                    ? "Multiple Entries Detected"
+                    : "Needs Clarification"}
                 </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{t.subExtracted}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {batchItems.length > 0 || isParsedReady
+                    ? t.subExtracted
+                    : parsed.isQuery
+                    ? "This sounds like a question, not a credit or payment entry. Speak a ledger entry instead."
+                    : parsed.isMultiEntry
+                    ? "Please record one transaction at a time or separate them clearly."
+                    : "Please select the entry type and fill in the missing customer or amount before saving."}
+                </p>
               </>
             )}
           </motion.div>
@@ -1016,6 +1066,33 @@ export default function VoicePage() {
               </button>
             </div>
 
+            {(parsed.isQuery || parsed.isMultiEntry || parsed.needsClarification || !isParsedReady) && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-medium text-amber-800 dark:text-amber-200 space-y-1">
+                <p className="font-bold">
+                  {parsed.isQuery
+                    ? "Could not save this as a ledger entry."
+                    : parsed.isMultiEntry
+                    ? "Multiple transactions detected in one phrase."
+                    : "Missing or unclear details:"}
+                </p>
+                {!parsed.isQuery && !parsed.isMultiEntry && (
+                  <p>
+                    {[
+                      !parsed.type ? "choose entry type (Udhaar / Jama / Bikri / Kharch)" : null,
+                      !(Number(parsed.amount) > 0) ? "enter a positive amount" : null,
+                      parsed.type && !parsed.type.startsWith("cashbook") && !String(parsed.customer || "").trim()
+                        ? "enter the customer name"
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") ||
+                      parsed.clarificationMessage ||
+                      "Please double-check all fields before saving."}
+                  </p>
+                )}
+              </div>
+            )}
+
             {parsed.isSupplierIntent && (
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1130,7 +1207,8 @@ export default function VoicePage() {
               </button>
               <button
                 onClick={handleConfirm}
-                className="flex-1 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                disabled={!isParsedReady}
+                className="flex-1 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Check size={16} /> {t.saveDetails}
               </button>

@@ -448,24 +448,15 @@ export default function CustomerDetail() {
           console.warn("Could not fetch reminders history");
         }
 
-        // Calculate cycle-based active/settled balances
-        const unpaidCredits = txs.filter(tx => tx.type === 'credit' && tx.status !== 'paid');
-        let pendingBal = c.totalOwed || 0;
-        let paidBal = 0;
-        let totalCreditBal = 0;
-
-        if (unpaidCredits.length > 0) {
-          totalCreditBal = unpaidCredits.reduce((sum, tx) => sum + tx.amount, 0);
-          paidBal = Math.max(0, totalCreditBal - pendingBal);
-        } else {
-          // All credits are paid, show the most recent credit's details as the last settled cycle
-          const creditTxs = txs.filter(tx => tx.type === 'credit');
-          if (creditTxs.length > 0) {
-            const lastCredit = creditTxs[0]; // transactions are sorted newest first
-            totalCreditBal = lastCredit.amount;
-            paidBal = lastCredit.amount;
-          }
-        }
+        // True accounting totals across all active ledger entries (includes standalone & advance payments)
+        const pendingBal = Number(c.totalOwed || 0);
+        const advanceBal = Number(c.advanceBalance || 0);
+        const totalCreditBal = txs
+          .filter((tx) => tx.type === "credit")
+          .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+        const paidBal = txs
+          .filter((tx) => tx.type === "payment")
+          .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
 
         setCustomer({
           id: c._id,
@@ -474,6 +465,7 @@ export default function CustomerDetail() {
           avatar: initials,
           color: "from-[#4285F4] to-indigo-650",
           pending: pendingBal,
+          advanceBalance: advanceBal,
           totalPaid: paidBal,
           totalCredit: totalCreditBal,
           creditLimit: Number(c.creditLimit || 10000),
@@ -740,11 +732,18 @@ export default function CustomerDetail() {
 
       <div className="px-4 sm:px-5 pt-5 max-w-4xl mx-auto">
         {/* Balance cards */}
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-3 gap-2.5 sm:gap-3 mb-5">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`grid ${customer.advanceBalance > 0 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"} gap-2.5 sm:gap-3 mb-5`}
+        >
           {[
             { label: t("custToCollect", "To Collect"), val: `₹${customer.pending.toLocaleString("en-IN")}`, color: "text-red-600", bg: "bg-red-50 border-red-200" },
             { label: t("collected", "Collected"), val: `₹${customer.totalPaid.toLocaleString("en-IN")}`, color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/30" },
             { label: t("custTotalCredit", "Total Credit"), val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
+            ...(customer.advanceBalance > 0
+              ? [{ label: "Advance", val: `₹${customer.advanceBalance.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-300", bg: "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40" }]
+              : []),
           ].map(({ label, val, color, bg }) => (
             <div key={label} className={`rounded-2xl px-2 py-3 sm:p-3 border text-center min-w-0 ${bg}`}>
               <p className={`text-sm font-bold font-display tabular-nums leading-tight truncate ${color}`}>{val}</p>
@@ -772,12 +771,15 @@ export default function CustomerDetail() {
         {/* Primary Actions */}
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }} className="grid grid-cols-3 gap-2 mb-3.5">
           <button
+            type="button"
             onClick={handleWhatsAppReminder}
-            className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            style={{ backgroundColor: "#059669", color: "#ffffff" }}
+            className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
           </button>
           <button
+            type="button"
             onClick={() => {
               setPaymentAmount("");
               setPaymentNotes("");
@@ -785,11 +787,13 @@ export default function CustomerDetail() {
               setEntryType("payment");
               setIsRecordingPayment(true);
             }}
-            className="py-3 px-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            style={{ backgroundColor: "#1D4ED8", color: "#ffffff" }}
+            className="py-3 px-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <IndianRupee size={13} className="shrink-0" /> {t("custGotPayment", "Got Payment")}
           </button>
           <button
+            type="button"
             onClick={() => {
               setPaymentAmount("");
               setPaymentNotes("");
@@ -797,7 +801,8 @@ export default function CustomerDetail() {
               setEntryType("credit");
               setIsRecordingPayment(true);
             }}
-            className="py-3 px-2 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            style={{ backgroundColor: "#DC2626", color: "#ffffff" }}
+            className="py-3 px-2 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <TrendingDown size={13} className="shrink-0" /> {t("custGiveUdhaar", "Give Udhaar")}
           </button>
@@ -1101,20 +1106,21 @@ export default function CustomerDetail() {
       {/* Edit Drawer slide-up */}
       <AnimatePresence>
         {isEditing && (
-          <>
+          <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
-              animate={{ opacity: 0.3 }}
+              animate={{ opacity: 0.45 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsEditing(false)}
-              className="fixed inset-0 bg-black z-55"
+              className="fixed inset-0 bg-black"
             />
             <motion.div
-              initial={{ y: "100%", x: "-50%" }}
-              animate={{ y: 0, x: "-50%" }}
-              exit={{ y: "100%", x: "-50%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 220 }}
-              className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 z-60 shadow-2xl border border-slate-100 dark:border-slate-800/80 max-h-[85vh] overflow-y-auto"
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              transition={{ type: "spring", damping: 28, stiffness: 260 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-100 dark:border-slate-800/80 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">Edit Customer Details</h3>
@@ -1165,27 +1171,28 @@ export default function CustomerDetail() {
                 </button>
               </div>
             </motion.div>
-          </>
+          </div>
         )}
       </AnimatePresence>
 
       {/* Cash Payment Drawer slide-up */}
       <AnimatePresence>
         {isRecordingPayment && (
-          <>
+          <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
-              animate={{ opacity: 0.3 }}
+              animate={{ opacity: 0.45 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsRecordingPayment(false)}
-              className="fixed inset-0 bg-black z-55"
+              className="fixed inset-0 bg-black"
             />
             <motion.div
-              initial={{ y: "100%", x: "-50%" }}
-              animate={{ y: 0, x: "-50%" }}
-              exit={{ y: "100%", x: "-50%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 220 }}
-              className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 z-60 shadow-2xl border border-slate-100 dark:border-slate-800/80 max-h-[85vh] overflow-y-auto"
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              transition={{ type: "spring", damping: 28, stiffness: 260 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-100 dark:border-slate-800/80 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">
@@ -1279,27 +1286,28 @@ export default function CustomerDetail() {
                 </button>
               </div>
             </motion.div>
-          </>
+          </div>
         )}
       </AnimatePresence>
 
       {/* Slide-Up Message Review & Verification Drawer */}
       <AnimatePresence>
         {isReminderOpen && (
-          <>
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
-              animate={{ opacity: 0.3 }}
+              animate={{ opacity: 0.45 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsReminderOpen(false)}
-              className="fixed inset-0 bg-black z-45"
+              className="fixed inset-0 bg-black"
             />
             <motion.div
-              initial={{ y: "100%", x: "-50%" }}
-              animate={{ y: 0, x: "-50%" }}
-              exit={{ y: "100%", x: "-50%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 220 }}
-              className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 z-50 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] overflow-y-auto"
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              transition={{ type: "spring", damping: 28, stiffness: 260 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">Verify Reminder Message</h3>
@@ -1351,7 +1359,7 @@ export default function CustomerDetail() {
                 </button>
               </div>
             </motion.div>
-          </>
+          </div>
         )}
       </AnimatePresence>
 

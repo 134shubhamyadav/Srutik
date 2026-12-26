@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Truck, Plus, ArrowUpRight, ArrowDownLeft, X, CheckCircle2, Phone } from "lucide-react";
+import { Truck, Plus, ArrowUpRight, ArrowDownLeft, X, CheckCircle2, Phone, Search, Pencil } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { PageHeader, Card, StatsCard, Loader } from "@/components/ui";
 import { useT } from "@/lib/i18n";
@@ -14,11 +14,15 @@ export default function SuppliersPage() {
   const { user, loading: authLoading } = useAuth();
   const { t } = useT();
   const [suppliers, setSuppliers] = useState([]);
+  const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [newSup, setNewSup] = useState({ name: "", phone: "", category: "Wholesale", dueDate: "" });
+  const [editingSup, setEditingSup] = useState(null);
+  const [editError, setEditError] = useState("");
+  const [formError, setFormError] = useState("");
   const [entryForm, setEntryForm] = useState({ type: "purchase", amount: "", note: "", invoiceRef: "" });
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
@@ -46,6 +50,17 @@ export default function SuppliersPage() {
     loadSuppliers();
   }, [authLoading, user?.id, user?._id]);
 
+  const filteredSuppliers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return suppliers;
+    return suppliers.filter(
+      (s) =>
+        String(s.name || "").toLowerCase().includes(q) ||
+        String(s.category || "").toLowerCase().includes(q) ||
+        String(s.phone || "").toLowerCase().includes(q)
+    );
+  }, [suppliers, search]);
+
   const selectSupplier = async (id) => {
     setSelectedId(id);
     const det = await apiClient.getSupplierDetails(id);
@@ -55,6 +70,7 @@ export default function SuppliersPage() {
   const handleCreateSupplier = async (e) => {
     e.preventDefault();
     if (!newSup.name.trim() || busy) return;
+    setFormError("");
     setBusy(true);
     try {
       const res = await apiClient.createSupplier(newSup);
@@ -64,7 +80,38 @@ export default function SuppliersPage() {
         setToast("Supplier added.");
         setTimeout(() => setToast(""), 2500);
         await loadSuppliers(res.data._id);
+      } else {
+        setFormError(res?.message || "Could not add supplier.");
       }
+    } catch (err) {
+      setFormError(err.message || "Could not add supplier.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateSupplier = async (e) => {
+    e.preventDefault();
+    if (!editingSup || !editingSup.name.trim() || busy) return;
+    setEditError("");
+    setBusy(true);
+    try {
+      const res = await apiClient.updateSupplier(editingSup._id, {
+        name: editingSup.name.trim(),
+        phone: editingSup.phone.trim() || null,
+        category: editingSup.category.trim() || "Wholesale",
+        dueDate: editingSup.dueDate || null,
+      });
+      if (res?.success) {
+        setEditingSup(null);
+        setToast("Supplier updated.");
+        setTimeout(() => setToast(""), 2500);
+        await loadSuppliers(editingSup._id);
+      } else {
+        setEditError(res?.message || "Could not update supplier.");
+      }
+    } catch (err) {
+      setEditError(err.message || "Could not update supplier.");
     } finally {
       setBusy(false);
     }
@@ -105,7 +152,10 @@ export default function SuppliersPage() {
           }}
           action={
             <button
-              onClick={() => setShowAdd(true)}
+              onClick={() => {
+                setFormError("");
+                setShowAdd(true);
+              }}
               className="px-3.5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <Plus size={15} /> Add Supplier
@@ -142,44 +192,61 @@ export default function SuppliersPage() {
           />
         </div>
 
+        <div className="relative">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search wholesalers by name, category, or phone..."
+            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+          />
+        </div>
+
         {loading ? (
           <Loader />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left Supplier List */}
             <div className="lg:col-span-5 space-y-2.5">
-              {suppliers.map((sp) => (
-                <Card
-                  key={sp._id}
-                  onClick={() => selectSupplier(sp._id)}
-                  className={`p-4 transition-all ${
-                    selectedId === sp._id
-                      ? "ring-2 ring-[#1D4ED8]/50 border-[#1D4ED8]"
-                      : "hover:border-slate-300 dark:hover:border-slate-700"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{sp.name}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {sp.category || "Wholesale"} {sp.dueDate ? `· Due ${sp.dueDate}` : ""}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p
-                        className={`text-sm font-bold tabular-nums ${
-                          sp.totalPayable > 0
-                            ? "text-red-600"
-                            : "text-emerald-700 dark:text-emerald-400"
-                        }`}
-                      >
-                        ₹{Number(sp.totalPayable || 0).toLocaleString("en-IN")}
-                      </p>
-                      <p className="text-[11px] text-slate-500">{sp.totalPayable > 0 ? t("toPayTitle", "To Pay") : "Settled"}</p>
-                    </div>
-                  </div>
+              {filteredSuppliers.length === 0 ? (
+                <Card className="p-6 text-center text-xs text-slate-500">
+                  {suppliers.length === 0 ? "No suppliers added yet." : "No matching wholesalers found."}
                 </Card>
-              ))}
+              ) : (
+                filteredSuppliers.map((sp) => (
+                  <Card
+                    key={sp._id}
+                    onClick={() => selectSupplier(sp._id)}
+                    className={`p-4 transition-all ${
+                      selectedId === sp._id
+                        ? "ring-2 ring-[#1D4ED8]/50 border-[#1D4ED8]"
+                        : "hover:border-slate-300 dark:hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{sp.name}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {sp.category || "Wholesale"} {sp.dueDate ? `· Due ${sp.dueDate}` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p
+                          className={`text-sm font-bold tabular-nums ${
+                            sp.totalPayable > 0
+                              ? "text-red-600"
+                              : "text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
+                          ₹{Number(sp.totalPayable || 0).toLocaleString("en-IN")}
+                        </p>
+                        <p className="text-[11px] text-slate-500">{sp.totalPayable > 0 ? t("toPayTitle", "To Pay") : "Settled"}</p>
+                      </div>
+                    </div>
+                  </Card>
+                ))
+              )}
             </div>
 
             {/* Right Ledger + Entry Creator */}
@@ -187,8 +254,29 @@ export default function SuppliersPage() {
               {detail?.supplier ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900 dark:text-white">{detail.supplier.name}</h2>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base font-bold text-slate-900 dark:text-white break-words [overflow-wrap:anywhere]">
+                          {detail.supplier.name}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditError("");
+                            setEditingSup({
+                              _id: detail.supplier._id,
+                              name: detail.supplier.name || "",
+                              category: detail.supplier.category || "Wholesale",
+                              phone: detail.supplier.phone || "",
+                              dueDate: detail.supplier.dueDate || "",
+                            });
+                          }}
+                          aria-label="Edit supplier"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#1D4ED8] hover:bg-blue-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
                         {detail.supplier.category}
                         {detail.supplier.phone && (
@@ -265,7 +353,7 @@ export default function SuppliersPage() {
 
                   <div className="space-y-2">
                     <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 tracking-normal">
-                      Bill & Payment History
+                      Bill &amp; Payment History
                     </h3>
                     {(detail.entries || []).map((tx) => {
                       const isPurchase = tx.type === "purchase";
@@ -321,6 +409,11 @@ export default function SuppliersPage() {
                 <X size={16} />
               </button>
             </div>
+            {formError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+                {formError}
+              </div>
+            )}
             <input
               type="text"
               required
@@ -346,9 +439,64 @@ export default function SuppliersPage() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
+              className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               Save Supplier
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Supplier Modal */}
+      {editingSup && (
+        <div
+          onClick={() => setEditingSup(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUpdateSupplier}
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Wholesaler / Supplier</h3>
+              <button type="button" onClick={() => setEditingSup(null)} className="p-1.5 text-slate-400 cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            {editError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+                {editError}
+              </div>
+            )}
+            <input
+              type="text"
+              required
+              placeholder="Wholesaler / Agency Name"
+              value={editingSup.name}
+              onChange={(e) => setEditingSup((s) => ({ ...s, name: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+            />
+            <input
+              type="text"
+              placeholder="Category"
+              value={editingSup.category}
+              onChange={(e) => setEditingSup((s) => ({ ...s, category: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+            />
+            <input
+              type="tel"
+              placeholder="10-digit Phone (optional)"
+              value={editingSup.phone}
+              onChange={(e) => setEditingSup((s) => ({ ...s, phone: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {busy ? "Saving..." : "Save Changes"}
             </button>
           </form>
         </div>

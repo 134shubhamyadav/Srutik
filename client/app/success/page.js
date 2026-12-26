@@ -380,11 +380,11 @@ export default function SuccessPage() {
           </div>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="w-full min-w-0">
           <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight font-display mb-1.5">
             {isCredit ? t.creditAdded : isCashbookOut ? t.expenseRecorded : isCashbookIn ? t.salesRecorded : t.paymentRecorded}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-4 break-words [overflow-wrap:anywhere]">
             {isCashbook 
               ? formatText(t.successCashbookMsg, { amount: txData.amount.toLocaleString("en-IN"), customer: txData.customer })
               : formatText(t.successCreditMsg, { amount: txData.amount.toLocaleString("en-IN"), customer: txData.customer })}
@@ -396,14 +396,14 @@ export default function SuccessPage() {
           initial={{ opacity: 0, y: 12 }} 
           animate={{ opacity: 1, y: 0 }} 
           transition={{ delay: 0.15 }}
-          className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 mt-6 text-left"
+          className="w-full min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 mt-6 text-left"
         >
-          <div className="flex items-center justify-between mb-4 border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div>
+          <div className="flex items-center justify-between gap-2 mb-4 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="min-w-0">
               <p className="text-[10px] font-bold text-slate-400 tracking-normal">{t.transactionCode}</p>
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-0.5">{txData.receiptId || (txData.id ? `REF-${String(txData.id).slice(-6).toUpperCase()}` : (txData.queuedOffline ? "OFFLINE" : "N/A"))}</p>
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-0.5 break-all">{txData.receiptId || (txData.id ? `REF-${String(txData.id).slice(-6).toUpperCase()}` : (txData.queuedOffline ? "OFFLINE" : "N/A"))}</p>
             </div>
-            <div className={`w-7 h-7 ${isCredit ? "bg-blue-50 text-[#1D4ED8]" : isCashbookOut ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-700"} rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-800`}>
+            <div className={`w-7 h-7 shrink-0 ${isCredit ? "bg-blue-50 text-[#1D4ED8]" : isCashbookOut ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-700"} rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-800`}>
               <CheckCircle size={14} />
             </div>
           </div>
@@ -415,9 +415,9 @@ export default function SuccessPage() {
             [isCredit ? t.dueDate : t.recordedOn, txData.dueDate || 'None'],
             [t.note, txData.note || 'None']
           ].map(([k, v]) => (
-            <div key={k} className="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
-              <span className="text-[10px] font-semibold text-slate-500 tracking-normal">{k}</span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{v}</span>
+            <div key={k} className="flex justify-between items-start gap-4 py-2 border-b border-slate-100 dark:border-slate-800 last:border-0 min-w-0">
+              <span className="text-[10px] font-semibold text-slate-500 tracking-normal shrink-0">{k}</span>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 text-right min-w-0 break-words [overflow-wrap:anywhere]">{v}</span>
             </div>
           ))}
         </motion.div>
@@ -427,7 +427,7 @@ export default function SuccessPage() {
             initial={{ opacity: 0 }} 
             animate={{ opacity: 1 }} 
             transition={{ delay: 0.2 }}
-            className="w-full mt-4"
+            className="w-full min-w-0 mt-4"
           >
             <div className={`border rounded-2xl p-4 text-left ${isCredit ? "bg-blue-50/70 border-blue-200 dark:bg-blue-950/20 dark:border-blue-900/40" : "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-900/40"}`}>
               <div className="flex items-center gap-2 mb-2">
@@ -436,7 +436,7 @@ export default function SuccessPage() {
                   {isCredit ? t.whatsappReminder : t.whatsappReceipt}
                 </span>
               </div>
-              <p className={`text-xs leading-relaxed font-semibold ${isCredit ? "text-blue-800 dark:text-blue-200" : "text-emerald-800 dark:text-emerald-200"}`}>
+              <p className={`text-xs leading-relaxed font-semibold break-words [overflow-wrap:anywhere] ${isCredit ? "text-blue-800 dark:text-blue-200" : "text-emerald-800 dark:text-emerald-200"}`}>
                 {isCredit
                   ? formatText(t.whatsappReminderPreview, { customer: txData.customer, amount: Number(txData.amount || 0).toLocaleString("en-IN"), dueDate: txData.dueDate || 'None' })
                   : formatText(t.whatsappReceiptPreview, { amount: Number(txData.amount || 0).toLocaleString("en-IN"), shopName: user?.shopName || 'Store', date: txData.dueDate || new Date().toLocaleDateString('en-IN') })

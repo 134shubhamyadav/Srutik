@@ -39,12 +39,14 @@ export function computeFIFOBalancesPaise(entries = [], nowMs = Date.now()) {
     .map((c) => {
       const amountPaise =
         typeof c.amountPaise === "number" ? Math.max(0, Math.round(c.amountPaise)) : rupeesToPaise(c.amount);
-      const isOverdue = c.dueDate && new Date(c.dueDate).getTime() < nowMs;
+      const isOverdue = Boolean(c.dueDate && new Date(c.dueDate).getTime() < nowMs);
       return {
         ...c,
         amountPaise,
         remainingPaise: amountPaise,
         disputed: c.status === "disputed",
+        isOverdue,
+        settledAt: null,
         status: isOverdue ? "overdue" : "pending",
       };
     });
@@ -65,6 +67,11 @@ export function computeFIFOBalancesPaise(entries = [], nowMs = Date.now()) {
         remainingPay -= c.remainingPaise;
         c.remainingPaise = 0;
         c.status = "paid";
+        c.isOverdue = false;
+        const payMs = new Date(p.createdAt).getTime();
+        const creditMs = new Date(c.createdAt).getTime();
+        const settledMs = Number.isFinite(payMs) && Number.isFinite(creditMs) ? Math.max(payMs, creditMs) : payMs || creditMs;
+        c.settledAt = Number.isFinite(settledMs) ? new Date(settledMs).toISOString() : p.createdAt;
       } else {
         c.remainingPaise -= remainingPay;
         c.status = "partial";
@@ -80,6 +87,7 @@ export function computeFIFOBalancesPaise(entries = [], nowMs = Date.now()) {
   let totalOwedPaise = 0;
   for (const c of credits) {
     totalOwedPaise += c.remainingPaise;
+    c.isOverdue = Boolean(c.isOverdue && c.remainingPaise > 0);
     if (c.disputed && c.remainingPaise > 0) {
       c.status = "disputed";
     }
@@ -92,3 +100,20 @@ export function computeFIFOBalancesPaise(entries = [], nowMs = Date.now()) {
   };
 }
 
+/**
+ * Determines whether a credit entry is overdue using remaining balance and due date,
+ * ensuring partially paid overdue credits remain visible in overdue reporting.
+ */
+export function isEntryOverdue(entry, nowMs = Date.now()) {
+  if (!entry || entry.deletedAt || entry.type !== "credit") return false;
+  const remPaise =
+    typeof entry.remainingPaise === "number"
+      ? entry.remainingPaise
+      : rupeesToPaise(entry.remainingAmount ?? entry.amount ?? 0);
+  if (remPaise <= 0) return false;
+  if (entry.status === "paid") return false;
+  if (entry.status === "overdue") return true;
+  if (!entry.dueDate) return false;
+  const dueMs = new Date(entry.dueDate).getTime();
+  return Number.isFinite(dueMs) && dueMs < nowMs;
+}

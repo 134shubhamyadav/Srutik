@@ -157,6 +157,9 @@ router.post("/suppliers", requireRole("owner"), asyncHandler(async (req, res) =>
 }));
 
 router.get("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid supplier ID." });
+  }
   const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
   const entries = await SupplierEntry.find({ supplierId: supplier._id, userId: req.user.id, deletedAt: null }).sort({ createdAt: -1 }).lean();
@@ -164,6 +167,9 @@ router.get("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res)
 }));
 
 router.post("/suppliers/:id/entries", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid supplier ID." });
+  }
   const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
   const { type, amount, note, paymentMode, invoiceRef } = req.body || {};
@@ -187,7 +193,36 @@ router.post("/suppliers/:id/entries", requireRole("owner"), asyncHandler(async (
   res.status(201).json({ success: true, data: { entry, supplier } });
 }));
 
+router.patch("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid supplier ID." });
+  }
+  const supplier = await Supplier.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
+  if (!supplier) return res.status(404).json({ success: false, message: "Supplier not found." });
+  const { name, phone, category, dueDate } = req.body || {};
+  if (name !== undefined) {
+    if (!String(name).trim()) return res.status(400).json({ success: false, message: "Supplier name is required." });
+    supplier.name = String(name).trim().slice(0, 120);
+  }
+  if (phone !== undefined) {
+    if (phone && String(phone).trim()) {
+      const normalized = normalizeIndianPhone10(phone);
+      if (!normalized) return res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
+      supplier.phone = normalized;
+    } else {
+      supplier.phone = null;
+    }
+  }
+  if (category !== undefined) supplier.category = category ? String(category).trim().slice(0, 60) : "Wholesale";
+  if (dueDate !== undefined) supplier.dueDate = dueDate || null;
+  await supplier.save();
+  res.json({ success: true, data: supplier });
+}));
+
 router.delete("/suppliers/:id", requireRole("owner"), asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid supplier ID." });
+  }
   const updated = await Supplier.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } }, { new: true });
   if (!updated) return res.status(404).json({ success: false, message: "Supplier not found." });
   res.json({ success: true, message: "Supplier archived." });
@@ -259,20 +294,35 @@ router.post("/catalog", asyncHandler(async (req, res) => {
 }));
 
 router.patch("/catalog/:id", asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid catalog item ID." });
+  }
   const item = await CatalogItem.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!item) return res.status(404).json({ success: false, message: "Catalog item not found." });
   const body = req.body || {};
-  if (body.name !== undefined) item.name = String(body.name).trim().slice(0, 120);
+  if (body.name !== undefined) {
+    const cleanName = String(body.name).trim().slice(0, 120);
+    if (!cleanName) return res.status(400).json({ success: false, message: "Item name cannot be empty." });
+    item.name = cleanName;
+  }
   if (body.rate !== undefined) {
     const check = validatePositiveRupees(body.rate);
     if (!check.valid) return res.status(400).json({ success: false, message: check.message });
     item.ratePaise = check.amountPaise;
     item.rate = check.amountRupees;
   }
-  if (body.unit !== undefined) item.unit = String(body.unit).trim().slice(0, 24);
+  if (body.unit !== undefined) item.unit = String(body.unit).trim().slice(0, 24) || "pcs";
   if (body.category !== undefined) item.category = String(body.category).trim().slice(0, 60) || "General";
-  if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty) || 0);
-  if (body.stockDelta !== undefined) item.stockQty = Math.max(0, Number(item.stockQty || 0) + Number(body.stockDelta || 0));
+  if (body.stockQty !== undefined) {
+    const nextQty = Number(body.stockQty);
+    if (!Number.isFinite(nextQty)) return res.status(400).json({ success: false, message: "Invalid stock quantity." });
+    item.stockQty = Math.max(0, nextQty);
+  }
+  if (body.stockDelta !== undefined) {
+    const delta = Number(body.stockDelta);
+    if (!Number.isFinite(delta)) return res.status(400).json({ success: false, message: "Invalid stock change." });
+    item.stockQty = Math.max(0, Number(item.stockQty || 0) + delta);
+  }
   if (body.lowStockThreshold !== undefined) item.lowStockThreshold = Math.max(0, Number(body.lowStockThreshold) || 0);
   if (body.barcode !== undefined) item.barcode = body.barcode && String(body.barcode).trim() ? String(body.barcode).trim().slice(0, 80) : null;
   if (body.batchNo !== undefined) item.batchNo = body.batchNo && String(body.batchNo).trim() ? String(body.batchNo).trim().slice(0, 40) : null;
@@ -287,6 +337,9 @@ router.patch("/catalog/:id", asyncHandler(async (req, res) => {
 }));
 
 router.delete("/catalog/:id", asyncHandler(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ success: false, message: "Invalid catalog item ID." });
+  }
   const updated = await CatalogItem.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: { isActive: false } });
   if (!updated) return res.status(404).json({ success: false, message: "Catalog item not found." });
   res.json({ success: true, message: "Catalog item removed." });
@@ -621,8 +674,21 @@ router.delete("/staff/:id", requireRole("owner"), asyncHandler(async (req, res) 
 // ─── Galla Close Snapshots (Persistent, Branch-Scoped) ───────────────────────
 router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandler(async (req, res) => {
   const dateKey = req.body?.date || toISTDateKey();
-  const rawBranch = req.body?.branchId || req.headers["x-branch-id"];
-  const branchId = await normalizeBranchId(rawBranch, req.user.id);
+  const rawBranch =
+    req.body?.branchId !== undefined && req.body?.branchId !== null && req.body?.branchId !== ""
+      ? req.body.branchId
+      : req.headers["x-branch-id"];
+  let branchId = null;
+  if (rawBranch && rawBranch !== "all" && rawBranch !== "main") {
+    if (!mongoose.Types.ObjectId.isValid(rawBranch)) {
+      return res.status(400).json({ success: false, message: "Invalid branchId." });
+    }
+    const ownedBranch = await ShopBranch.findOne({ _id: rawBranch, userId: req.user.id, isActive: true }).select("_id").lean();
+    if (!ownedBranch) {
+      return res.status(404).json({ success: false, message: "Branch not found." });
+    }
+    branchId = ownedBranch._id;
+  }
   const { start, end } = getISTDayBounds(dateKey);
   const entryFilter = { userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } };
   if (rawBranch === "main") entryFilter.branchId = null;
@@ -630,26 +696,34 @@ router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandle
   const dayEntries = await Entry.find(entryFilter).lean();
 
   const sumP = (fn) => dayEntries.filter(fn).reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const rawOpening = req.body?.openingCash ?? req.body?.openingFloat ?? 0;
+  const openingRupees = Number(rawOpening);
+  const openingCashPaise = Number.isFinite(openingRupees) && openingRupees > 0 ? rupeesToPaise(openingRupees) : 0;
+
   const cashReceivedPaise = sumP((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash");
   const upiReceivedPaise = sumP((e) => e.type === "payment" && e.paymentMethod === "upi");
   const bankReceivedPaise = sumP((e) => e.type === "payment" && e.paymentMethod === "bank");
+  const otherReceivedPaise = sumP((e) => e.type === "payment" && e.paymentMethod === "other");
   const udhaarGivenPaise = sumP((e) => e.type === "credit");
   const cashbookInPaise = sumP((e) => e.type === "cashbook_in");
   const cashbookOutPaise = sumP((e) => e.type === "cashbook_out");
-  const expectedDrawerCashPaise = cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
+  const expectedDrawerCashPaise = openingCashPaise + cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
 
   const rawCounted = req.body?.countedDrawerCash ?? req.body?.countedCash;
   const countedRupees = rawCounted !== undefined && rawCounted !== null ? Number(rawCounted) : paiseToRupees(expectedDrawerCashPaise);
   const countedDrawerCashPaise = Number.isFinite(countedRupees) ? Math.max(0, rupeesToPaise(countedRupees)) : expectedDrawerCashPaise;
+  const rawNote = req.body?.note ?? req.body?.notes;
 
   const snapshot = await GallaClose.findOneAndUpdate(
     { userId: req.user.id, branchId, dateKey },
     {
       $set: {
         branchId,
+        openingCashPaise,
         cashReceivedPaise,
         upiReceivedPaise,
         bankReceivedPaise,
+        otherReceivedPaise,
         udhaarGivenPaise,
         cashbookInPaise,
         cashbookOutPaise,
@@ -657,7 +731,7 @@ router.post("/dashboard/galla-close/snapshot", requireRole("owner"), asyncHandle
         countedDrawerCashPaise,
         variancePaise: countedDrawerCashPaise - expectedDrawerCashPaise,
         denominations: req.body?.denominations || {},
-        note: req.body?.note ? String(req.body.note).trim().slice(0, 500) : null,
+        note: rawNote && String(rawNote).trim() ? String(rawNote).trim().slice(0, 500) : null,
         closedBy: req.user.actorName || "Owner Desk",
         closedAt: new Date(),
       },
@@ -701,6 +775,17 @@ router.get("/ml/overview", requireRole("owner"), asyncHandler(async (req, res) =
     })
     .sort((a, b) => b.totalOwed - a.totalOwed);
 
+  const totalCreditIssuedPaise = entries
+    .filter((e) => e.type === "credit")
+    .reduce((s, e) => s + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const totalCreditRemainingPaise = entries
+    .filter((e) => e.type === "credit")
+    .reduce((s, e) => s + (e.remainingPaise ?? rupeesToPaise(e.remainingAmount ?? e.amount)), 0);
+  const settledCreditPaise = Math.min(totalCreditIssuedPaise, Math.max(0, totalCreditIssuedPaise - totalCreditRemainingPaise));
+  const collectionRate = totalCreditIssuedPaise > 0
+    ? Math.min(100, Math.round((settledCreditPaise / totalCreditIssuedPaise) * 100))
+    : 0;
+
   res.json({
     success: true,
     data: {
@@ -718,7 +803,8 @@ router.get("/ml/overview", requireRole("owner"), asyncHandler(async (req, res) =
       customerScores,
       anomalies: [],
       portfolioHealth: {
-        avgRepaymentProbability: null,
+        collectionRate,
+        avgRepaymentProbability: totalCreditIssuedPaise > 0 ? collectionRate : null,
         highRiskCustomers: customers.filter((c) => c.riskScore === "high").length,
         anomalyCount: 0,
       },

@@ -7,9 +7,11 @@ const gallaCloseSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     branchId: { type: mongoose.Schema.Types.ObjectId, ref: "ShopBranch", default: null, index: true },
     dateKey: { type: String, required: true }, // IST YYYY-MM-DD
+    openingCashPaise: { type: Number, default: 0 },
     cashReceivedPaise: { type: Number, default: 0 },
     upiReceivedPaise: { type: Number, default: 0 },
     bankReceivedPaise: { type: Number, default: 0 },
+    otherReceivedPaise: { type: Number, default: 0 },
     udhaarGivenPaise: { type: Number, default: 0 },
     cashbookInPaise: { type: Number, default: 0 },
     cashbookOutPaise: { type: Number, default: 0 },

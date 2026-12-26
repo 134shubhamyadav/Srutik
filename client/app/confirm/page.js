@@ -10,7 +10,6 @@ import { parseBillTextOCR } from "@/lib/mlEngine";
 import { findMatchingCustomer } from "@/lib/nameMatcher";
 import { toISTDateKey, addDaysIST } from "@/lib/istDate";
 
-const recentCustomers = ["Ramesh Yadav", "Suresh Patel", "Priya Sharma"];
 const recentCashbookOut = ["Tea / Chai", "Shop Rent", "Salary / Wages", "Petrol / Travel", "Electricity Bill", "Samosa / Snacks"];
 const recentCashbookIn = ["Daily Kirana Sales", "Galla Cash", "General Sales", "Product Delivery", "Online Settlement"];
 const commonAmounts = [100, 500, 1000, 5000];
@@ -241,6 +240,7 @@ export default function UnifiedTransactionForm() {
 
   // Reusable Form States, declared BEFORE any useEffect that references them
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [transactionType, setTransactionType] = useState("credit");
   const [dueDate, setDueDate] = useState("");
@@ -451,6 +451,15 @@ export default function UnifiedTransactionForm() {
           payload.customerId = customerName.trim();
         } else {
           payload.customerName = customerName.trim();
+          const cleanNewPhone = customerPhone.replace(/\D/g, "").slice(-10);
+          if (customerPhone.trim()) {
+            if (!/^[6-9]\d{9}$/.test(cleanNewPhone)) {
+              setErrorMsg("Enter a valid 10-digit Indian mobile number (or leave phone blank).");
+              setConfirmed(false);
+              return;
+            }
+            payload.customerPhone = cleanNewPhone;
+          }
         }
       }
 
@@ -511,9 +520,15 @@ export default function UnifiedTransactionForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerName, amount, autoSaveTriggered]);
 
-  const suggestions = transactionType === "cashbook_out" ? recentCashbookOut : transactionType === "cashbook_in" ? recentCashbookIn : recentCustomers;
+  const realRecentCustomers = dbCustomers.slice(0, 5).map((c) => c.name).filter(Boolean);
+  const suggestions = transactionType === "cashbook_out"
+    ? recentCashbookOut
+    : transactionType === "cashbook_in"
+    ? recentCashbookIn
+    : realRecentCustomers;
 
   const matchedCustomer = findMatchingCustomer(dbCustomers, customerName.trim());
+  const isNewCustomerEntry = !isCashbook && Boolean(customerName.trim()) && !matchedCustomer;
   const enteredAmtNum = parseFloat(amount) || 0;
   const currentLimit = Number(matchedCustomer?.creditLimit || 10000);
   const projectedBalance = Number(matchedCustomer?.totalOwed || 0) + enteredAmtNum;
@@ -957,21 +972,40 @@ export default function UnifiedTransactionForm() {
             )}
           </div>
 
-          <div className="mt-3 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mr-1">
-              {isCashbook ? t.categoryLabelRecent : t.recentLabel}
-            </span>
-            {suggestions.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => selectCustomer(c)}
-                className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
-              >
-                {c}
-              </button>
-            ))}
-          </div>
+          {isNewCustomerEntry && (
+            <div className="mt-3">
+              <label className="block text-[10px] font-bold text-slate-500 tracking-normal mb-1.5">
+                Phone Number for New Customer (Optional)
+              </label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                placeholder="10-digit Indian mobile (e.g. 9876543210)"
+                className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+              />
+            </div>
+          )}
+
+          {suggestions.length > 0 && (
+            <div className="mt-3 flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mr-1">
+                {isCashbook ? t.categoryLabelRecent : t.recentLabel}
+              </span>
+              {suggestions.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => selectCustomer(c)}
+                  className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* 2. Amount Input & Suggestions */}

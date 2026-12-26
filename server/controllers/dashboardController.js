@@ -26,7 +26,8 @@ const getBusinessSummaryHandler = asyncHandler(async (req, res) => {
 
 const getGallaCloseHandler = asyncHandler(async (req, res) => {
   const dateKey = req.query.date || toISTDateKey();
-  const data = await getGallaCloseData(req.user.id, dateKey);
+  const branchId = req.query.branchId || req.headers["x-branch-id"] || null;
+  const data = await getGallaCloseData(req.user.id, dateKey, branchId);
   return res.status(200).json({ success: true, data });
 });
 

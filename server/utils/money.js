@@ -79,10 +79,11 @@ function computeFIFOBalancesPaise(credits, payments, nowMs = Date.now()) {
   for (const c of sortedCredits) {
     const amt = Math.max(0, Math.round(Number(c.amountPaise || 0)));
     totalCreditPaise += amt;
-    const isOverdue = c.dueDate && new Date(c.dueDate).getTime() < nowMs;
+    const isOverdue = Boolean(c.dueDate && new Date(c.dueDate).getTime() < nowMs);
     allocations.set(String(c.id), {
       remainingPaise: amt,
       status: isOverdue ? "overdue" : "pending",
+      isOverdue,
       settledAt: null,
       disputed: c.status === "disputed",
     });
@@ -104,7 +105,11 @@ function computeFIFOBalancesPaise(credits, payments, nowMs = Date.now()) {
         remainingPay -= alloc.remainingPaise;
         alloc.remainingPaise = 0;
         alloc.status = "paid";
-        alloc.settledAt = p.createdAt;
+        alloc.isOverdue = false;
+        const payMs = new Date(p.createdAt).getTime();
+        const creditMs = new Date(c.createdAt).getTime();
+        const settledMs = Number.isFinite(payMs) && Number.isFinite(creditMs) ? Math.max(payMs, creditMs) : payMs || creditMs;
+        alloc.settledAt = Number.isFinite(settledMs) ? new Date(settledMs).toISOString() : p.createdAt;
       } else {
         alloc.remainingPaise -= remainingPay;
         alloc.status = "partial";
@@ -120,6 +125,7 @@ function computeFIFOBalancesPaise(credits, payments, nowMs = Date.now()) {
   let totalOwedPaise = 0;
   for (const alloc of allocations.values()) {
     totalOwedPaise += alloc.remainingPaise;
+    alloc.isOverdue = Boolean(alloc.isOverdue && alloc.remainingPaise > 0);
     if (alloc.disputed && alloc.remainingPaise > 0) {
       alloc.status = "disputed";
     }
@@ -132,6 +138,30 @@ function computeFIFOBalancesPaise(credits, payments, nowMs = Date.now()) {
     totalCreditPaise,
     totalPaymentPaise,
   };
+}
+
+/**
+ * Determines whether a credit entry is overdue using remaining balance and due date,
+ * ensuring partially paid overdue credits remain visible in overdue reporting.
+ */
+function isEntryOverdue(entry, nowMs = Date.now()) {
+  if (!entry || entry.deletedAt || entry.type !== "credit") return false;
+  const remPaise =
+    typeof entry.remainingPaise === "number"
+      ? entry.remainingPaise
+      : (() => {
+          try {
+            return rupeesToPaise(entry.remainingAmount ?? entry.amount ?? 0);
+          } catch {
+            return 0;
+          }
+        })();
+  if (remPaise <= 0) return false;
+  if (entry.status === "paid") return false;
+  if (entry.status === "overdue") return true;
+  if (!entry.dueDate) return false;
+  const dueMs = new Date(entry.dueDate).getTime();
+  return Number.isFinite(dueMs) && dueMs < nowMs;
 }
 
 /**
@@ -149,5 +179,6 @@ module.exports = {
   paiseToRupees,
   validatePositiveRupees,
   computeFIFOBalancesPaise,
+  isEntryOverdue,
   sanitizeCsvCell,
 };

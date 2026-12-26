@@ -520,11 +520,23 @@ export default function ShopReportPage() {
                             <tr key={s.customerId}>
                               <td className="py-2.5 pr-3 font-semibold text-slate-900 dark:text-white">{s.customerName}</td>
                               <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{s.segment}</td>
-                              <td className={`py-2.5 px-3 text-right font-bold tabular-nums ${s.onTimeProbability >= 72 ? "text-emerald-700" : s.onTimeProbability >= 48 ? "text-slate-600" : "text-red-600"}`}>
-                                {s.onTimeProbability}%
+                              <td className={`py-2.5 px-3 text-right font-bold tabular-nums ${
+                                s.onTimeProbability === null || s.onTimeProbability === undefined
+                                  ? "text-slate-400"
+                                  : s.onTimeProbability >= 72
+                                  ? "text-emerald-700"
+                                  : s.onTimeProbability >= 48
+                                  ? "text-slate-600"
+                                  : "text-red-600"
+                              }`}>
+                                {s.onTimeProbability !== null && s.onTimeProbability !== undefined
+                                  ? `${s.onTimeProbability}%`
+                                  : "—"}
                               </td>
                               <td className="py-2.5 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                                {s.expectedRecoveryDays} days
+                                {s.expectedRecoveryDays !== null && s.expectedRecoveryDays !== undefined
+                                  ? `${s.expectedRecoveryDays} days`
+                                  : "—"}
                               </td>
                               <td className="py-2.5 pl-3 text-slate-500 dark:text-slate-400">{s.bestReminderWindow}</td>
                             </tr>

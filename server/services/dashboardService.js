@@ -10,8 +10,9 @@ const mongoose = require("mongoose");
 const Entry = require("../models/Entry");
 const Customer = require("../models/Customer");
 const GallaClose = require("../models/GallaClose");
+const ShopBranch = require("../models/ShopBranch");
 const { getISTDayBounds, toISTDateKey, addDaysIST } = require("../utils/istDate");
-const { paiseToRupees } = require("../utils/money");
+const { paiseToRupees, rupeesToPaise } = require("../utils/money");
 
 const toObjectId = (id) => {
   try {
@@ -53,7 +54,9 @@ const getDashboardSummaryData = async (userId) => {
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("Valid userId is required");
 
-  const [customerAgg, creditsAgg, overdueIds, recentEntries] = await Promise.all([
+  const activeCustomerIds = await Customer.find({ userId: userObjId, isActive: true }).distinct("_id");
+  const now = new Date();
+  const [customerAgg, creditsAgg, paymentsAgg, overdueIds, recentEntries] = await Promise.all([
     Customer.aggregate([
       { $match: { userId: userObjId, isActive: true } },
       {
@@ -67,7 +70,7 @@ const getDashboardSummaryData = async (userId) => {
       },
     ]),
     Entry.aggregate([
-      { $match: { userId: userObjId, deletedAt: null, type: "credit" } },
+      { $match: { userId: userObjId, deletedAt: null, type: "credit", customerId: { $in: activeCustomerIds } } },
       {
         $group: {
           _id: null,
@@ -80,7 +83,25 @@ const getDashboardSummaryData = async (userId) => {
         },
       },
     ]),
-    Entry.distinct("customerId", { userId: userObjId, deletedAt: null, status: "overdue" }),
+    Entry.aggregate([
+      { $match: { userId: userObjId, deletedAt: null, type: "payment", customerId: { $in: activeCustomerIds } } },
+      {
+        $group: {
+          _id: null,
+          totalPaymentsPaise: { $sum: { $ifNull: ["$amountPaise", { $multiply: ["$amount", 100] }] } },
+        },
+      },
+    ]),
+    Entry.distinct("customerId", {
+      userId: userObjId,
+      deletedAt: null,
+      type: "credit",
+      customerId: { $in: activeCustomerIds },
+      $and: [
+        { $or: [{ remainingPaise: { $gt: 0 } }, { remainingPaise: { $exists: false }, remainingAmount: { $gt: 0 } }] },
+        { $or: [{ status: "overdue" }, { dueDate: { $lt: now }, status: { $ne: "paid" } }] },
+      ],
+    }),
     Entry.find({ userId: userObjId, deletedAt: null })
       .populate("customerId", "name phone")
       .sort({ createdAt: -1 })
@@ -92,10 +113,11 @@ const getDashboardSummaryData = async (userId) => {
   const totalAdvancePaise = Math.round(customerAgg[0]?.totalAdvancePaise ?? 0);
   const totalIssuedPaise = Math.round(creditsAgg[0]?.totalIssuedPaise ?? 0);
   const totalRemainingPaise = Math.round(creditsAgg[0]?.totalRemainingPaise ?? 0);
-  const totalCollectedPaise = Math.max(0, totalIssuedPaise - totalRemainingPaise);
+  const totalCollectedPaise = Math.round(paymentsAgg[0]?.totalPaymentsPaise ?? 0);
+  const settledCreditPaise = Math.min(totalIssuedPaise, Math.max(0, totalIssuedPaise - totalRemainingPaise));
 
   const collectionRate =
-    totalIssuedPaise > 0 ? Math.round((totalCollectedPaise / totalIssuedPaise) * 100) : 0;
+    totalIssuedPaise > 0 ? Math.min(100, Math.round((settledCreditPaise / totalIssuedPaise) * 100)) : 0;
 
   const recentActivity = recentEntries.map((e) => {
     const name = e.customerId?.name ?? (e.type.startsWith("cashbook") ? "Cashbook" : "Customer");
@@ -134,12 +156,17 @@ const getDashboardInsightsData = async (userId) => {
   if (!userObjId) throw new Error("Valid userId is required");
 
   const summary = await getDashboardSummaryData(userId);
+  const activeCustomerIds = await Customer.find({ userId: userObjId, isActive: true }).distinct("_id");
+  const now = new Date();
   const oldestOverdue = await Entry.findOne({
     userId: userObjId,
     deletedAt: null,
     type: "credit",
-    status: "overdue",
-    customerId: { $ne: null },
+    customerId: { $in: activeCustomerIds },
+    $and: [
+      { $or: [{ remainingPaise: { $gt: 0 } }, { remainingPaise: { $exists: false }, remainingAmount: { $gt: 0 } }] },
+      { $or: [{ status: "overdue" }, { dueDate: { $lt: now }, status: { $ne: "paid" } }] },
+    ],
   })
     .populate("customerId", "name")
     .sort({ dueDate: 1, createdAt: 1 })
@@ -189,13 +216,23 @@ const getBusinessSummary = async (userId) => {
     return Math.round(r[0]?.total ?? 0);
   };
 
-  const [todayP, weeklyP, monthlyP, invoicedRes, pendingRes] = await Promise.all([
+  const [todayP, weeklyP, monthlyP, monthlyCreditsRes, pendingRes] = await Promise.all([
     sumPaymentsPaise(todayStart, todayEnd),
     sumPaymentsPaise(weekStart, todayEnd),
     sumPaymentsPaise(monthStart, todayEnd),
     Entry.aggregate([
       { $match: { userId: userObjId, deletedAt: null, type: "credit", createdAt: { $gte: monthStart, $lte: todayEnd } } },
-      { $group: { _id: null, total: { $sum: { $ifNull: ["$amountPaise", { $multiply: ["$amount", 100] }] } } } },
+      {
+        $group: {
+          _id: null,
+          issued: { $sum: { $ifNull: ["$amountPaise", { $multiply: ["$amount", 100] }] } },
+          remaining: {
+            $sum: {
+              $ifNull: ["$remainingPaise", { $multiply: [{ $ifNull: ["$remainingAmount", "$amount"] }, 100] }],
+            },
+          },
+        },
+      },
     ]),
     Entry.aggregate([
       { $match: { userId: userObjId, deletedAt: null, type: "credit", status: { $in: ["pending", "partial", "overdue"] } } },
@@ -212,7 +249,9 @@ const getBusinessSummary = async (userId) => {
     ]),
   ]);
 
-  const monthlyInvoicedP = Math.round(invoicedRes[0]?.total ?? 0);
+  const monthlyInvoicedP = Math.round(monthlyCreditsRes[0]?.issued ?? 0);
+  const monthlyRemainingP = Math.round(monthlyCreditsRes[0]?.remaining ?? 0);
+  const monthlySettledP = Math.min(monthlyInvoicedP, Math.max(0, monthlyInvoicedP - monthlyRemainingP));
   const pendingP = Math.round(pendingRes[0]?.total ?? 0);
 
   return {
@@ -220,47 +259,98 @@ const getBusinessSummary = async (userId) => {
     weeklyCollection: paiseToRupees(weeklyP),
     monthlyCollection: paiseToRupees(monthlyP),
     pendingAmount: paiseToRupees(pendingP),
-    collectionRate: monthlyInvoicedP > 0 ? parseFloat(((monthlyP / monthlyInvoicedP) * 100).toFixed(2)) : 0,
+    collectionRate: monthlyInvoicedP > 0 ? Math.min(100, Math.round((monthlySettledP / monthlyInvoicedP) * 100)) : 0,
   };
 };
 
-const getGallaCloseData = async (userId, dateKey = toISTDateKey()) => {
+const safeEntryPaise = (entry) => {
+  if (typeof entry?.amountPaise === "number" && Number.isFinite(entry.amountPaise)) {
+    return Math.round(entry.amountPaise);
+  }
+  try {
+    return rupeesToPaise(entry?.amount ?? 0);
+  } catch {
+    return 0;
+  }
+};
+
+const resolveGallaBranchFilter = async (rawBranchId, userObjId) => {
+  if (rawBranchId === undefined || rawBranchId === null || rawBranchId === "" || rawBranchId === "all") {
+    return { mode: "all", branchId: null };
+  }
+  if (rawBranchId === "main") {
+    return { mode: "main", branchId: null };
+  }
+  if (!mongoose.Types.ObjectId.isValid(rawBranchId)) {
+    const err = new Error("Invalid branchId.");
+    err.statusCode = 400;
+    err.isOperational = true;
+    throw err;
+  }
+  const branch = await ShopBranch.findOne({ _id: rawBranchId, userId: userObjId, isActive: true }).select("_id").lean();
+  if (!branch) {
+    const err = new Error("Branch not found.");
+    err.statusCode = 404;
+    err.isOperational = true;
+    throw err;
+  }
+  return { mode: "branch", branchId: branch._id };
+};
+
+const getGallaCloseData = async (userId, dateKey = toISTDateKey(), rawBranchId = null) => {
   const userObjId = toObjectId(userId);
   if (!userObjId) throw new Error("userId is required");
 
+  const scope = await resolveGallaBranchFilter(rawBranchId, userObjId);
   const { dateKey: resolvedDate, start, end } = getISTDayBounds(dateKey);
-  const dayEntries = await Entry.find({
+  const entryFilter = {
     userId: userObjId,
     deletedAt: null,
     createdAt: { $gte: start, $lte: end },
-  })
-    .populate("customerId", "name phone")
-    .sort({ createdAt: -1 })
-    .lean();
+  };
+  if (scope.mode === "main") entryFilter.branchId = null;
+  else if (scope.mode === "branch") entryFilter.branchId = scope.branchId;
 
-  const sumPaise = (fn) =>
-    dayEntries.filter(fn).reduce((s, e) => s + Math.round(e.amountPaise ?? Number(e.amount || 0) * 100), 0);
+  const snapFilter = { userId: userObjId, dateKey: resolvedDate };
+  if (scope.mode === "main") snapFilter.branchId = null;
+  else if (scope.mode === "branch") snapFilter.branchId = scope.branchId;
+  else snapFilter.branchId = null;
+
+  const [dayEntries, savedSnapshot] = await Promise.all([
+    Entry.find(entryFilter)
+      .populate("customerId", "name phone")
+      .sort({ createdAt: -1 })
+      .lean(),
+    GallaClose.findOne(snapFilter).lean(),
+  ]);
+
+  const sumPaise = (fn) => dayEntries.filter(fn).reduce((s, e) => s + safeEntryPaise(e), 0);
 
   const cashReceivedPaise = sumPaise((e) => e.type === "payment" && (e.paymentMethod || "cash") === "cash");
   const upiReceivedPaise = sumPaise((e) => e.type === "payment" && e.paymentMethod === "upi");
   const bankReceivedPaise = sumPaise((e) => e.type === "payment" && e.paymentMethod === "bank");
+  const otherReceivedPaise = sumPaise((e) => e.type === "payment" && e.paymentMethod === "other");
   const udhaarGivenPaise = sumPaise((e) => e.type === "credit");
   const cashbookInPaise = sumPaise((e) => e.type === "cashbook_in");
   const cashbookOutPaise = sumPaise((e) => e.type === "cashbook_out");
-  const expectedDrawerCashPaise = cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
-
-  const savedSnapshot = await GallaClose.findOne({ userId: userObjId, dateKey: resolvedDate }).lean();
+  const openingCashPaise = Math.round(savedSnapshot?.openingCashPaise ?? 0);
+  // "other" payments are non-cash/non-drawer unless explicitly recorded as cash
+  const expectedDrawerCashPaise = openingCashPaise + cashReceivedPaise + cashbookInPaise - cashbookOutPaise;
 
   return {
     date: resolvedDate,
+    branchId: scope.mode === "branch" ? String(scope.branchId) : scope.mode,
+    openingCash: paiseToRupees(openingCashPaise),
     cashReceived: paiseToRupees(cashReceivedPaise),
     upiReceived: paiseToRupees(upiReceivedPaise),
     bankReceived: paiseToRupees(bankReceivedPaise),
+    otherReceived: paiseToRupees(otherReceivedPaise),
     udhaarGiven: paiseToRupees(udhaarGivenPaise),
+    creditGiven: paiseToRupees(udhaarGivenPaise),
     cashbookIn: paiseToRupees(cashbookInPaise),
     cashbookOut: paiseToRupees(cashbookOutPaise),
     expectedDrawerCash: paiseToRupees(expectedDrawerCashPaise),
-    totalCollected: paiseToRupees(cashReceivedPaise + upiReceivedPaise + bankReceivedPaise),
+    totalCollected: paiseToRupees(cashReceivedPaise + upiReceivedPaise + bankReceivedPaise + otherReceivedPaise),
     count: dayEntries.length,
     entries: dayEntries,
     snapshot: savedSnapshot || null,

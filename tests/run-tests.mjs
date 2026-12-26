@@ -1038,3 +1038,736 @@ test("Master repair: word-number direction, stopwords, multi-clause guard, apiCl
   assert.ok(readmeSrc.includes("12 Indian languages") && readmeSrc.includes("Odia"), "README must document all 12 languages including Odia");
   assert.ok(readmeSrc.includes("Promise.any") && readmeSrc.includes("default `30`"), "README must match actual AI provider flow and 30-day passbook TTL");
 });
+
+// ─── Helper: Load Next.js fallback route.js & client ESM modules in Node 22 ──
+const clientEsmCache = new Map();
+const NEXT_SERVER_SHIM_URL = `data:text/javascript;base64,${Buffer.from(`
+export class NextResponse extends Response {
+  constructor(body, init = {}) {
+    super(body, init);
+    this._cookies = new Map();
+    const self = this;
+    this.cookies = {
+      set(name, value, opts = {}) {
+        self._cookies.set(name, { value, ...opts });
+      },
+      get(name) {
+        return self._cookies.get(name);
+      },
+    };
+  }
+  static json(data, init = {}) {
+    const res = new NextResponse(JSON.stringify(data), {
+      status: typeof init === "number" ? init : (init.status ?? 200),
+      headers: {
+        "content-type": "application/json",
+        ...(typeof init === "object" && init?.headers ? init.headers : {}),
+      },
+    });
+    return res;
+  }
+}
+`).toString("base64")}`;
+
+const GENAI_SHIM_URL = `data:text/javascript;base64,${Buffer.from(`
+export class GoogleGenAI {
+  constructor() {
+    this.interactions = {
+      async create() {
+        throw new Error("GoogleGenAI is mocked in offline tests");
+      },
+    };
+  }
+}
+`).toString("base64")}`;
+
+function resolveClientSourceUrl(relPath, bustTag = "") {
+  const cacheKey = `${relPath}::${bustTag}`;
+  if (clientEsmCache.has(cacheKey)) return clientEsmCache.get(cacheKey);
+
+  const absPath = path.resolve(relPath);
+  const dir = path.dirname(absPath);
+  let src = fs.readFileSync(absPath, "utf8");
+
+  // Rewrite static imports to self-contained data URLs
+  src = src.replace(/from\s+["']([^"']+)["']/g, (match, spec) => {
+    if (spec === "next/server") return `from "${NEXT_SERVER_SHIM_URL}"`;
+    if (spec === "@google/genai") return `from "${GENAI_SHIM_URL}"`;
+    if (spec.startsWith("@/lib/")) {
+      const target = path.join("client/lib", spec.slice(6) + (spec.endsWith(".js") ? "" : ".js"));
+      return `from "${resolveClientSourceUrl(target)}"`;
+    }
+    if (spec.startsWith("./") || spec.startsWith("../")) {
+      const rawTarget = path.resolve(dir, spec);
+      const finalTarget = fs.existsSync(rawTarget) ? rawTarget : `${rawTarget}.js`;
+      const relTarget = path.relative(process.cwd(), finalTarget).replace(/\\/g, "/");
+      return `from "${resolveClientSourceUrl(relTarget)}"`;
+    }
+    return match;
+  });
+
+  if (bustTag) {
+    src += `\n// bust:${bustTag}\n`;
+  }
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(src).toString("base64")}`;
+  clientEsmCache.set(cacheKey, dataUrl);
+  return dataUrl;
+}
+
+async function loadFallbackRoute(bustTag = "dev") {
+  const mockMod = await import(resolveClientSourceUrl("client/lib/mockBackend.js"));
+  const routeMod = await import(resolveClientSourceUrl("client/app/api/[...path]/route.js", bustTag));
+  return { routeMod, mockMod };
+}
+
+function resetFallbackStore(store) {
+  store.users.length = 0;
+  store.customers.length = 0;
+  store.entries.length = 0;
+  store.reminders.length = 0;
+  store.suppliers.length = 0;
+  store.supplierEntries.length = 0;
+  store.catalog.length = 0;
+  store.branches.length = 0;
+  store.subscriptions.length = 0;
+  store.installments.length = 0;
+  store.staffMembers.length = 0;
+  store.gallaSnapshots.length = 0;
+  if (store.seededUserIds instanceof Set) store.seededUserIds.clear();
+  if (store.idempotencyMap) {
+    for (const k of Object.keys(store.idempotencyMap)) delete store.idempotencyMap[k];
+  }
+}
+
+async function callRoute(routeMod, method, apiPath, { token = null, body = null, headers = {} } = {}) {
+  const segments = apiPath.split("?")[0].replace(/^\/+/, "").split("/").filter(Boolean);
+  const fullUrl = `http://localhost:3000/api/${apiPath.replace(/^\/+/, "")}`;
+  const reqHeaders = new Headers(headers);
+  if (token) reqHeaders.set("authorization", `Bearer ${token}`);
+  const init = { method, headers: reqHeaders };
+  if (body !== null && method !== "GET" && method !== "HEAD") {
+    reqHeaders.set("content-type", "application/json");
+    init.body = JSON.stringify(body);
+  }
+  const req = new Request(fullUrl, init);
+  const fn = routeMod[method.toUpperCase()];
+  const res = await fn(req, { params: { path: segments } });
+  const payload = await res.json();
+  return { status: res.status, body: payload, res };
+}
+
+// ─── 17. Post-Review Behavioral Tests (Fallback API, Money, Auth, Galla, Shutdown) ──
+test("Post-review #1: 4 previously crashing fallback routes work for owner and enforce auth/RBAC", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-1");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const ownerUser = {
+      _id: "u-owner-1",
+      firebaseUid: "fb-owner-1",
+      name: "Owner Test",
+      phone: "9876543210",
+      shopName: "Test Kirana",
+      language: "en",
+      createdAt: new Date().toISOString(),
+    };
+    store.users.push(ownerUser);
+    const ownerToken = mockMod.signSessionToken({ id: ownerUser._id, role: "owner", actorName: ownerUser.name });
+    const munimToken = mockMod.signSessionToken({ id: ownerUser._id, role: "munim", actorName: "Munim Ji" });
+
+    // Create customer & supplier
+    const cRes = await callRoute(routeMod, "POST", "customers", {
+      token: ownerToken,
+      body: { name: "Ramesh Kumar", phone: "9811111111" },
+    });
+    assert.equal(cRes.status, 201);
+    const custId = cRes.body.data._id;
+
+    // Create installment plan
+    const planRes = await callRoute(routeMod, "POST", `customers/${custId}/installments`, {
+      token: ownerToken,
+      body: { totalAmount: 900, parts: 3, title: "Split Plan" },
+    });
+    assert.equal(planRes.status, 201);
+    const planId = planRes.body.data._id;
+
+    // Route 1: POST /customers/:id/installments/:planId/pay-part (no token -> 401, owner -> 200)
+    const payPartUnauth = await callRoute(routeMod, "POST", `customers/${custId}/installments/${planId}/pay-part`, {
+      body: { partIndex: 1, paymentMode: "other" },
+    });
+    assert.equal(payPartUnauth.status, 401);
+
+    const payPartOwner = await callRoute(routeMod, "POST", `customers/${custId}/installments/${planId}/pay-part`, {
+      token: ownerToken,
+      body: { partIndex: 1, paymentMode: "other" },
+    });
+    assert.equal(payPartOwner.status, 200);
+    assert.equal(payPartOwner.body.data.entry.amountPaise, 30000);
+    assert.equal(payPartOwner.body.data.entry.paymentMode, "other");
+    assert.equal(payPartOwner.body.data.entry.recordedBy, "Owner Test");
+
+    // Route 2: DELETE /entries/:id/permanent (unauth -> 401, munim -> 403, owner -> 200)
+    const entryToDel = payPartOwner.body.data.entry._id;
+    assert.equal(
+      (await callRoute(routeMod, "DELETE", `entries/${entryToDel}/permanent`)).status,
+      401
+    );
+    assert.equal(
+      (await callRoute(routeMod, "DELETE", `entries/${entryToDel}/permanent`, { token: munimToken })).status,
+      403
+    );
+    const delOwner = await callRoute(routeMod, "DELETE", `entries/${entryToDel}/permanent`, { token: ownerToken });
+    assert.equal(delOwner.status, 200);
+    assert.equal(store.entries.find((e) => e._id === entryToDel), undefined);
+
+    // Route 3: POST /suppliers/:id/entries (unauth -> 401, owner -> 201)
+    const supRes = await callRoute(routeMod, "POST", "suppliers", {
+      token: ownerToken,
+      body: { name: "Wholesale Co", phone: "9822222222" },
+    });
+    assert.equal(supRes.status, 201);
+    const supId = supRes.body.data._id;
+
+    assert.equal(
+      (await callRoute(routeMod, "POST", `suppliers/${supId}/entries`, { body: { type: "purchase", amount: 500 } })).status,
+      401
+    );
+    const supEntryRes = await callRoute(routeMod, "POST", `suppliers/${supId}/entries`, {
+      token: ownerToken,
+      body: { type: "purchase", amount: 500.5, note: "Stock" },
+    });
+    assert.equal(supEntryRes.status, 201);
+    assert.equal(supEntryRes.body.data.entry.amount, 500.5);
+    assert.equal(supEntryRes.body.data.entry.amountPaise, 50050);
+    assert.equal(supEntryRes.body.data.entry.recordedBy, "Owner Test");
+
+    // Route 4: POST /subscriptions/:id/bill (unauth -> 401, owner -> 200)
+    const subRes = await callRoute(routeMod, "POST", "subscriptions", {
+      token: ownerToken,
+      body: { customerId: custId, itemName: "Milk 1L", dailyRate: 60 },
+    });
+    assert.equal(subRes.status, 201);
+    const subId = subRes.body.data._id;
+    await callRoute(routeMod, "POST", `subscriptions/${subId}/toggle-day`, {
+      token: ownerToken,
+      body: { date: "2026-05-01", state: "delivered" },
+    });
+    await callRoute(routeMod, "POST", `subscriptions/${subId}/toggle-day`, {
+      token: ownerToken,
+      body: { date: "2026-05-02", state: "delivered" },
+    });
+
+    assert.equal((await callRoute(routeMod, "POST", `subscriptions/${subId}/bill`)).status, 401);
+    const billRes = await callRoute(routeMod, "POST", `subscriptions/${subId}/bill`, { token: ownerToken });
+    assert.equal(billRes.status, 200);
+    assert.equal(billRes.body.data.entry.amount, 120);
+    assert.equal(billRes.body.data.entry.amountPaise, 12000);
+    assert.equal(billRes.body.data.entry.remainingPaise, 12000);
+    assert.equal(billRes.body.data.entry.recordedBy, "Owner Test");
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #2: PATCH /entries/:id updates amountPaise, rejects invalid amounts, and reconciles everywhere", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-2");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-edit-1", name: "Owner Edit", phone: "9876543211", shopName: "Edit Mart", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+
+    const custRes = await callRoute(routeMod, "POST", "customers", { token, body: { name: "Amit", phone: "9833333333" } });
+    const custId = custRes.body.data._id;
+
+    // Create ₹1,000 credit
+    const creditRes = await callRoute(routeMod, "POST", "entries", {
+      token,
+      body: { customerId: custId, type: "credit", amount: 1000, note: "Initial bill" },
+    });
+    assert.equal(creditRes.status, 201);
+    const creditId = creditRes.body.data.entry?._id || creditRes.body.data._id;
+
+    // Reject invalid amounts
+    for (const bad of [0, -5, "abc", null]) {
+      if (bad === null) continue; // null coerces to 0 which must still be 400
+    }
+    for (const bad of [0, -5, "abc", "Infinity"]) {
+      const badRes = await callRoute(routeMod, "PATCH", `entries/${creditId}`, { token, body: { amount: bad } });
+      assert.equal(badRes.status, 400, `Expected 400 for amount=${JSON.stringify(bad)}`);
+    }
+
+    // PATCH status="paid" on credit entry must be rejected with 400
+    const badStatusRes = await callRoute(routeMod, "PATCH", `entries/${creditId}/status`, {
+      token,
+      body: { status: "paid" },
+    });
+    assert.equal(badStatusRes.status, 400);
+
+    // Edit credit ₹1,000 -> ₹600
+    const editRes = await callRoute(routeMod, "PATCH", `entries/${creditId}`, { token, body: { amount: 600 } });
+    assert.equal(editRes.status, 200);
+    assert.equal(editRes.body.data.amount, 600);
+    assert.equal(editRes.body.data.amountPaise, 60000);
+
+    const todayKey = istDate.toISTDateKey(new Date());
+    const details = await callRoute(routeMod, "GET", `customers/${custId}/details`, { token });
+    assert.equal(details.body.data.customer.totalOwed, 600);
+    const summary = await callRoute(routeMod, "GET", "dashboard/summary", { token });
+    assert.equal(summary.body.data.totalPending, 600);
+    const galla = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}`, { token });
+    assert.equal(galla.body.data.udhaarGiven, 600);
+
+    // Add ₹400 payment, then edit to ₹250 and paymentMode "other"
+    const payRes = await callRoute(routeMod, "POST", "entries", {
+      token,
+      body: { customerId: custId, type: "payment", amount: 400, paymentMethod: "upi" },
+    });
+    assert.equal(payRes.status, 201);
+    const payId = payRes.body.data.entry?._id || payRes.body.data._id;
+    const payEditRes = await callRoute(routeMod, "PATCH", `entries/${payId}`, {
+      token,
+      body: { amount: 250, paymentMethod: "other" },
+    });
+    assert.equal(payEditRes.status, 200);
+    assert.equal(payEditRes.body.data.amount, 250);
+    assert.equal(payEditRes.body.data.amountPaise, 25000);
+    assert.equal(payEditRes.body.data.paymentMode, "other");
+
+    const afterDetails = await callRoute(routeMod, "GET", `customers/${custId}/details`, { token });
+    assert.equal(afterDetails.body.data.customer.totalOwed, 350);
+    const afterGalla = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}`, { token });
+    assert.equal(afterGalla.body.data.otherReceived, 250);
+    assert.equal(afterGalla.body.data.upiReceived, 0);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #3 & #6: Two-branch Galla isolation, unknown branch 404, and paymentMethod='other' reconciliation", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-3");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-galla-1", name: "Owner Galla", phone: "9876543212", shopName: "Branch Mart", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+    const todayKey = istDate.toISTDateKey(new Date());
+
+    const bARes = await callRoute(routeMod, "POST", "branches", { token, body: { name: "Branch A" } });
+    const bBRes = await callRoute(routeMod, "POST", "branches", { token, body: { name: "Branch B" } });
+    const branchA = bARes.body.data._id;
+    const branchB = bBRes.body.data._id;
+
+    // Seed Branch A entries directly into the same store (cash=100, upi=200, bank=300, other=400, in=50, out=25)
+    const nowIso = new Date().toISOString();
+    const seedEntry = (id, branchId, type, amount, paymentMode = null) => {
+      store.entries.push({
+        _id: id,
+        userId: owner._id,
+        branchId,
+        type,
+        amount,
+        amountPaise: amount * 100,
+        paymentMode,
+        status: type === "credit" ? "pending" : "paid",
+        deletedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    };
+    seedEntry("e-a-cash", branchA, "payment", 100, "cash");
+    seedEntry("e-a-upi", branchA, "payment", 200, "upi");
+    seedEntry("e-a-bank", branchA, "payment", 300, "bank");
+    seedEntry("e-a-other", branchA, "payment", 400, "other");
+    seedEntry("e-a-in", branchA, "cashbook_in", 50);
+    seedEntry("e-a-out", branchA, "cashbook_out", 25);
+    // Branch B isolated entry
+    seedEntry("e-b-cash", branchB, "payment", 999, "cash");
+
+    // Snapshots with different opening cash
+    const snapA = await callRoute(routeMod, "POST", "dashboard/galla-close/snapshot", {
+      token,
+      body: { date: todayKey, branchId: branchA, openingCash: 1000, countedDrawerCash: 1125 },
+    });
+    assert.equal(snapA.status, 201);
+    assert.equal(snapA.body.data.otherReceivedPaise, 40000);
+    assert.equal(snapA.body.data.expectedDrawerCash, 1125); // 1000 + 100 + 50 - 25 (excludes "other"!)
+
+    const snapB = await callRoute(routeMod, "POST", "dashboard/galla-close/snapshot", {
+      token,
+      body: { date: todayKey, branchId: branchB, openingCash: 500 },
+    });
+    assert.equal(snapB.status, 201);
+    assert.equal(snapB.body.data.expectedDrawerCash, 1499); // 500 + 999
+
+    const gallaA = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}&branchId=${branchA}`, { token });
+    assert.equal(gallaA.status, 200);
+    assert.equal(gallaA.body.data.openingCash, 1000);
+    assert.equal(gallaA.body.data.cashReceived, 100);
+    assert.equal(gallaA.body.data.upiReceived, 200);
+    assert.equal(gallaA.body.data.bankReceived, 300);
+    assert.equal(gallaA.body.data.otherReceived, 400);
+    assert.equal(gallaA.body.data.totalCollected, 1000); // 100 + 200 + 300 + 400
+    assert.equal(gallaA.body.data.expectedDrawerCash, 1125);
+
+    const gallaB = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}&branchId=${branchB}`, { token });
+    assert.equal(gallaB.status, 200);
+    assert.equal(gallaB.body.data.openingCash, 500);
+    assert.equal(gallaB.body.data.cashReceived, 999);
+    assert.equal(gallaB.body.data.otherReceived, 0);
+
+    // Unknown/foreign branch MUST return 404 (never fall back to "all")
+    assert.equal(
+      (await callRoute(routeMod, "GET", `dashboard/galla-close?date=${todayKey}&branchId=nonexistent-branch`, { token })).status,
+      404
+    );
+    assert.equal(
+      (await callRoute(routeMod, "POST", "dashboard/galla-close/snapshot", { token, body: { date: todayKey, branchId: "nonexistent-branch" } })).status,
+      404
+    );
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #4: Production demo-token rejection & firebase-config fail-closed", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevDemo = process.env.DEMO_MODE;
+  const prevPubDemo = process.env.NEXT_PUBLIC_DEMO_MODE;
+  const prevBackend = process.env.BACKEND_API_URL;
+
+  try {
+    const cases = [
+      { tag: "prod-both-true", demo: "true", pubDemo: "true" },
+      { tag: "prod-both-false", demo: "false", pubDemo: "false" },
+    ];
+    for (const tc of cases) {
+      process.env.NODE_ENV = "production";
+      process.env.DEMO_MODE = tc.demo;
+      process.env.NEXT_PUBLIC_DEMO_MODE = tc.pubDemo;
+      delete process.env.BACKEND_API_URL;
+
+      const { routeMod } = await loadFallbackRoute(tc.tag);
+      const cfg = await callRoute(routeMod, "GET", "firebase-config");
+      assert.equal(cfg.status, 200);
+      assert.equal(cfg.body.data.demoEnabled, false, `Expected demoEnabled=false for ${tc.tag}`);
+
+      const health = await callRoute(routeMod, "GET", "health");
+      assert.equal(health.status, 503, `Expected 503 health in production without backend for ${tc.tag}`);
+
+      const verify = await callRoute(routeMod, "POST", "auth/verify-token", {
+        body: { idToken: "demo-9876543210" },
+      });
+      assert.ok(verify.status === 503 || verify.status === 403, `Expected 503/403 for demo token in ${tc.tag}, got ${verify.status}`);
+    }
+
+    // Verify client helper isDemoAuthAllowed() returns false in production even if NEXT_PUBLIC_DEMO_MODE=true
+    process.env.NODE_ENV = "production";
+    process.env.NEXT_PUBLIC_DEMO_MODE = "true";
+    const fbSrc = fs
+      .readFileSync(path.resolve("client/lib/firebase.js"), "utf8")
+      .replace('import { initializeApp, getApps } from "firebase/app";', 'const initializeApp = () => ({}); const getApps = () => [];')
+      .replace('import { getAuth } from "firebase/auth";', 'const getAuth = () => ({});');
+    const fbMod = await import(`data:text/javascript;base64,${Buffer.from(fbSrc).toString("base64")}#prod`);
+    assert.equal(await fbMod.isDemoAuthAllowed(), false);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevDemo === undefined) delete process.env.DEMO_MODE;
+    else process.env.DEMO_MODE = prevDemo;
+    if (prevPubDemo === undefined) delete process.env.NEXT_PUBLIC_DEMO_MODE;
+    else process.env.NEXT_PUBLIC_DEMO_MODE = prevPubDemo;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #5: Active-only customer phone uniqueness (fallback route)", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-5");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const u1 = { _id: "u-phone-1", name: "User 1", phone: "9000000001", shopName: "Shop 1", language: "en", createdAt: new Date().toISOString() };
+    const u2 = { _id: "u-phone-2", name: "User 2", phone: "9000000002", shopName: "Shop 2", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(u1, u2);
+    const t1 = mockMod.signSessionToken({ id: u1._id, role: "owner", actorName: u1.name });
+    const t2 = mockMod.signSessionToken({ id: u2._id, role: "owner", actorName: u2.name });
+
+    const c1 = await callRoute(routeMod, "POST", "customers", { token: t1, body: { name: "A", phone: "9844444444" } });
+    assert.equal(c1.status, 201);
+
+    // Same user, duplicate active phone -> 409
+    const dup = await callRoute(routeMod, "POST", "customers", { token: t1, body: { name: "B", phone: "9844444444" } });
+    assert.equal(dup.status, 409);
+
+    // Different user, same phone -> 201
+    const otherUser = await callRoute(routeMod, "POST", "customers", { token: t2, body: { name: "Other", phone: "9844444444" } });
+    assert.equal(otherUser.status, 201);
+
+    // Archive c1 via PATCH { isActive: false }, then reuse phone for new active customer c2 -> 201
+    const arch = await callRoute(routeMod, "PATCH", `customers/${c1.body.data._id}`, { token: t1, body: { isActive: false } });
+    assert.equal(arch.status, 200);
+    const c2 = await callRoute(routeMod, "POST", "customers", { token: t1, body: { name: "C", phone: "9844444444" } });
+    assert.equal(c2.status, 201);
+
+    // Attempting to restore archived c1 while c2 is active with same phone -> 409
+    const restoreConflict = await callRoute(routeMod, "PATCH", `customers/${c1.body.data._id}`, {
+      token: t1,
+      body: { isActive: true },
+    });
+    assert.equal(restoreConflict.status, 409);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #7, #8 & #10: Overdue partials, advance settledAt clamping, and server/client money.js parity", async () => {
+  const clientMoney = await import(resolveClientSourceUrl("client/lib/money.js"));
+  const nowMs = new Date("2026-05-10T12:00:00.000Z").getTime();
+
+  // #7: Overdue partial payment keeps remainingPaise > 0 and isOverdue === true
+  const overdueCredits = [{ id: "c1", amountPaise: 100000, createdAt: "2026-05-01T10:00:00Z", dueDate: "2026-05-05T10:00:00Z" }];
+  const overduePayments = [{ id: "p1", amountPaise: 40000, createdAt: "2026-05-06T10:00:00Z" }];
+
+  // #8a: C1=1000 d1, P1=1200 d2, C2=500 d3, P2=300 d4 -> totalOwed=0, advance=0, c2.settledAt >= d3
+  const d1 = "2026-05-01T10:00:00.000Z";
+  const d2 = "2026-05-02T10:00:00.000Z";
+  const d3 = "2026-05-03T10:00:00.000Z";
+  const d4 = "2026-05-04T10:00:00.000Z";
+  const advCreditsA = [
+    { id: "c1", amountPaise: 100000, createdAt: d1 },
+    { id: "c2", amountPaise: 50000, createdAt: d3 },
+  ];
+  const advPaysA = [
+    { id: "p1", amountPaise: 120000, createdAt: d2 },
+    { id: "p2", amountPaise: 30000, createdAt: d4 },
+  ];
+
+  // #8b: C1=1000 d1, P1=1500 d2, C2=500 d3 -> c2.settledAt MUST be d3 (not d2!)
+  const advPaysB = [{ id: "p1", amountPaise: 150000, createdAt: d2 }];
+
+  // Server signature: computeFIFOBalancesPaise(credits, payments, nowMs)
+  const sOv = money.computeFIFOBalancesPaise(overdueCredits, overduePayments, nowMs);
+  assert.equal(sOv.totalOwedPaise, 60000, "server: overdue partial remaining");
+  assert.equal(sOv.allocations.get("c1").isOverdue, true, "server: overdue partial keeps isOverdue");
+  const sA = money.computeFIFOBalancesPaise(advCreditsA, advPaysA, nowMs);
+  assert.equal(sA.totalOwedPaise, 0, "server: scenario A totalOwed");
+  assert.equal(sA.advancePaise, 0, "server: scenario A advance");
+  assert.ok(new Date(sA.allocations.get("c2").settledAt).getTime() >= new Date(d3).getTime(), "server: c2 settledAt >= d3");
+  const sB = money.computeFIFOBalancesPaise(advCreditsA, advPaysB, nowMs);
+  assert.equal(sB.totalOwedPaise, 0, "server: scenario B totalOwed");
+  assert.equal(sB.advancePaise, 0, "server: scenario B advance");
+  assert.equal(new Date(sB.allocations.get("c2").settledAt).toISOString(), d3, "server: c2 settledAt clamped to d3, not d2");
+
+  // Client signature: computeFIFOBalancesPaise(entries, nowMs)
+  const toEntries = (cs, ps) => [
+    ...cs.map((c) => ({ ...c, type: "credit" })),
+    ...ps.map((p) => ({ ...p, type: "payment" })),
+  ];
+  const cOv = clientMoney.computeFIFOBalancesPaise(toEntries(overdueCredits, overduePayments), nowMs);
+  assert.equal(cOv.totalOwedPaise, 60000, "client: overdue partial remaining");
+  assert.equal(cOv.updatedCredits.find((c) => c.id === "c1").isOverdue, true, "client: overdue partial keeps isOverdue");
+  const cA = clientMoney.computeFIFOBalancesPaise(toEntries(advCreditsA, advPaysA), nowMs);
+  assert.equal(cA.totalOwedPaise, 0, "client: scenario A totalOwed");
+  assert.equal(cA.advancePaise, 0, "client: scenario A advance");
+  assert.ok(new Date(cA.updatedCredits.find((c) => c.id === "c2").settledAt).getTime() >= new Date(d3).getTime(), "client: c2 settledAt >= d3");
+  const cB = clientMoney.computeFIFOBalancesPaise(toEntries(advCreditsA, advPaysB), nowMs);
+  assert.equal(cB.totalOwedPaise, 0, "client: scenario B totalOwed");
+  assert.equal(cB.advancePaise, 0, "client: scenario B advance");
+  assert.equal(new Date(cB.updatedCredits.find((c) => c.id === "c2").settledAt).toISOString(), d3, "client: c2 settledAt clamped to d3, not d2");
+
+  // isEntryOverdue parity on both server & client
+  for (const [label, impl] of [
+    ["server/utils/money.js", money],
+    ["client/lib/money.js", clientMoney],
+  ]) {
+    assert.equal(
+      impl.isEntryOverdue(
+        { type: "credit", remainingPaise: 60000, status: "partial", dueDate: "2026-05-05T10:00:00Z" },
+        nowMs
+      ),
+      true,
+      `${label}: isEntryOverdue true for overdue partial`
+    );
+    assert.equal(
+      impl.isEntryOverdue(
+        { type: "credit", remainingPaise: 0, status: "paid", dueDate: "2026-05-05T10:00:00Z" },
+        nowMs
+      ),
+      false,
+      `${label}: isEntryOverdue false when paid`
+    );
+  }
+
+  // Exact parity check between server & client outputs
+  assert.equal(sOv.totalOwedPaise, cOv.totalOwedPaise);
+  assert.equal(sOv.allocations.get("c1").isOverdue, cOv.updatedCredits.find((c) => c.id === "c1").isOverdue);
+  assert.equal(sB.totalOwedPaise, cB.totalOwedPaise);
+  assert.equal(sB.advancePaise, cB.advancePaise);
+  assert.equal(sB.allocations.get("c2").settledAt, cB.updatedCredits.find((c) => c.id === "c2").settledAt);
+  assert.equal(sB.allocations.get("c2").isOverdue, cB.updatedCredits.find((c) => c.id === "c2").isOverdue);
+
+  // Verify dashboard/summary counts overdue partial customer
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-7");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+    const owner = { _id: "u-ov-1", name: "Owner Ov", phone: "9876543219", shopName: "Ov Shop", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    store.customers.push({ _id: "c-ov-1", userId: owner._id, name: "Late Buyer", isActive: true, totalOwed: 1000, createdAt: "2026-05-01T10:00:00Z" });
+    store.entries.push(
+      { _id: "e-ov-c", userId: owner._id, customerId: "c-ov-1", type: "credit", amount: 1000, amountPaise: 100000, remainingAmount: 1000, remainingPaise: 100000, status: "pending", dueDate: "2020-01-01T00:00:00.000Z", deletedAt: null, createdAt: "2026-05-01T10:00:00Z" },
+      { _id: "e-ov-p", userId: owner._id, customerId: "c-ov-1", type: "payment", amount: 400, amountPaise: 40000, paymentMode: "cash", status: "paid", deletedAt: null, createdAt: "2026-05-02T10:00:00Z" }
+    );
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+    const summary = await callRoute(routeMod, "GET", "dashboard/summary", { token });
+    assert.equal(summary.status, 200);
+    assert.equal(summary.body.data.totalPending, 600);
+    assert.equal(summary.body.data.overdueCustomers, 1);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #9: business-summary IST periods and capped same-period collectionRate", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("test-17-9");
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-bs-1", name: "Owner BS", phone: "9876543220", shopName: "BS Shop", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    store.customers.push({ _id: "c-bs-1", userId: owner._id, name: "Monthly Buyer", isActive: true, totalOwed: 0, createdAt: new Date().toISOString() });
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+
+    const todayKey = istDate.toISTDateKey(new Date());
+    const monthStartIso = istDate.getISTDayBounds(`${todayKey.slice(0, 7)}-01`).start.toISOString();
+    const prevMonthIso = new Date(istDate.getISTDayBounds(`${todayKey.slice(0, 7)}-01`).start.getTime() - 86_400_000 * 5).toISOString();
+    const todayIso = new Date().toISOString();
+
+    // Prior-month credit of ₹5,000 repaid today, PLUS current-month credit of ₹1,000 paid ₹400
+    // Collection rate MUST be computed from current-month cohort (<= 100%, never >100% from prior-month repayment!)
+    store.entries.push(
+      { _id: "bs-c-prev", userId: owner._id, customerId: "c-bs-1", type: "credit", amount: 5000, amountPaise: 500000, remainingAmount: 5000, remainingPaise: 500000, status: "pending", deletedAt: null, createdAt: prevMonthIso },
+      { _id: "bs-c-cur", userId: owner._id, customerId: "c-bs-1", type: "credit", amount: 1000, amountPaise: 100000, remainingAmount: 1000, remainingPaise: 100000, status: "pending", deletedAt: null, createdAt: monthStartIso },
+      { _id: "bs-p-today", userId: owner._id, customerId: "c-bs-1", type: "payment", amount: 5400, amountPaise: 540000, paymentMode: "upi", status: "paid", deletedAt: null, createdAt: todayIso }
+    );
+
+    const bs = await callRoute(routeMod, "GET", "dashboard/business-summary", { token });
+    assert.equal(bs.status, 200);
+    assert.equal(bs.body.data.todayCollection, 5400);
+    assert.equal(bs.body.data.weeklyCollection, 5400);
+    assert.equal(bs.body.data.monthlyCollection, 5400);
+    assert.ok(bs.body.data.collectionRate <= 100, `collectionRate must never exceed 100%, got ${bs.body.data.collectionRate}`);
+    // FIFO settles ₹5,000 prev credit first, then ₹400 of the ₹1,000 current-month credit -> 40%
+    assert.equal(bs.body.data.collectionRate, 40);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Post-review #11: createGracefulShutdown single-shot guard, stack logging, and exit code", async (t) => {
+  let createGracefulShutdown = null;
+  try {
+    ({ createGracefulShutdown } = require("../server/server.js"));
+  } catch (err) {
+    t.skip(`BLOCKED: cannot load server/server.js without server/node_modules (${err.code || err.message})`);
+    return;
+  }
+
+  let closeCalls = 0;
+  let exitCodes = [];
+  const logged = [];
+  const origExit = process.exit;
+  const origConsoleError = console.error;
+  process.exit = (code) => { exitCodes.push(code); };
+  console.error = (...args) => { logged.push(args.join(" ")); };
+
+  try {
+    const mockServer = {
+      close(cb) {
+        closeCalls += 1;
+        setImmediate(cb);
+      },
+    };
+    const shutdown = createGracefulShutdown(mockServer);
+    const boom = new Error("BoomUnhandled");
+    shutdown("Unhandled promise rejection", boom, 1);
+    shutdown("Unhandled promise rejection", new Error("SecondCall"), 1);
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.equal(closeCalls, 1, "server.close must be invoked only once");
+    assert.ok(logged.some((l) => l.includes("BoomUnhandled") && l.includes("Error: BoomUnhandled")), "Must log full stack trace");
+    assert.deepEqual(exitCodes, [1], "Must exit with code 1 once");
+  } finally {
+    process.exit = origExit;
+    console.error = origConsoleError;
+  }
+});
+
+test("QA UI sanity: BUG-05, BUG-06, BUG-07 bundle gate, BUG-09, BUG-10, BUG-11", () => {
+  const voiceUi = fs.readFileSync(path.resolve("client/app/voice/page.js"), "utf8");
+  assert.ok(voiceUi.includes("isQuery") && voiceUi.includes("isMultiEntry") && voiceUi.includes("needsClarification"));
+  const historyUi = fs.readFileSync(path.resolve("client/app/history/page.js"), "utf8");
+  assert.ok(historyUi.includes("Transactions &amp; History") && historyUi.includes("apiClient.getEntries"));
+  const homeUi = fs.readFileSync(path.resolve("client/app/page.js"), "utf8");
+  assert.ok(homeUi.includes('process.env.NODE_ENV !== "production"'), "Test OTP definitions must be stripped in production");
+  const successUi = fs.readFileSync(path.resolve("client/app/success/page.js"), "utf8");
+  assert.ok(successUi.includes("[overflow-wrap:anywhere]") && successUi.includes("break-all"));
+  const custDetailUi = fs.readFileSync(path.resolve("client/app/customers/[id]/page.js"), "utf8");
+  assert.equal(/x:\s*"-50%"/.test(custDetailUi), false);
+  const gallaUi = fs.readFileSync(path.resolve("client/app/galla/page.js"), "utf8");
+  assert.ok(gallaUi.includes("data?.otherReceived"), "Galla UI must surface otherReceived when > 0");
+});
+
+test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
+  // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
+});
+
+

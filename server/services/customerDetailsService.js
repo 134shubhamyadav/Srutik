@@ -1,6 +1,7 @@
 const Customer = require("../models/Customer");
 const Entry = require("../models/Entry");
 const { calculateDelay } = require("../utils/calculateDelay");
+const { rupeesToPaise, paiseToRupees } = require("../utils/money");
 
 /**
  * Fetch full customer profile with stats and recent transactions.
@@ -16,8 +17,13 @@ const getCustomerDetails = async (customerId) => {
   const credits = entries.filter((e) => e.type === "credit");
   const payments = entries.filter((e) => e.type === "payment");
 
-  const totalTaken = credits.reduce((sum, e) => sum + e.amount, 0);
-  const totalPaid = payments.reduce((sum, e) => sum + e.amount, 0);
+  const totalTakenPaise = credits.reduce((sum, e) => sum + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const totalPaidPaise = payments.reduce((sum, e) => sum + (e.amountPaise ?? rupeesToPaise(e.amount)), 0);
+  const totalTaken = paiseToRupees(totalTakenPaise);
+  const totalPaid = paiseToRupees(totalPaidPaise);
+  const advanceBalance = customer.advancePaise !== undefined
+    ? paiseToRupees(customer.advancePaise)
+    : Number(customer.advanceBalance || 0);
 
   // avgDelay: average delay across paid/partial credit entries that have a dueDate
   const delayedEntries = credits.filter(
@@ -40,6 +46,7 @@ const getCustomerDetails = async (customerId) => {
     stats: {
       totalTaken,
       totalPaid,
+      advanceBalance,
       avgDelay,
     },
     recentTransactions,

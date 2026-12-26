@@ -106,10 +106,65 @@ app.use((err, req, res, next) => {
 
 app.use(errorMiddleware);
 
+const createGracefulShutdown = (server) => {
+  let shuttingDown = false;
+  return (label, err, exitCode = 1) => {
+    const details = err instanceof Error ? err.stack || err.message : String(err);
+    console.error(`[Srutik API] ${label}:`, details);
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    const forceTimer = setTimeout(() => {
+      console.error("[Srutik API] Forced shutdown after timeout.");
+      process.exit(exitCode);
+    }, 5000);
+    forceTimer.unref();
+
+    const closeDbAndExit = async () => {
+      try {
+        if (mongoose.connection && mongoose.connection.readyState !== 0) {
+          await mongoose.connection.close(false);
+        }
+      } catch (dbErr) {
+        console.error("[Srutik API] Error closing MongoDB connection:", dbErr?.stack || dbErr?.message || dbErr);
+      } finally {
+        clearTimeout(forceTimer);
+        process.exit(exitCode);
+      }
+    };
+
+    if (server && typeof server.close === "function") {
+      server.close(() => {
+        closeDbAndExit();
+      });
+    } else {
+      closeDbAndExit();
+    }
+  };
+};
+
 if (require.main === module) {
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Srutik canonical API running on port ${PORT}`);
+  });
+  const shutdown = createGracefulShutdown(server);
+
+  process.on("unhandledRejection", (reason) => {
+    shutdown("Unhandled promise rejection", reason, 1);
+  });
+
+  process.on("uncaughtException", (err) => {
+    shutdown("Uncaught exception", err, 1);
+  });
+
+  process.on("SIGTERM", () => {
+    shutdown("SIGTERM received", "Graceful stop", 0);
+  });
+
+  process.on("SIGINT", () => {
+    shutdown("SIGINT received", "Graceful stop", 0);
   });
 }
 
 module.exports = app;
+module.exports.createGracefulShutdown = createGracefulShutdown;

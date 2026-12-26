@@ -112,6 +112,7 @@ customerSchema.index(
     unique: true,
     partialFilterExpression: {
       phone: { $type: "string" },
+      isActive: true,
     },
   }
 );

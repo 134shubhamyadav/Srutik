@@ -78,7 +78,24 @@ const resolveCustomer = async ({ customerId, customerName, userId, phone }, sess
     const phoneticHit = findMatchingCustomer(activeCustomers, cleanName);
     if (phoneticHit) return { customer: phoneticHit, isNew: false };
 
-    const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
+    let normalizedPhone = null;
+    if (phone !== undefined && phone !== null && String(phone).trim() !== "") {
+      normalizedPhone = normalizeIndianPhone10(phone);
+      if (!normalizedPhone) {
+        res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
+        return null;
+      }
+      const dupPhone = activeCustomers.find(
+        (c) => c.phone && normalizeIndianPhone10(c.phone) === normalizedPhone
+      );
+      if (dupPhone) {
+        res.status(409).json({
+          success: false,
+          message: `A customer with this phone number already exists (${dupPhone.name}).`,
+        });
+        return null;
+      }
+    }
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const payload = {
       userId,
@@ -120,8 +137,10 @@ const createEntry = asyncHandler(async (req, res) => {
     voiceTranscript,
     proofUrl,
     phone,
+    customerPhone,
     idempotencyKey: bodyIdempKey,
   } = req.body || {};
+  const resolvedPhone = phone ?? customerPhone;
 
   const idempotencyKey =
     normalizeIdempotencyKey(req.headers["idempotency-key"]) ||
@@ -308,7 +327,7 @@ const createEntry = asyncHandler(async (req, res) => {
   try {
     const txOut = await connectDB.runWithOptionalTransaction(async (session) => {
       const resolved = await resolveCustomer(
-        { customerId, customerName, userId, phone },
+        { customerId, customerName, userId, phone: resolvedPhone },
         session,
         res
       );
