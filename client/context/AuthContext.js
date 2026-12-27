@@ -18,6 +18,35 @@ import { verifyOwnerBiometric } from "@/lib/ownerLock";
 const AuthContext = createContext(null);
 const OWNER_IDLE_LOCK_MS = 5 * 60 * 1000;
 
+function decodeJwtClaims(jwtToken) {
+  try {
+    if (!jwtToken || typeof jwtToken !== "string") return null;
+    const parts = jwtToken.split(".");
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded));
+    if (!decoded || !decoded.id) return null;
+    if (decoded.exp && decoded.exp * 1000 <= Date.now()) return null;
+    return {
+      _id: decoded.id,
+      id: decoded.id,
+      firebaseUid: decoded.firebaseUid || null,
+      name: decoded.name || "Merchant",
+      email: decoded.email || null,
+      phone: decoded.phone || null,
+      shopName: decoded.shopName || "Srutik Store",
+      businessType: decoded.businessType || null,
+      language: decoded.language || "en",
+      upiId: decoded.upiId || null,
+      role: decoded.role || "owner",
+      onboardingIncomplete: Boolean(decoded.onboardingIncomplete),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -41,8 +70,68 @@ export function AuthProvider({ children }) {
   });
   const [ownerUnlocked, setOwnerUnlocked] = useState(false);
 
-  // 1. Session Restoration on Boot
+  // 0. Guard against stale Service Worker / JS chunk mismatches after app updates
   useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    if (process.env.NODE_ENV !== "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+      if ("caches" in window) {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((k) => k.includes("workbox") || k.includes("next-") || k.includes("pages"))
+                .map((k) => caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+    }
+
+    const handleStaleChunk = (reason) => {
+      const msg = String(reason?.message || reason?.reason?.message || reason || "");
+      const isChunkErr =
+        /ChunkLoadError|Loading chunk [\d]+ failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
+          msg
+        );
+      if (!isChunkErr) return;
+      try {
+        const last = Number(sessionStorage.getItem("srutik_chunk_reload_ts") || 0);
+        if (Date.now() - last < 30_000) return;
+        sessionStorage.setItem("srutik_chunk_reload_ts", String(Date.now()));
+      } catch {
+        // proceed with reload even if sessionStorage is restricted
+      }
+      if ("caches" in window) {
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .catch(() => {})
+          .finally(() => window.location.reload());
+      } else {
+        window.location.reload();
+      }
+    };
+
+    const onError = (evt) => handleStaleChunk(evt?.error || evt?.message);
+    const onRejection = (evt) => handleStaleChunk(evt?.reason);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
+
+  // 1. Session Restoration on Boot (non-blocking when cached session exists)
+  useEffect(() => {
+    let cancelled = false;
+
     async function restoreSession() {
       if (typeof window === "undefined") return;
 
@@ -73,14 +162,14 @@ export function AuthProvider({ children }) {
       if (savedToken) {
         setToken(savedToken);
 
-        // Pre-populate cached profile metadata for instant display,
-        // while keeping loading=true until /api/auth/me confirms the token is valid.
+        let restoredOptimistic = false;
         try {
           const cachedProfile = localStorage.getItem("merchant_profile");
           if (cachedProfile) {
             const parsed = JSON.parse(cachedProfile);
             if (parsed && (parsed._id || parsed.id || parsed.email || parsed.phone)) {
               setUser(parsed);
+              restoredOptimistic = true;
               if (parsed.language) {
                 const norm = normalizeLangCode(parsed.language);
                 setLanguage(norm);
@@ -92,10 +181,31 @@ export function AuthProvider({ children }) {
           // ignore corrupted cache
         }
 
+        if (!restoredOptimistic) {
+          const fallbackClaims = decodeJwtClaims(savedToken);
+          if (fallbackClaims) {
+            setUser(fallbackClaims);
+            restoredOptimistic = true;
+            if (fallbackClaims.language) {
+              const norm = normalizeLangCode(fallbackClaims.language);
+              setLanguage(norm);
+              localStorage.setItem("srutik_lang", norm);
+            }
+          }
+        }
+
+        // Unblock the UI immediately whenever we have a valid cached session,
+        // and revalidate /api/auth/me in the background so cold starts or app updates
+        // never lock the dashboard behind an invisible loading spinner.
+        if (restoredOptimistic) {
+          setLoading(false);
+        }
+
         let shouldRevalidateLater = false;
         try {
           const response = await apiClient.getMe();
-          if (response.success && response.data.user) {
+          if (cancelled) return;
+          if (response?.success && response?.data?.user) {
             const loadedUser = response.data.user;
             setUser(loadedUser);
             localStorage.setItem("merchant_profile", JSON.stringify(loadedUser));
@@ -115,10 +225,9 @@ export function AuthProvider({ children }) {
               setActiveStaff(staffObj);
               localStorage.setItem("srutik_active_staff", JSON.stringify(staffObj));
             }
-          } else if (response && response.success === false) {
-            clearSession();
           }
         } catch (err) {
+          if (cancelled) return;
           // ONLY clear session when the server explicitly rejects the token (HTTP 401).
           // Transient errors (HTTP 502/503/504, timeouts, cold starts, offline) during
           // updates or redeploys must NOT log the merchant out.
@@ -128,13 +237,18 @@ export function AuthProvider({ children }) {
             shouldRevalidateLater = true;
           }
         }
-        if (shouldRevalidateLater) {
+        if (shouldRevalidateLater && !cancelled) {
           window.dispatchEvent(new CustomEvent("srutik:session-pending-retry"));
         }
       }
-      setLoading(false);
+      if (!cancelled) {
+        setLoading(false);
+      }
     }
     restoreSession();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // 1a. Automatically revalidate session when server recovers from a 502/503/offline boot
@@ -237,6 +351,16 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("is_authenticated");
       localStorage.removeItem("srutik_active_staff");
       localStorage.removeItem("srutik_active_branch_id");
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("srutik_dashboard_cache_")) {
+            localStorage.removeItem(k);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
     setOwnerUnlockToken(null);
     clearApiCache();

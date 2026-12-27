@@ -531,8 +531,12 @@ export default function Dashboard() {
   const { t: tr } = useT();
   const langMeta = getLanguageMeta(rawLang);
   const dashSeqRef = useRef(0);
+  const lastLoadedAtRef = useRef(0);
+  const hasHydratedDataRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncError, setSyncError] = useState("");
   const [totalPending, setTotalPending] = useState(0);
   const [totalCollected, setTotalCollected] = useState(0);
   const [collectionRate, setCollectionRate] = useState(0);
@@ -551,6 +555,7 @@ export default function Dashboard() {
   const [reportDigest, setReportDigest] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportCopied, setReportCopied] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [merchantProfile, setMerchantProfile] = useState({
     shopName: "",
@@ -856,135 +861,256 @@ export default function Dashboard() {
 
     if (authLoading || !user) return;
 
-    // Clear stale branch-scoped figures immediately when branch changes
-    setTotalPending(0);
-    setTotalCollected(0);
-    setCollectionRate(0);
-    setTotalCustomersCount(0);
-    setOverdueCustomersCount(0);
-    setFollowUpCount(0);
-    setRecentActivityList([]);
-    setFollowUpCustomers([]);
-    setPinnedCustomers([]);
-    setPromisedCustomers([]);
+    const uid = user._id || user.id || user.phone || user.email || "merchant";
+    const cacheKey = `srutik_dashboard_cache_${uid}_${activeBranchId || "all"}`;
+    let snapshot = {
+      totalPending: 0,
+      totalCollected: 0,
+      collectionRate: 0,
+      totalCustomersCount: 0,
+      overdueCustomersCount: 0,
+      followUpCount: 0,
+      recentActivityList: [],
+      followUpCustomers: [],
+      pinnedCustomers: [],
+      promisedCustomers: [],
+      supplierPayable: 0,
+      shopOverview: null,
+    };
 
-    async function loadDashboard() {
-      const seq = ++dashSeqRef.current;
+    let hydratedFromCache = false;
+    if (typeof window !== "undefined") {
       try {
-        const [response, supRes, overviewRes, custResponse] = await Promise.all([
-          apiClient.getDashboardSummary(),
-          apiClient.getSuppliers().catch(() => null),
-          apiClient.getMLOverview().catch(() => null),
-          apiClient.getCustomers().catch(() => null),
-        ]);
-        if (seq !== dashSeqRef.current) return;
-        if (supRes?.success && supRes?.data) {
-          const items = supRes.data.items || [];
-          const payable = supRes.data.totalPayable ?? items.reduce((s, x) => s + Number(x.totalPayable || 0), 0);
-          setSupplierPayable(payable);
-        }
-        if (overviewRes?.success && overviewRes?.data) {
-          setShopOverview(overviewRes.data);
-        }
-        if (response.success && response.data) {
-          const {
-            totalPending: pending,
-            totalCollected: collected,
-            collectionRate: rate,
-            highRiskCount: highRisk,
-            overdueCustomers: overdue,
-            totalCustomers: totalCust,
-            recentActivity: activity,
-          } = response.data;
-
-          setTotalPending(pending || 0);
-          setTotalCollected(collected || 0);
-          setCollectionRate(rate || 0);
-          setTotalCustomersCount(totalCust || 0);
-          setOverdueCustomersCount(overdue || 0);
-          setFollowUpCount(highRisk || 0);
-          setRecentActivityList(activity || []);
-        }
-        if (custResponse?.success && custResponse.data && custResponse.data.items) {
-          const allItems = custResponse.data.items;
-          const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-          const makeInitials = (name) => name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2);
-
-            setFollowUpCustomers(
-              allItems
-                .filter((c) => c.riskScore === "high")
-                .map((c) => ({
-                  id: c._id,
-                  name: c.name,
-                  avatar: makeInitials(c.name),
-                  color: "from-red-500 to-rose-600",
-                  pending: c.totalOwed,
-                  daysOverdue: Number(c.daysOverdue || 0),
-                }))
-            );
-
-            setPinnedCustomers(
-              allItems
-                .filter((c) => c.pinned)
-                .map((c) => ({
-                  id: c._id,
-                  name: c.name,
-                  avatar: makeInitials(c.name),
-                  pending: Number(c.totalOwed || 0),
-                }))
-            );
-
-            setPromisedCustomers(
-              allItems
-                .filter((c) => c.promiseDate && c.promiseDate <= todayStr && Number(c.totalOwed || 0) > 0)
-                .map((c) => ({
-                  id: c._id,
-                  name: c.name,
-                  avatar: makeInitials(c.name),
-                  pending: Number(c.totalOwed || 0),
-                  promiseDate: c.promiseDate,
-                  promiseNote: c.promiseNote || "",
-                }))
-            );
+        const rawCache = localStorage.getItem(cacheKey);
+        if (rawCache) {
+          const parsed = JSON.parse(rawCache);
+          if (parsed && typeof parsed === "object") {
+            snapshot = { ...snapshot, ...parsed };
+            hydratedFromCache = true;
           }
+        }
       } catch {
-        if (seq !== dashSeqRef.current) return;
-        setTotalPending(0);
-        setTotalCollected(0);
-        setCollectionRate(0);
-        setTotalCustomersCount(0);
-        setOverdueCustomersCount(0);
-        setFollowUpCount(0);
-        setRecentActivityList([]);
-        setFollowUpCustomers([]);
-        setPinnedCustomers([]);
-        setPromisedCustomers([]);
-      } finally {
-        if (seq === dashSeqRef.current) setLoading(false);
+        // ignore corrupted cache
       }
     }
 
-    loadDashboard();
+    const applySnapshot = (data) => {
+      setTotalPending(Number(data.totalPending || 0));
+      setTotalCollected(Number(data.totalCollected || 0));
+      setCollectionRate(Number(data.collectionRate || 0));
+      setTotalCustomersCount(Number(data.totalCustomersCount || 0));
+      setOverdueCustomersCount(Number(data.overdueCustomersCount || 0));
+      setFollowUpCount(Number(data.followUpCount || 0));
+      setRecentActivityList(Array.isArray(data.recentActivityList) ? data.recentActivityList : []);
+      setFollowUpCustomers(Array.isArray(data.followUpCustomers) ? data.followUpCustomers : []);
+      setPinnedCustomers(Array.isArray(data.pinnedCustomers) ? data.pinnedCustomers : []);
+      setPromisedCustomers(Array.isArray(data.promisedCustomers) ? data.promisedCustomers : []);
+      setSupplierPayable(Number(data.supplierPayable || 0));
+      setShopOverview(data.shopOverview || null);
+    };
+
+    const persistSnapshot = (patch) => {
+      snapshot = { ...snapshot, ...patch, updatedAt: Date.now() };
+      hasHydratedDataRef.current = true;
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(snapshot));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+    };
+
+    applySnapshot(snapshot);
+    hasHydratedDataRef.current = hydratedFromCache;
+    setSyncError("");
+
+    // Unblock dashboard immediately when branch cache exists, and cap first-ever wait
+    // at 900ms so cold-start or post-update deploys never hide the dashboard screen.
+    let revealTimer = null;
+    if (hydratedFromCache) {
+      setLoading(false);
+    } else {
+      revealTimer = setTimeout(() => {
+        setLoading(false);
+      }, 900);
+    }
+
+    async function loadDashboard({ force = false } = {}) {
+      if (!force && Date.now() - lastLoadedAtRef.current < 8_000) return;
+      const seq = ++dashSeqRef.current;
+      setRefreshing(true);
+
+      const summaryPromise = apiClient
+        .getDashboardSummary()
+        .then((response) => {
+          if (seq !== dashSeqRef.current) return false;
+          if (response?.success && response?.data) {
+            const {
+              totalPending: pending,
+              totalCollected: collected,
+              collectionRate: rate,
+              highRiskCount: highRisk,
+              overdueCustomers: overdue,
+              totalCustomers: totalCust,
+              recentActivity: activity,
+            } = response.data;
+            const patch = {
+              totalPending: pending || 0,
+              totalCollected: collected || 0,
+              collectionRate: rate || 0,
+              totalCustomersCount: totalCust || 0,
+              overdueCustomersCount: overdue || 0,
+              followUpCount: highRisk || 0,
+              recentActivityList: activity || [],
+            };
+            setTotalPending(patch.totalPending);
+            setTotalCollected(patch.totalCollected);
+            setCollectionRate(patch.collectionRate);
+            setTotalCustomersCount(patch.totalCustomersCount);
+            setOverdueCustomersCount(patch.overdueCustomersCount);
+            setFollowUpCount(patch.followUpCount);
+            setRecentActivityList(patch.recentActivityList);
+            persistSnapshot(patch);
+            setSyncError("");
+            lastLoadedAtRef.current = Date.now();
+            setLoading(false);
+            return true;
+          }
+          return false;
+        })
+        .catch(() => false);
+
+      const suppliersPromise = apiClient
+        .getSuppliers()
+        .then((supRes) => {
+          if (seq !== dashSeqRef.current) return;
+          if (supRes?.success && supRes?.data) {
+            const items = supRes.data.items || [];
+            const payable = supRes.data.totalPayable ?? items.reduce((s, x) => s + Number(x.totalPayable || 0), 0);
+            setSupplierPayable(payable);
+            persistSnapshot({ supplierPayable: payable });
+          }
+        })
+        .catch(() => null);
+
+      const overviewPromise = apiClient
+        .getMLOverview()
+        .then((overviewRes) => {
+          if (seq !== dashSeqRef.current) return;
+          if (overviewRes?.success && overviewRes?.data) {
+            setShopOverview(overviewRes.data);
+            persistSnapshot({ shopOverview: overviewRes.data });
+          }
+        })
+        .catch(() => null);
+
+      const customersPromise = apiClient
+        .getCustomers()
+        .then((custResponse) => {
+          if (seq !== dashSeqRef.current) return;
+          if (custResponse?.success && custResponse.data && custResponse.data.items) {
+            const allItems = custResponse.data.items;
+            const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+            const makeInitials = (name) =>
+              String(name || "?")
+                .split(" ")
+                .map((n) => n[0])
+                .join("")
+                .toUpperCase()
+                .substring(0, 2);
+
+            const followUps = allItems
+              .filter((c) => c.riskScore === "high")
+              .map((c) => ({
+                id: c._id,
+                name: c.name,
+                avatar: makeInitials(c.name),
+                color: "from-red-500 to-rose-600",
+                pending: c.totalOwed,
+                daysOverdue: Number(c.daysOverdue || 0),
+              }));
+
+            const pinned = allItems
+              .filter((c) => c.pinned)
+              .map((c) => ({
+                id: c._id,
+                name: c.name,
+                avatar: makeInitials(c.name),
+                pending: Number(c.totalOwed || 0),
+              }));
+
+            const promised = allItems
+              .filter((c) => c.promiseDate && c.promiseDate <= todayStr && Number(c.totalOwed || 0) > 0)
+              .map((c) => ({
+                id: c._id,
+                name: c.name,
+                avatar: makeInitials(c.name),
+                pending: Number(c.totalOwed || 0),
+                promiseDate: c.promiseDate,
+                promiseNote: c.promiseNote || "",
+              }));
+
+            setFollowUpCustomers(followUps);
+            setPinnedCustomers(pinned);
+            setPromisedCustomers(promised);
+            persistSnapshot({
+              followUpCustomers: followUps,
+              pinnedCustomers: pinned,
+              promisedCustomers: promised,
+            });
+          }
+        })
+        .catch(() => null);
+
+      try {
+        const [summaryOk] = await Promise.all([summaryPromise, suppliersPromise, overviewPromise, customersPromise]);
+        if (seq !== dashSeqRef.current) return;
+        if (!summaryOk) {
+          setSyncError(
+            hasHydratedDataRef.current
+              ? "Showing saved shop balances — server is waking up."
+              : "Server is waking up — could not load latest balances yet."
+          );
+        }
+      } finally {
+        if (revealTimer) clearTimeout(revealTimer);
+        if (seq === dashSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    }
+
+    loadDashboard({ force: true });
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") loadDashboard();
     };
     const handleFocus = () => loadDashboard();
+    const handleForceRefresh = () => loadDashboard({ force: true });
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleFocus);
-    window.addEventListener("srutik:branch-changed", handleFocus);
+    window.addEventListener("srutik:branch-changed", handleForceRefresh);
+    window.addEventListener("srutik:ledger-updated", handleForceRefresh);
     return () => {
+      if (revealTimer) clearTimeout(revealTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("srutik:branch-changed", handleFocus);
+      window.removeEventListener("srutik:branch-changed", handleForceRefresh);
+      window.removeEventListener("srutik:ledger-updated", handleForceRefresh);
     };
-  }, [authLoading, user?.id, user?._id, activeBranchId]);
+  }, [authLoading, user?.id, user?._id, activeBranchId, reloadTick]);
 
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28">
-        <div className="max-w-6xl mx-auto px-5 pt-10 pb-4">
-          <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded animate-pulse mb-2" />
+        <div className="max-w-6xl mx-auto px-5 pt-10 pb-4 space-y-4">
+          <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
           <div className="h-7 w-52 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
+            <div className="lg:col-span-2 h-44 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+            <div className="h-44 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+          </div>
         </div>
       </div>
     );
@@ -1044,6 +1170,29 @@ export default function Dashboard() {
             <BranchSwitcher compact />
           </div>
           <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} activeBranchId={activeBranchId} />
+          {(syncError || (refreshing && !hasHydratedDataRef.current)) && (
+            <div
+              className={`mt-3 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
+                syncError
+                  ? "bg-amber-50 border-amber-200 text-amber-900"
+                  : "bg-blue-50 border-blue-200 text-[#1D4ED8]"
+              }`}
+            >
+              <span className="flex items-center gap-2 truncate">
+                <AlertCircle size={14} className="shrink-0" />
+                {syncError || "Syncing latest shop balances..."}
+              </span>
+              {syncError && (
+                <button
+                  type="button"
+                  onClick={() => setReloadTick((v) => v + 1)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold shrink-0 cursor-pointer hover:bg-amber-100"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Main To Collect / To Pay Cash Ledger */}

@@ -14,11 +14,47 @@ import { toWhatsAppDigits, maskPhone } from "./phone";
 import { computeFIFOBalancesPaise, rupeesToPaise, paiseToRupees } from "./money";
 
 function getSessionSecret() {
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32) {
-    return process.env.JWT_SECRET;
+  const envSecret = process.env.JWT_SECRET ? process.env.JWT_SECRET.trim() : "";
+  if (envSecret.length >= 32) {
+    return envSecret;
   }
   if (!globalThis.__srutikDevJwtSecret) {
-    globalThis.__srutikDevJwtSecret = crypto.randomBytes(32).toString("hex");
+    let fsMod = null;
+    let secretFile = null;
+    try {
+      if (typeof window === "undefined" && typeof process?.getBuiltinModule === "function") {
+        fsMod = process.getBuiltinModule("fs");
+        const osMod = process.getBuiltinModule("os");
+        const pathMod = process.getBuiltinModule("path");
+        if (fsMod && osMod && pathMod) {
+          secretFile = pathMod.join(osMod.tmpdir(), "srutik-dev-jwt-secret.key");
+        }
+      }
+    } catch {
+      fsMod = null;
+    }
+
+    try {
+      if (fsMod && secretFile && fsMod.existsSync(secretFile)) {
+        const persisted = fsMod.readFileSync(secretFile, "utf8").trim();
+        if (persisted.length >= 64) {
+          globalThis.__srutikDevJwtSecret = persisted;
+        }
+      }
+    } catch {
+      // Ignore filesystem read errors and fall back to generating in memory
+    }
+    if (!globalThis.__srutikDevJwtSecret) {
+      const generated = crypto.randomBytes(32).toString("hex");
+      globalThis.__srutikDevJwtSecret = generated;
+      try {
+        if (fsMod && secretFile) {
+          fsMod.writeFileSync(secretFile, generated, { mode: 0o600 });
+        }
+      } catch {
+        // Ignore read-only filesystem errors
+      }
+    }
   }
   return globalThis.__srutikDevJwtSecret;
 }

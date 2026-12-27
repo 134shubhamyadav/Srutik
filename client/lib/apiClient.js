@@ -52,7 +52,14 @@ const RETRYABLE_AUTH_ENDPOINTS = new Set([
 let warmUpPromise = null;
 
 async function request(endpoint, options = {}) {
-  const { silent = false, idempotencyKey = null, bypassCache = false, ...fetchOptions } = options;
+  const {
+    silent = false,
+    idempotencyKey = null,
+    bypassCache = false,
+    timeoutMs = null,
+    maxAttempts: maxAttemptsOverride = null,
+    ...fetchOptions
+  } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const isGet = method === "GET";
   const url = `${BASE_URL}${endpoint}`;
@@ -101,6 +108,17 @@ async function request(endpoint, options = {}) {
     headers["Idempotency-Key"] = idempotencyKey;
   }
 
+  const effectiveTimeoutMs =
+    typeof timeoutMs === "number" && timeoutMs > 0
+      ? timeoutMs
+      : endpoint.startsWith("/auth/me")
+      ? 10_000
+      : endpoint.startsWith("/health")
+      ? 6_000
+      : isGet
+      ? 20_000
+      : 52_000;
+
   const exec = (async () => {
     try {
       const canRetryTransient =
@@ -108,31 +126,56 @@ async function request(endpoint, options = {}) {
         method === "HEAD" ||
         RETRYABLE_AUTH_ENDPOINTS.has(endpoint) ||
         Boolean(idempotencyKey);
-      const maxAttempts = canRetryTransient
-        ? endpoint.startsWith("/auth/")
-          ? 3
-          : 2
-        : 1;
+      const maxAttempts =
+        typeof maxAttemptsOverride === "number" && maxAttemptsOverride >= 1
+          ? maxAttemptsOverride
+          : canRetryTransient
+          ? RETRYABLE_AUTH_ENDPOINTS.has(endpoint)
+            ? 3
+            : 2
+          : 1;
       let response;
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        const attemptStart = Date.now();
+        let controller = null;
+        let timeoutHandle = null;
+        if (typeof AbortController !== "undefined" && !fetchOptions.signal) {
+          controller = new AbortController();
+          timeoutHandle = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+        }
         try {
-          response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
+          response = await fetch(url, {
+            ...fetchOptions,
+            credentials: "same-origin",
+            headers,
+            ...(controller ? { signal: controller.signal } : {}),
+          });
         } catch (networkErr) {
-          if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, Math.min(3_500, 1_500 * attempt)));
+          if (timeoutHandle) clearTimeout(timeoutHandle);
+          const elapsed = Date.now() - attemptStart;
+          const isTimeout = networkErr?.name === "AbortError" || networkErr?.name === "TimeoutError";
+          if (attempt < maxAttempts && !isTimeout && elapsed < 8_000) {
+            await new Promise((r) => setTimeout(r, Math.min(2_500, 1_200 * attempt)));
             continue;
           }
-          const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
+          const err = new Error(
+            isTimeout
+              ? "Server took too long to respond. Please try again."
+              : networkErr?.message || "Network unavailable. Please check your connection."
+          );
           err.isNetworkError = true;
+          err.isTimeout = isTimeout;
           err.status = 0;
           if (!silent) {
             console.error(`[API network] ${endpoint} →`, err.message);
           }
           throw err;
         }
+        if (timeoutHandle) clearTimeout(timeoutHandle);
 
-        if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, Math.min(3_500, 1_500 * attempt)));
+        const elapsed = Date.now() - attemptStart;
+        if ([502, 503, 504].includes(response.status) && attempt < maxAttempts && elapsed < 15_000) {
+          await new Promise((r) => setTimeout(r, Math.min(2_500, 1_200 * attempt)));
           continue;
         }
         break;
@@ -153,7 +196,7 @@ async function request(endpoint, options = {}) {
         if (response.status === 401) {
           ownerUnlockToken = null;
           responseCache.clear();
-          if (typeof window !== "undefined" && !endpoint.startsWith("/auth/verify-token")) {
+          if (typeof window !== "undefined" && token && !endpoint.startsWith("/auth/verify-token")) {
             window.dispatchEvent(new CustomEvent("srutik:unauthorized"));
           }
         } else if (response.status === 403 && result?.code === "OWNER_LOCKED") {
@@ -209,7 +252,7 @@ export const apiClient = {
   logout: () =>
     request("/auth/logout", { method: "POST", silent: true }).catch(() => {}),
 
-  getMe: () => request("/auth/me", { silent: true }),
+  getMe: () => request("/auth/me", { silent: true, timeoutMs: 10_000, maxAttempts: 1 }),
 
   // ── Owner Desk App-Lock (PIN + Biometric) ──────────────────────────────
   getOwnerLockStatus: () => request("/auth/owner-lock", { silent: true, bypassCache: true }),

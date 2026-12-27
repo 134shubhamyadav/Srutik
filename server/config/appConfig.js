@@ -8,10 +8,15 @@
 "use strict";
 
 const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 
 const isProduction = process.env.NODE_ENV === "production";
+const DEV_JWT_SECRET_FILE = path.join(os.tmpdir(), "srutik-dev-jwt-secret.key");
 
-// Ephemeral per-process CSPRNG secret for local development only — never a hardcoded literal.
+// CSPRNG secret for local development only — never a hardcoded literal.
+// Persisted in os.tmpdir() so dev server restarts/updates keep active sessions valid.
 // In production, JWT_SECRET MUST be configured as a strong random secret (>= 32 chars).
 let resolvedJwtSecret = process.env.JWT_SECRET ? process.env.JWT_SECRET.trim() : "";
 
@@ -22,11 +27,28 @@ if (isProduction) {
     );
   }
 } else if (!resolvedJwtSecret) {
-  resolvedJwtSecret = crypto.randomBytes(32).toString("hex");
-  console.warn(
-    "[Config] JWT_SECRET not set in development — generated an ephemeral per-process secret. " +
-      "Sessions reset on restart. Set JWT_SECRET in .env for persistent dev sessions."
-  );
+  try {
+    if (fs.existsSync(DEV_JWT_SECRET_FILE)) {
+      const persisted = fs.readFileSync(DEV_JWT_SECRET_FILE, "utf8").trim();
+      if (persisted.length >= 64) {
+        resolvedJwtSecret = persisted;
+      }
+    }
+  } catch {
+    // Ignore read errors
+  }
+  if (!resolvedJwtSecret) {
+    resolvedJwtSecret = crypto.randomBytes(32).toString("hex");
+    try {
+      fs.writeFileSync(DEV_JWT_SECRET_FILE, resolvedJwtSecret, { mode: 0o600 });
+    } catch {
+      // Ignore write errors
+    }
+    console.warn(
+      "[Config] JWT_SECRET not set in development — generated a local CSPRNG dev secret in tmpdir. " +
+        "Set JWT_SECRET in .env for shared/custom sessions."
+    );
+  }
 }
 
 const rawCorsOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")

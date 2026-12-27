@@ -177,10 +177,13 @@ async function proxyToCanonicalBackend(request, segments) {
     routePath === "auth/complete-onboarding" ||
     routePath === "auth/owner-lock/verify" ||
     headers.has("idempotency-key");
-  const maxAttempts = canRetry ? 12 : 1;
+  const isHealthCheck = routePath === "health";
+  const isFastBootCheck = routePath === "auth/me";
+  const maxAttempts = canRetry ? (isHealthCheck ? 2 : isFastBootCheck ? 4 : 12) : 1;
   // Keep total retry window safely inside Vercel's maxDuration (60s) so cold starts
   // recover transparently while never risking an unformatted platform 504 HTML timeout.
-  const deadlineMs = Date.now() + 48_000;
+  const budgetMs = isHealthCheck ? 8_000 : isFastBootCheck ? 14_000 : 48_000;
+  const deadlineMs = Date.now() + budgetMs;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadlineMs - Date.now();
@@ -194,7 +197,7 @@ async function proxyToCanonicalBackend(request, segments) {
         503
       );
     }
-    const perAttemptTimeoutMs = Math.min(18_000, Math.max(4_000, remainingMs));
+    const perAttemptTimeoutMs = Math.min(isHealthCheck || isFastBootCheck ? 8_000 : 18_000, Math.max(3_500, remainingMs));
 
     try {
       const init = {

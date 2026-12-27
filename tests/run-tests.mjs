@@ -2371,6 +2371,61 @@ test("Customer quick filter chips: Given, Got, and Settled accounts classificati
   assert.ok(custSrc.includes("accountCounts.settled") && custSrc.includes("aria-pressed"));
 });
 
+test("Post-update dashboard load & session persistence: persistent dev JWT secret, non-blocking AuthContext, dashboard cache, and RSC/SW update safety", async () => {
+  // 1. Persisted CSPRNG dev secret survives module reload when JWT_SECRET is unset (prevents logout on dev restart/update)
+  const prevJwt = process.env.JWT_SECRET;
+  const prevNodeEnv = process.env.NODE_ENV;
+  delete process.env.JWT_SECRET;
+  process.env.NODE_ENV = "test";
+  delete globalThis.__srutikDevJwtSecret;
+
+  try {
+    const mockA = await import(resolveClientSourceUrl("client/lib/mockBackend.js", "persist-a"));
+    const token = mockA.signSessionToken({ id: "u-persist-1", role: "owner", name: "Persist Owner" });
+    delete globalThis.__srutikDevJwtSecret;
+    const mockB = await import(resolveClientSourceUrl("client/lib/mockBackend.js", "persist-b"));
+    const decoded = mockB.verifySessionToken(token);
+    assert.ok(decoded && decoded.id === "u-persist-1", "Session token must remain valid across server/module reloads");
+
+    // 2. appConfig.js keeps consistent CSPRNG secret across reloads in dev, while failing closed in production
+    delete require.cache[require.resolve("../server/config/appConfig.js")];
+    const cfgA = require("../server/config/appConfig.js");
+    delete require.cache[require.resolve("../server/config/appConfig.js")];
+    const cfgB = require("../server/config/appConfig.js");
+    assert.equal(cfgA.jwtSecret, cfgB.jwtSecret, "server appConfig dev jwtSecret must persist across reloads");
+    assert.ok(cfgA.jwtSecret.length >= 64, "server dev jwtSecret must be strong CSPRNG hex");
+
+    process.env.NODE_ENV = "production";
+    delete require.cache[require.resolve("../server/config/appConfig.js")];
+    assert.throws(() => require("../server/config/appConfig.js"), /JWT_SECRET must be set/, "Production must fail closed without JWT_SECRET");
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevJwt === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevJwt;
+    delete require.cache[require.resolve("../server/config/appConfig.js")];
+  }
+
+  // 3. AuthContext unblocks UI immediately for cached sessions, recovers from ChunkLoadError, and never logs out on non-401
+  const authCtxSrc = fs.readFileSync(path.resolve("client/context/AuthContext.js"), "utf8");
+  assert.ok(authCtxSrc.includes("if (restoredOptimistic)"), "AuthContext must unblock loading when cached session exists");
+  assert.ok(authCtxSrc.includes("decodeJwtClaims"), "AuthContext must include JWT claim fallback when merchant_profile cache is missing");
+  assert.ok(authCtxSrc.includes("ChunkLoadError") && authCtxSrc.includes("srutik_chunk_reload_ts"), "AuthContext must auto-recover from stale deploy ChunkLoadError safely");
+  assert.ok(!authCtxSrc.includes("else if (response && response.success === false)"), "AuthContext must not log user out on non-401 responses");
+
+  // 4. apiClient bounds /auth/me timeout and avoids stacking retries on UPSTREAM_WAKING
+  const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+  assert.ok(apiClientSrc.includes("AbortController") && apiClientSrc.includes('endpoint.startsWith("/auth/me")'), "apiClient must enforce request timeouts");
+
+  // 5. Dashboard uses branch-scoped localStorage cache, non-blocking progressive loads, and Retry banner without zeroing cached figures
+  const dashSrc = fs.readFileSync(path.resolve("client/app/dashboard/page.js"), "utf8");
+  assert.ok(dashSrc.includes("srutik_dashboard_cache_") && dashSrc.includes("hydratedFromCache"), "Dashboard must hydrate immediately from branch-scoped cache");
+  assert.ok(dashSrc.includes("syncError") && dashSrc.includes("Retry"), "Dashboard must preserve balances and offer Retry on transient failures");
+
+  // 6. next.config.mjs prevents stale RSC caching and bounds page navigation timeout
+  const nextCfgSrc = fs.readFileSync(path.resolve("client/next.config.mjs"), "utf8");
+  assert.ok(nextCfgSrc.includes('request.headers.get("RSC") === "1"') && nextCfgSrc.includes("networkTimeoutSeconds: 4"));
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });

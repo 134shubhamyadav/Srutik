@@ -43,6 +43,23 @@ const withPWA = withPWAInit({
         handler: "NetworkOnly",
         method: "GET",
       },
+      {
+        urlPattern: ({ request, sameOrigin, url: { pathname } }) =>
+          sameOrigin && !pathname.startsWith("/api/") && request.headers.get("RSC") === "1",
+        handler: "NetworkOnly",
+        method: "GET",
+      },
+      {
+        urlPattern: ({ request, sameOrigin, url: { pathname } }) =>
+          sameOrigin && !pathname.startsWith("/api/") && request.mode === "navigate",
+        handler: "NetworkFirst",
+        method: "GET",
+        options: {
+          cacheName: "pages",
+          networkTimeoutSeconds: 4,
+          plugins: [],
+        },
+      },
     ],
   },
 });
