@@ -42,7 +42,9 @@ function buildVoicePrompt(text) {
   const now = new Date();
   const today = toISTDateKey(now);
   const tomorrow = addDaysIST(1, now);
+  const dayAfter = addDaysIST(2, now);
   const yesterday = addDaysIST(-1, now);
+  const dayBefore = addDaysIST(-2, now);
   return `You are a structured transaction extractor for an Indian shopkeeper digital khata app.
 Today's IST date is: ${today}
 Extract JSON ONLY (no markdown):
@@ -51,6 +53,7 @@ Extract JSON ONLY (no markdown):
   "amount": <positive number in rupees or null if not stated>,
   "type": "<credit | payment | cashbook_in | cashbook_out | null>",
   "paymentMode": "<cash | upi | bank | null>",
+  "transactionDate": "<YYYY-MM-DD in IST or null>",
   "dueDate": "<YYYY-MM-DD in IST or null>",
   "note": "<brief factual description in the same script/language as the transcript, or null>",
   "isQuery": <boolean>,
@@ -60,9 +63,11 @@ Extract JSON ONLY (no markdown):
 Rules:
 - If the transcript is a question, GST/percentage tax calculation, balance inquiry, or summary query ("3000 par 18% GST kitna hoga", "aaj ka galla batao"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "needsClarification": true.
 - Never invent an amount or customer name.
-- "X ne Y diya/diye/wapas diya/wapas diye/wapas kiye/jama kiye" -> payment received from X ("payment").
-- "X ko Y diye/udhaar diya" or "X ne Y ka udhaar liya" or "X ne Y udhaar liye ... dega" -> credit given to X ("credit").
-- "kal" with past verb -> ${yesterday} transaction (dueDate: null); "kal" with future promise -> dueDate ${tomorrow}.
+- "X ne Y diya/diye/wapas diya/wapas diye/wapas kiye/jama kiye" or "X gave/paid/sent/returned me Y" -> payment received from X ("payment").
+- "X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X ne Y udhaar liye ... dega" -> credit given to X ("credit").
+- Future promise like "X will give/pay/return me Y tomorrow" or "X will give me day after tomorrow" -> "credit" with transactionDate ${today} and dueDate ${tomorrow} (or ${dayAfter} for day after tomorrow).
+- "kal" with past verb or "yesterday" -> transactionDate ${yesterday} (dueDate: null); "day before yesterday" or past "parso" -> transactionDate ${dayBefore} (dueDate: null).
+- "kal" with future promise or "tomorrow" -> dueDate ${tomorrow}; "day after tomorrow" or future "parso" -> dueDate ${dayAfter}.
 - "X din baad" / "चार दिन बाद" -> add X days to ${today}.
 Transcript: "${String(text).replace(/"/g, '\\"')}"`;
 }
@@ -75,6 +80,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
       amount: null,
       type: null,
       paymentMode: null,
+      transactionDate: toISTDateKey(new Date()),
       dueDate: null,
       note: null,
       isCashbook: false,
@@ -111,12 +117,18 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
     );
   }
 
+  const rawTxDate = parsed.transactionDate ? String(parsed.transactionDate).trim() : "";
+  const rawDueDate = parsed.dueDate ? String(parsed.dueDate).trim() : "";
+  const validTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : toISTDateKey(new Date());
+  const validDueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate) ? rawDueDate : null;
+
   return {
     customerName,
     amount: amount ? Math.round(amount * 100) / 100 : null,
     type,
     paymentMode,
-    dueDate: type === "payment" ? toISTDateKey(new Date()) : parsed.dueDate || null,
+    transactionDate: validTxDate,
+    dueDate: type === "payment" ? null : validDueDate,
     note: parsed.note ? String(parsed.note).trim().slice(0, 500) : null,
     isCashbook,
     isSupplierIntent,

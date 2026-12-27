@@ -51,3 +51,24 @@ export function getISTDayBoundsMs(dateKey = toISTDateKey()) {
   const startMs = Date.UTC(y, m - 1, d, 0, 0, 0, 0) - IST_OFFSET_MS;
   return { startMs, endMs: startMs + 86_400_000 - 1 };
 }
+
+export function resolveEntryTimestamp(transactionDateInput) {
+  const now = new Date();
+  if (!transactionDateInput) return now;
+  const raw = String(transactionDateInput).trim();
+  if (!raw) return now;
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : toISTDateKey(raw);
+  if (!key) return now;
+  const [y, m, d] = key.split("-").map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return now;
+  }
+  const todayKey = toISTDateKey(now);
+  if (!todayKey || key >= todayKey) return now;
+  return new Date(`${key}T12:00:00+05:30`);
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Globe } from "lucide-react";
 import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
@@ -15,8 +15,26 @@ export default function LoginPage() {
   const [selectedLang, setSelectedLang] = useState(() => normalizeLangCode(authLanguage || "en"));
   const hasPickedLangRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (typeof apiClient.warmUpBackend === "function") {
+      apiClient.warmUpBackend();
+    } else {
+      apiClient.ping();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!busy) {
+      setWakingServer(false);
+      return;
+    }
+    const timer = setTimeout(() => setWakingServer(true), 2_500);
+    return () => clearTimeout(timer);
+  }, [busy]);
 
   const handleLanguageChange = (nextCode) => {
     const norm = normalizeLangCode(nextCode);
@@ -103,8 +121,13 @@ export default function LoginPage() {
         disabled={busy}
         className="w-full max-w-xs px-6 py-3 bg-slate-900 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2.5 cursor-pointer hover:bg-slate-800 disabled:opacity-50 transition-colors"
       >
-        {busy ? "Signing in..." : "Continue with Google"}
+        {busy ? (wakingServer ? "Waking up server..." : "Signing in...") : "Continue with Google"}
       </button>
+      {wakingServer && (
+        <p className="text-[11px] font-medium text-slate-500 text-center max-w-xs">
+          Connecting to server (first request after idle may take a few seconds)...
+        </p>
+      )}
       {status && (
         <p className="text-xs font-semibold text-emerald-700">{status}</p>
       )}

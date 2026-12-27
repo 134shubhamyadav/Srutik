@@ -244,6 +244,7 @@ export default function UnifiedTransactionForm() {
   const [amount, setAmount] = useState("");
   const [transactionType, setTransactionType] = useState("credit");
   const [paymentMode, setPaymentMode] = useState("cash");
+  const [transactionDate, setTransactionDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [note, setNote] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -341,8 +342,8 @@ export default function UnifiedTransactionForm() {
         if (modeParam && validModes.includes(modeParam)) setPaymentMode(modeParam);
         if (typeParam && validTypes.includes(typeParam)) {
           setTransactionType(typeParam);
-          if (typeParam === 'payment') setDueDate(toISTDateKey(new Date()));
         }
+        setTransactionDate(toISTDateKey(new Date()));
         localStorage.removeItem('voice_intent');
       } else if (rawIntent && manualParam !== 'true') {
         // Voice path
@@ -365,17 +366,23 @@ export default function UnifiedTransactionForm() {
           setVoiceRawText(parsed.raw || "");
           setIsVoiceEntry(true);
 
-          if (parsed.dueDate && parsed.dueDate !== 'None' && parsed.dueDate !== 'No due date') {
-            try {
-              const d = new Date(parsed.dueDate);
-              if (!isNaN(d.getTime())) {
-                setDueDate(toISTDateKey(d));
-              }
-            } catch {
-              // ignore invalid date
-            }
-          } else if (tType === "payment") {
-            setDueDate(toISTDateKey(new Date()));
+          const toDateKeySafe = (val) => {
+            if (!val || val === 'None' || val === 'No due date') return "";
+            const s = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+            const d = new Date(s);
+            return !isNaN(d.getTime()) ? toISTDateKey(d) || "" : "";
+          };
+
+          const parsedTxKey = toDateKeySafe(parsed.transactionDate);
+          const parsedDueKey = toDateKeySafe(parsed.dueDate);
+
+          if (tType === "payment") {
+            setTransactionDate(parsedTxKey || parsedDueKey || toISTDateKey(new Date()));
+            setDueDate("");
+          } else {
+            setTransactionDate(parsedTxKey || toISTDateKey(new Date()));
+            setDueDate(parsedDueKey);
           }
         } catch {
           // ignore malformed saved voice intent
@@ -383,11 +390,9 @@ export default function UnifiedTransactionForm() {
       } else {
         setIsVoiceEntry(false);
         localStorage.removeItem('voice_intent');
+        setTransactionDate(toISTDateKey(new Date()));
         if (typeParam && validTypes.includes(typeParam)) {
           setTransactionType(typeParam);
-          if (typeParam === 'payment') {
-            setDueDate(toISTDateKey(new Date()));
-          }
         }
       }
     }
@@ -395,10 +400,10 @@ export default function UnifiedTransactionForm() {
 
   // Sync date selection for manual type toggles
   useEffect(() => {
-    if (transactionType === "payment" && !dueDate) {
-      setDueDate(toISTDateKey(new Date()));
+    if (transactionType === "payment" && !transactionDate) {
+      setTransactionDate(toISTDateKey(new Date()));
     }
-  }, [transactionType]);
+  }, [transactionType, transactionDate]);
 
   const selectCustomer = (name) => {
     setCustomerName(name);
@@ -443,12 +448,14 @@ export default function UnifiedTransactionForm() {
     let payload = null;
     try {
       const isObjectId = /^[0-9a-fA-F]{24}$/.test(customerName.trim());
+      const resolvedTxDate = transactionDate || toISTDateKey(new Date());
       payload = {
         amount: parsedAmount,
         type: transactionType,
         paymentMode: transactionType === "credit" ? null : paymentMode,
         paymentMethod: transactionType === "credit" ? "cash" : paymentMode,
-        dueDate: !isCashbook && dueDate ? new Date(`${dueDate}T00:00:00+05:30`).toISOString() : null,
+        transactionDate: resolvedTxDate,
+        dueDate: !isCashbook && transactionType !== "payment" && dueDate ? new Date(`${dueDate}T00:00:00+05:30`).toISOString() : null,
         note: note.trim() || (isCashbook ? customerName.trim() : transactionType === "credit" ? "Credit entry" : "Payment received"),
         voiceTranscript: isVoiceEntry ? voiceRawText : "Manual entry creation",
         idempotencyKey: idemKey,
@@ -486,7 +493,9 @@ export default function UnifiedTransactionForm() {
             : response.data?.customer?.name || response.data?.entry?.customerId?.name || payload.customerName || 'Customer',
           amount: parsedAmount,
           type: payload.type,
-          dueDate: payload.dueDate
+          dueDate: payload.type === "payment"
+            ? new Date(`${resolvedTxDate}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' })
+            : payload.dueDate
             ? new Date(payload.dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' })
             : 'None',
           note: payload.note,
@@ -508,7 +517,7 @@ export default function UnifiedTransactionForm() {
           customer: customerName.trim(),
           amount: parsedAmount,
           type: transactionType,
-          dueDate: dueDate || 'None',
+          dueDate: transactionType === "payment" ? (transactionDate || 'None') : (dueDate || 'None'),
           note: payload.note,
           raw: isVoiceEntry ? voiceRawText : "Offline queued entry",
           queuedOffline: true,
@@ -1133,29 +1142,60 @@ export default function UnifiedTransactionForm() {
           </div>
         )}
 
-        {/* 4. Due Date Selector */}
+        {/* 4. Transaction / Due Date Selector */}
         {!isCashbook && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-            <label htmlFor="confirm-date" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
-              {transactionType === 'payment' ? "Payment Date" : t.dueDateLabel}
-            </label>
-            <div className="relative h-10">
-              <Calendar size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10" />
-              <div className="absolute inset-0 flex items-center pl-10 pr-4 pointer-events-none z-10">
-                <span className="text-xs font-semibold text-slate-800 dark:text-white">
-                  {dueDate
-                    ? new Date(dueDate + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
-                    : <span className="text-slate-400">DD/MM/YYYY</span>}
-                </span>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            {transactionType !== "payment" && (
+              <div>
+                <label htmlFor="confirm-transaction-date" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
+                  Entry Date
+                </label>
+                <div className="relative h-10">
+                  <Calendar size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10" />
+                  <div className="absolute inset-0 flex items-center pl-10 pr-4 pointer-events-none z-10">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-white">
+                      {transactionDate
+                        ? new Date(transactionDate + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                        : <span className="text-slate-400">DD/MM/YYYY</span>}
+                    </span>
+                  </div>
+                  <input
+                    id="confirm-transaction-date"
+                    type="date"
+                    value={transactionDate}
+                    onChange={(e) => setTransactionDate(e.target.value)}
+                    className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
+                  />
+                  <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
+                </div>
               </div>
-              <input
-                id="confirm-date"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
-              />
-              <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
+            )}
+
+            <div>
+              <label htmlFor="confirm-date" className="block text-[10px] font-bold text-slate-500 tracking-normal mb-2">
+                {transactionType === 'payment' ? "Payment Date" : t.dueDateLabel}
+              </label>
+              <div className="relative h-10">
+                <Calendar size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10" />
+                <div className="absolute inset-0 flex items-center pl-10 pr-4 pointer-events-none z-10">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-white">
+                    {(transactionType === 'payment' ? transactionDate : dueDate)
+                      ? new Date((transactionType === 'payment' ? transactionDate : dueDate) + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                      : <span className="text-slate-400">DD/MM/YYYY</span>}
+                  </span>
+                </div>
+                <input
+                  id="confirm-date"
+                  type="date"
+                  value={transactionType === 'payment' ? transactionDate : dueDate}
+                  onChange={(e) => {
+                    if (transactionType === 'payment') setTransactionDate(e.target.value);
+                    else setDueDate(e.target.value);
+                  }}
+                  className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
+                />
+                <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
+              </div>
             </div>
 
             {transactionType !== 'payment' && (

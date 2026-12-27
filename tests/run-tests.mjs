@@ -2099,6 +2099,13 @@ test("Audit Remediation #5: Mobile z-index layering, responsive filter chips, Ow
 
   const custDetailSrc = fs.readFileSync(path.resolve("client/app/customers/[id]/page.js"), "utf8");
   assert.ok(custDetailSrc.includes("srutik:ledger-updated") && custDetailSrc.includes("loadSeqRef"));
+  assert.ok(
+    custDetailSrc.includes('id="edit-customer-phone"') &&
+      custDetailSrc.includes('inputMode="numeric"') &&
+      custDetailSrc.includes("maxLength={10}") &&
+      custDetailSrc.includes('.replace(/\\D/g, "").slice(0, 10)'),
+    "Edit Customer Details phone input must restrict input to 10 digits only"
+  );
   assert.ok(!custDetailSrc.includes('router.push("/success?amount=" + encodeURIComponent(payAmount)'), "Fake offline UPI redirect must stay removed");
 
   const voiceSrc = fs.readFileSync(path.resolve("client/app/voice/page.js"), "utf8");
@@ -2118,6 +2125,250 @@ test("Audit Remediation #5: Mobile z-index layering, responsive filter chips, Ow
 
   const bottomNavSrc = fs.readFileSync(path.resolve("client/components/layout/BottomNavigation.jsx"), "utf8");
   assert.ok(bottomNavSrc.includes("min-w-0") && bottomNavSrc.includes("whitespace-nowrap"));
+});
+
+test("Login 502 recovery: proxy polls /api/health through upstream 502/503 cold starts and completes POST /auth/verify-token", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  const origFetch = globalThis.fetch;
+
+  process.env.NODE_ENV = "production";
+  process.env.BACKEND_API_URL = "https://mock-backend.example.com";
+
+  try {
+    const { routeMod } = await loadFallbackRoute("login-502-recovery");
+
+    let verifyCalls = 0;
+    let healthCalls = 0;
+
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.endsWith("/api/auth/verify-token")) {
+        verifyCalls += 1;
+        // First verify-token attempt hits Render 502 HTML while waking up;
+        // subsequent verify-token after /api/health turns 200 succeeds.
+        if (verifyCalls === 1) {
+          return new Response("<html><body>502 Bad Gateway</body></html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { token: "jwt-ok", user: { id: "u1", name: "Merchant", language: "en" }, isNewUser: false },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (target.endsWith("/api/health")) {
+        healthCalls += 1;
+        if (healthCalls <= 2) {
+          return new Response("<html>502 Bad Gateway</html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, data: { status: "healthy" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      throw new Error(`Unexpected fetch URL in mock: ${target} (${init.method || "GET"})`);
+    };
+
+    const res = await callRoute(routeMod, "POST", "auth/verify-token", {
+      body: { idToken: "fake-firebase-id-token" },
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.success, true);
+    assert.equal(res.body.data.token, "jwt-ok");
+    assert.equal(verifyCalls, 2, "Must re-send verify-token only after /api/health becomes ready");
+    assert.equal(healthCalls, 3, "Must poll /api/health through upstream 502s until 200");
+
+    // Verify server keep-alive & DB readiness guards in source
+    const serverSrc = fs.readFileSync(path.resolve("server/server.js"), "utf8");
+    assert.ok(serverSrc.includes("keepAliveTimeout = 65_000") && serverSrc.includes("headersTimeout = 66_000"));
+    const dbSrc = fs.readFileSync(path.resolve("server/config/db.js"), "utf8");
+    assert.ok(dbSrc.includes("waitForDbConnection") && dbSrc.includes("scheduleReconnect"));
+    const authCtrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
+    assert.ok(authCtrlSrc.includes("DB_CONNECTING") && authCtrlSrc.includes("waitForDbConnection"));
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    assert.ok(apiClientSrc.includes("warmUpBackend") && apiClientSrc.includes("/auth/verify-token"));
+
+    // Runtime verification of apiClient.warmUpBackend() (catches ReferenceError on warmUpPromise)
+    const { apiClient } = await import("../client/lib/apiClient.js");
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/health")) {
+        return { ok: true, status: 200, json: async () => ({ success: true }) };
+      }
+      return { ok: false, status: 404, json: async () => ({ success: false }) };
+    };
+    const warmed = await apiClient.warmUpBackend();
+    assert.equal(warmed, true, "apiClient.warmUpBackend() must resolve cleanly when /health succeeds");
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Voice parsing & date persistence: future 'will give tomorrow/day after tomorrow' & past 'gave me yesterday'", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("voice-date-parsing");
+    const fixedNow = BASE_DATE; // 2026-05-10 11:30 IST
+    const todayKey = istDate.toISTDateKey(fixedNow); // 2026-05-10
+    const tomorrowKey = istDate.addDaysIST(1, fixedNow); // 2026-05-11
+    const dayAfterKey = istDate.addDaysIST(2, fixedNow); // 2026-05-12
+    const yesterdayKey = istDate.addDaysIST(-1, fixedNow); // 2026-05-09
+    const dayBeforeKey = istDate.addDaysIST(-2, fixedNow); // 2026-05-08
+
+    const cases = [
+      {
+        text: "Ramesh will give me tomorrow 500",
+        expect: { customerName: "Ramesh", amount: 500, type: "credit", transactionDate: todayKey, dueDate: tomorrowKey, needsClarification: false },
+      },
+      {
+        text: "we Rahul will give me day after tomorrow 1000",
+        expect: { customerName: "Rahul", amount: 1000, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+      },
+      {
+        text: "we Suresh will give me tomorrow or day after tomorrow the money",
+        expect: { customerName: "Suresh", amount: null, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: true },
+      },
+      {
+        text: "ramesh will pay me day after tomorrow 750",
+        expect: { customerName: "Ramesh", amount: 750, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+      },
+      {
+        text: "Ramesh gave me 500 yesterday",
+        expect: { customerName: "Ramesh", amount: 500, type: "payment", transactionDate: yesterdayKey, dueDate: null, needsClarification: false },
+      },
+      {
+        text: "we suresh gave me 1200 yesterday",
+        expect: { customerName: "Suresh", amount: 1200, type: "payment", transactionDate: yesterdayKey, dueDate: null, needsClarification: false },
+      },
+      {
+        text: "Ramesh gave me 500 day before yesterday",
+        expect: { customerName: "Ramesh", amount: 500, type: "payment", transactionDate: dayBeforeKey, dueDate: null, needsClarification: false },
+      },
+      {
+        text: "Ramesh will give me 500 day after tomorrow",
+        expect: { customerName: "Ramesh", amount: 500, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+      },
+      {
+        text: "I gave Ramesh 500 yesterday",
+        expect: { customerName: "Ramesh", amount: 500, type: "credit", transactionDate: yesterdayKey, dueDate: null, needsClarification: false },
+      },
+      {
+        text: "Ramesh took 500 yesterday and will give me tomorrow",
+        expect: { customerName: "Ramesh", amount: 500, type: "credit", transactionDate: yesterdayKey, dueDate: tomorrowKey, needsClarification: false },
+      },
+    ];
+
+    for (const tc of cases) {
+      const srv = ruleBasedParse(tc.text, fixedNow);
+      const cli = mockMod.parseVoiceTranscript(tc.text, null, fixedNow);
+      for (const [k, v] of Object.entries(tc.expect)) {
+        assert.equal(srv[k], v, `Server ruleBasedParse("${tc.text}") ${k}: expected ${v}, got ${srv[k]}`);
+        assert.equal(cli[k], v, `Client parseVoiceTranscript("${tc.text}") ${k}: expected ${v}, got ${cli[k]}`);
+      }
+    }
+
+    // End-to-end API route: parse -> save with yesterday transactionDate -> verify createdAt/settledAt & Galla day isolation
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+    const owner = { _id: "u-vdate-1", name: "Owner Date", phone: "9876543219", shopName: "Date Kirana", language: "en", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+
+    const realTodayKey = istDate.toISTDateKey(new Date());
+    const realYesterdayKey = istDate.addDaysIST(-1, new Date());
+
+    const parsedVoice = await callRoute(routeMod, "POST", "voice/parse-batch", {
+      token,
+      body: { text: "Ramesh gave me 500 yesterday" },
+    });
+    assert.equal(parsedVoice.status, 200);
+    const pItem = parsedVoice.body.data.items[0];
+    assert.equal(pItem.customerName, "Ramesh");
+    assert.equal(pItem.amount, 500);
+    assert.equal(pItem.type, "payment");
+    assert.equal(pItem.transactionDate, realYesterdayKey);
+    assert.equal(pItem.dueDate, null);
+
+    const saved = await callRoute(routeMod, "POST", "entries", {
+      token,
+      body: {
+        customerName: pItem.customerName,
+        amount: pItem.amount,
+        type: pItem.type,
+        paymentMode: "cash",
+        transactionDate: pItem.transactionDate,
+        dueDate: null,
+        voiceTranscript: "Ramesh gave me 500 yesterday",
+      },
+    });
+    assert.equal(saved.status, 201);
+    const savedEntry = saved.body.data.entry;
+    assert.equal(istDate.toISTDateKey(savedEntry.createdAt), realYesterdayKey, "Saved entry createdAt must be yesterday in IST");
+    assert.equal(istDate.toISTDateKey(savedEntry.settledAt), realYesterdayKey, "Saved payment settledAt must be yesterday in IST");
+
+    const gallaYesterday = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${realYesterdayKey}`, { token });
+    assert.equal(gallaYesterday.body.data.cashReceived, 500);
+    const gallaToday = await callRoute(routeMod, "GET", `dashboard/galla-close?date=${realTodayKey}`, { token });
+    assert.equal(gallaToday.body.data.cashReceived, 0);
+
+    // Express controller also supports transactionDate persistence
+    const entryCtrlSrc = fs.readFileSync(path.resolve("server/controllers/entryController.js"), "utf8");
+    assert.ok(entryCtrlSrc.includes("resolveEntryTimestamp") && entryCtrlSrc.includes("createdAt: entryTimestamp"));
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Customer quick filter chips: Given, Got, and Settled accounts classification and search combination", async () => {
+  const { getCustomerAccountStatus, getCustomerAccountCounts, filterCustomers } = await import(
+    "../client/lib/customerFilters.js"
+  );
+
+  const sample = [
+    { id: "c1", name: "Ramesh Kirana", phone: "9876543210", pending: 1200, advanceBalance: 0, risk: "high", daysOverdue: 5 },
+    { id: "c2", name: "Suresh Trader", phone: "9876543211", pending: 0, advanceBalance: 350, risk: "low", daysOverdue: 0 },
+    { id: "c3", name: "Mahesh Dairy", phone: "9876543212", pending: 0, advanceBalance: 0, risk: "low", daysOverdue: 0 },
+    { id: "c4", name: "Anita Store", phone: "9876543213", totalOwed: 500, advanceBalance: 0, risk: "medium", daysOverdue: 0 },
+  ];
+
+  assert.equal(getCustomerAccountStatus(sample[0]), "given");
+  assert.equal(getCustomerAccountStatus(sample[1]), "got");
+  assert.equal(getCustomerAccountStatus(sample[2]), "settled");
+  assert.equal(getCustomerAccountStatus(sample[3]), "given");
+
+  assert.deepEqual(getCustomerAccountCounts(sample), { all: 4, given: 2, got: 1, settled: 1 });
+
+  assert.deepEqual(filterCustomers(sample, "given").map((c) => c.id), ["c1", "c4"]);
+  assert.deepEqual(filterCustomers(sample, "got").map((c) => c.id), ["c2"]);
+  assert.deepEqual(filterCustomers(sample, "settled").map((c) => c.id), ["c3"]);
+  assert.deepEqual(filterCustomers(sample, "overdue").map((c) => c.id), ["c1"]);
+  assert.deepEqual(filterCustomers(sample, "given", "anita").map((c) => c.id), ["c4"]);
+  assert.deepEqual(filterCustomers(sample, "settled", "ramesh").map((c) => c.id), []);
+
+  const custSrc = fs.readFileSync(path.resolve("client/app/customers/page.js"), "utf8");
+  assert.ok(custSrc.includes('"given"') && custSrc.includes('"Given"'));
+  assert.ok(custSrc.includes('"got"') && custSrc.includes('"Got"'));
+  assert.ok(custSrc.includes('"settled"') && custSrc.includes('"Settled"'));
+  assert.ok(custSrc.includes("accountCounts.settled") && custSrc.includes("aria-pressed"));
 });
 
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {

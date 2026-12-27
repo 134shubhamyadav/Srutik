@@ -147,6 +147,9 @@ if (require.main === module) {
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Srutik canonical API running on port ${PORT}`);
   });
+  // Keep sockets open longer than upstream reverse proxies (Render/ALB = 60s) to prevent 502 race resets
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   const shutdown = createGracefulShutdown(server);
 
   process.on("unhandledRejection", (reason) => {

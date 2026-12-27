@@ -99,6 +99,33 @@ function toISTMonthKey(input = new Date()) {
   return key ? key.slice(0, 7) : null;
 }
 
+/**
+ * Resolves an optional YYYY-MM-DD / ISO transactionDate into a safe IST Date.
+ * Defaults to `now` when omitted, today, invalid, or in the future.
+ * @param {Date|string|number|null} [transactionDateInput]
+ * @returns {Date}
+ */
+function resolveEntryTimestamp(transactionDateInput) {
+  const now = new Date();
+  if (!transactionDateInput) return now;
+  const raw = String(transactionDateInput).trim();
+  if (!raw) return now;
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : toISTDateKey(raw);
+  if (!key) return now;
+  const [y, m, d] = key.split("-").map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return now;
+  }
+  const todayKey = toISTDateKey(now);
+  if (!todayKey || key >= todayKey) return now;
+  return new Date(`${key}T12:00:00+05:30`);
+}
+
 module.exports = {
   IST_TIMEZONE,
   toISTDateKey,
@@ -107,4 +134,5 @@ module.exports = {
   getISTDayBounds,
   parseISTDate,
   getISTHour,
+  resolveEntryTimestamp,
 };

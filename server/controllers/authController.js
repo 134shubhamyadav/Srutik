@@ -11,7 +11,9 @@
 "use strict";
 
 const { admin, firebaseInitialized } = require("../config/firebaseAdmin");
+const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
+const connectDB = require("../config/db");
 const User = require("../models/User");
 const StaffMember = require("../models/StaffMember");
 const appConfig = require("../config/appConfig");
@@ -150,7 +152,24 @@ const verifyToken = async (req, res) => {
       }
       decodedToken = await admin.auth().verifyIdToken(idToken, true);
     }
+  } catch (err) {
+    console.error("[Auth] Token verification failed:", err.message);
+    return res.status(401).json({
+      success: false,
+      message: "Authentication failed. Please sign in again.",
+    });
+  }
 
+  const dbReady = await connectDB.waitForDbConnection(5_000);
+  if (!dbReady || mongoose.connection?.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      code: "DB_CONNECTING",
+      message: "Backend database is still starting up. Please try again in a few seconds.",
+    });
+  }
+
+  try {
     const { uid, email, name, picture, phone_number } = decodedToken;
     let user = await User.findOne({ firebaseUid: uid });
 
@@ -202,10 +221,21 @@ const verifyToken = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("[Auth] Token verification failed:", err.message);
-    return res.status(401).json({
+    console.error("[Auth] Verify-token DB step failed:", err.message);
+    if (
+      err?.name === "MongooseError" ||
+      err?.name === "MongoNetworkError" ||
+      (err?.message && err.message.includes("must be connected"))
+    ) {
+      return res.status(503).json({
+        success: false,
+        code: "DB_CONNECTING",
+        message: "Backend database is temporarily unavailable. Please try again in a few seconds.",
+      });
+    }
+    return res.status(500).json({
       success: false,
-      message: "Authentication failed. Please sign in again.",
+      message: "Unable to complete login right now. Please try again.",
     });
   }
 };
@@ -386,6 +416,10 @@ const completeOnboarding = async (req, res) => {
  */
 const getMe = async (req, res) => {
   try {
+    const dbReady = await connectDB.waitForDbConnection(4_000);
+    if (!dbReady || mongoose.connection?.readyState !== 1) {
+      return res.status(503).json({ success: false, code: "DB_CONNECTING", message: "Database is starting up." });
+    }
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 

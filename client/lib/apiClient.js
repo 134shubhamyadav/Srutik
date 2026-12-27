@@ -44,6 +44,13 @@ if (typeof window !== "undefined") {
   });
 }
 
+const RETRYABLE_AUTH_ENDPOINTS = new Set([
+  "/auth/verify-token",
+  "/auth/complete-onboarding",
+  "/auth/owner-lock/verify",
+]);
+let warmUpPromise = null;
+
 async function request(endpoint, options = {}) {
   const { silent = false, idempotencyKey = null, bypassCache = false, ...fetchOptions } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
@@ -96,14 +103,23 @@ async function request(endpoint, options = {}) {
 
   const exec = (async () => {
     try {
-      const maxAttempts = isGet ? 2 : 1;
+      const canRetryTransient =
+        isGet ||
+        method === "HEAD" ||
+        RETRYABLE_AUTH_ENDPOINTS.has(endpoint) ||
+        Boolean(idempotencyKey);
+      const maxAttempts = canRetryTransient
+        ? endpoint.startsWith("/auth/")
+          ? 3
+          : 2
+        : 1;
       let response;
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         try {
           response = await fetch(url, { ...fetchOptions, credentials: "same-origin", headers });
         } catch (networkErr) {
           if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, 1200));
+            await new Promise((r) => setTimeout(r, Math.min(3_500, 1_500 * attempt)));
             continue;
           }
           const err = new Error(networkErr?.message || "Network unavailable. Please check your connection.");
@@ -116,7 +132,7 @@ async function request(endpoint, options = {}) {
         }
 
         if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => setTimeout(r, Math.min(3_500, 1_500 * attempt)));
           continue;
         }
         break;
@@ -201,7 +217,26 @@ export const apiClient = {
   verifyOwnerLock: (pin) => request("/auth/owner-lock/verify", { method: "POST", body: JSON.stringify({ pin }) }),
   updateOwnerBiometric: (data) => request("/auth/owner-lock/biometric", { method: "POST", body: JSON.stringify(data) }),
 
-  ping: () => request("/health", { silent: true }).catch(() => {}),
+  ping: () => request("/health", { silent: true, bypassCache: true }).catch(() => {}),
+
+  warmUpBackend: () => {
+    if (warmUpPromise) return warmUpPromise;
+    warmUpPromise = (async () => {
+      for (let i = 0; i < 3; i += 1) {
+        try {
+          const res = await request("/health", { silent: true, bypassCache: true });
+          if (res?.success) return true;
+        } catch (err) {
+          if (err?.status && ![502, 503, 504, 0].includes(err.status)) return false;
+        }
+        await new Promise((r) => setTimeout(r, 2_000 * (i + 1)));
+      }
+      return false;
+    })().finally(() => {
+      warmUpPromise = null;
+    });
+    return warmUpPromise;
+  },
 
   // ── Customers ──────────────────────────────────────────────────────────
   getCustomers: (_userId, sort) => {

@@ -284,7 +284,8 @@ export default function SrutikAssistant({
     const payload = {
       amount: parsedAmount,
       type: draft.type,
-      dueDate: draft.dueDate || null,
+      transactionDate: draft.transactionDate || null,
+      dueDate: draft.type === "payment" ? null : draft.dueDate || null,
       note:
         draft.note?.trim() ||
         (isCashbook
@@ -529,7 +530,8 @@ export default function SrutikAssistant({
           customerName: partyName,
           amount: Number(parsed.amount),
           type,
-          dueDate: parsed.dueDate || null,
+          transactionDate: parsed.transactionDate || null,
+          dueDate: type === "payment" ? null : parsed.dueDate || null,
           note: localizedNote,
           raw: q,
           entryId: null,

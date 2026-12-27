@@ -27,7 +27,7 @@ const {
 const { generateReceipt } = require("../services/receiptService");
 const { validatePositiveRupees, rupeesToPaise, paiseToRupees } = require("../utils/money");
 const { normalizeIndianPhone10 } = require("../utils/phone");
-const { parseISTDate } = require("../utils/istDate");
+const { parseISTDate, resolveEntryTimestamp } = require("../utils/istDate");
 const { generatePassbookToken } = require("../utils/crypto");
 const { findMatchingCustomer } = require("../utils/nameMatcher");
 const { resolveBranchScope, extractBranchParam, applyBranchFilter, branchIdForCreate } = require("../utils/branchScope");
@@ -135,6 +135,7 @@ const createEntry = asyncHandler(async (req, res) => {
     amount,
     type,
     dueDate,
+    transactionDate,
     note,
     voiceTranscript,
     proofUrl,
@@ -178,7 +179,8 @@ const createEntry = asyncHandler(async (req, res) => {
   const resolvedBranchId = branchIdForCreate(branchScope);
   const isCashbook = type === "cashbook_in" || type === "cashbook_out";
   const paymentMethod = type === "credit" ? "cash" : normalizePaymentMethod(req.body || {});
-  const parsedDueDate = dueDate ? parseISTDate(dueDate) : null;
+  const parsedDueDate = type === "payment" ? null : dueDate ? parseISTDate(dueDate) : null;
+  const entryTimestamp = resolveEntryTimestamp(transactionDate);
 
   // Cashbook entries require NO customer (fixes SRK-012)
   if (isCashbook) {
@@ -193,7 +195,7 @@ const createEntry = asyncHandler(async (req, res) => {
         remainingAmount: 0,
         type,
         status: "paid",
-        settledAt: new Date(),
+        settledAt: entryTimestamp,
         paymentMethod,
         dueDate: parsedDueDate,
         note: note ? String(note).trim().slice(0, 500) : null,
@@ -201,6 +203,7 @@ const createEntry = asyncHandler(async (req, res) => {
         proofUrl: proofUrl || null,
         recordedBy: req.user.actorName || "Owner Desk",
         recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+        createdAt: entryTimestamp,
         ...(idempotencyKey ? { idempotencyKey } : {}),
       });
 
@@ -363,7 +366,7 @@ const createEntry = asyncHandler(async (req, res) => {
             remainingAmount: type === "credit" ? amtCheck.amountRupees : 0,
             type,
             status: serverStatus,
-            settledAt: type === "payment" ? new Date() : null,
+            settledAt: type === "payment" ? entryTimestamp : null,
             paymentMethod,
             dueDate: parsedDueDate,
             note: note ? String(note).trim().slice(0, 500) : null,
@@ -371,6 +374,7 @@ const createEntry = asyncHandler(async (req, res) => {
             proofUrl: proofUrl || null,
             recordedBy: req.user.actorName || "Owner Desk",
             recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+            createdAt: entryTimestamp,
             ...(idempotencyKey ? { idempotencyKey } : {}),
           },
         ],
@@ -528,7 +532,8 @@ const createEntriesBatch = asyncHandler(async (req, res) => {
       isCashbook,
       amtCheck,
       paymentMethod: rawType === "credit" ? "cash" : normalizePaymentMethod(item),
-      parsedDueDate: item.dueDate ? parseISTDate(item.dueDate) : null,
+      parsedDueDate: rawType === "payment" ? null : item.dueDate ? parseISTDate(item.dueDate) : null,
+      entryTimestamp: resolveEntryTimestamp(item.transactionDate ?? req.body?.transactionDate),
       customerId: item.customerId || null,
       customerName: item.customerName ? String(item.customerName).trim().slice(0, 100) : null,
       phone: item.phone ? normalizeIndianPhone10(item.phone) : null,
@@ -611,13 +616,14 @@ const createEntriesBatch = asyncHandler(async (req, res) => {
             remainingAmount: v.type === "credit" ? v.amtCheck.amountRupees : 0,
             type: v.type,
             status: v.type === "credit" ? "pending" : "paid",
-            settledAt: v.type === "credit" ? null : new Date(),
+            settledAt: v.type === "credit" ? null : v.entryTimestamp,
             paymentMethod: v.paymentMethod,
             dueDate: v.parsedDueDate,
             note: v.note,
             voiceTranscript: v.voiceTranscript,
             recordedBy: req.user.actorName || "Owner Desk",
             recordedByRole: req.user.role === "munim" ? "munim" : "owner",
+            createdAt: v.entryTimestamp,
           },
         ],
         session ? { session } : {}

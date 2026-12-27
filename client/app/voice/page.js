@@ -15,6 +15,8 @@ import {
   unlockIndianAudio,
 } from "@/lib/languages";
 import { useT } from "@/lib/i18n";
+import { toISTDateKey } from "@/lib/istDate";
+import { parseVoiceBatchTranscript } from "@/lib/mockBackend";
 
 const DEMO_TRANSCRIPTS = [
   "Ramesh ko 2000 udhaar diya kal dega",
@@ -336,6 +338,7 @@ export default function VoicePage() {
     amount: "",
     type: "credit",
     paymentMode: "cash",
+    transactionDate: "",
     dueDate: "",
     note: "",
     confidence: 0,
@@ -447,21 +450,24 @@ export default function VoicePage() {
           }
         }
       } catch {
-        const amountMatch = trimmed.match(/(\d[\d,]*)/);
-        resultData = {
-          customerName: "",
-          amount: amountMatch ? parseInt(amountMatch[1].replace(/,/g, ""), 10) : null,
-          type: /\b(paid|jama|mila|aaya)\b/i.test(trimmed) ? "payment" : "credit",
-          paymentMode: /\b(upi|gpay|phonepe|paytm)\b/i.test(trimmed)
-            ? "upi"
-            : /\b(bank|neft|imps|rtgs)\b/i.test(trimmed)
-            ? "bank"
-            : "cash",
-          dueDate: null,
-          note: trimmed,
-          needsClarification: true,
-          confidence: 0.4,
-        };
+        const localBatch = parseVoiceBatchTranscript(trimmed);
+        if (localBatch.isBatch && Array.isArray(localBatch.items) && localBatch.items.length > 1) {
+          multiItems = localBatch.items;
+        } else if (Array.isArray(localBatch.items) && localBatch.items[0]) {
+          resultData = localBatch.items[0];
+        } else {
+          resultData = {
+            customerName: "",
+            amount: null,
+            type: null,
+            paymentMode: "cash",
+            transactionDate: toISTDateKey(new Date()),
+            dueDate: null,
+            note: trimmed,
+            needsClarification: true,
+            confidence: 0.4,
+          };
+        }
       } finally {
         clearInterval(timer);
         setProgress(100);
@@ -478,7 +484,8 @@ export default function VoicePage() {
                 amount: item.amount ? String(item.amount) : "",
                 type: validType,
                 paymentMode: item.paymentMode || item.paymentMethod || "cash",
-                dueDate: item.dueDate || "",
+                transactionDate: item.transactionDate || toISTDateKey(new Date()),
+                dueDate: validType === "payment" ? "" : item.dueDate || "",
                 note: item.note || "",
                 needsClarification: Boolean(item.needsClarification || !validType || !(Number(item.amount) > 0)),
                 clarificationMessage: item.clarificationMessage || "",
@@ -498,14 +505,16 @@ export default function VoicePage() {
           resultData.isSupplierIntent ||
             /\b(supplier|vyapari|wholesaler|distributor|agency|agencies|stockist)\b/i.test(trimmed)
         );
+        const resolvedType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(resultData.type)
+          ? resultData.type
+          : "";
         const nextParsed = {
           customer: resultData.customerName || "",
           amount: resultData.amount ? String(resultData.amount) : "",
-          type: ["credit", "payment", "cashbook_in", "cashbook_out"].includes(resultData.type)
-            ? resultData.type
-            : "",
+          type: resolvedType,
           paymentMode: resultData.paymentMode || "cash",
-          dueDate: resultData.dueDate || "",
+          transactionDate: resultData.transactionDate || toISTDateKey(new Date()),
+          dueDate: resolvedType === "payment" ? "" : resultData.dueDate || "",
           note: resultData.note || "",
           confidence: Math.round((resultData.confidence || 0.8) * 100),
           raw: trimmed,
@@ -534,7 +543,8 @@ export default function VoicePage() {
               amount: Number(nextParsed.amount) || 0,
               type: nextParsed.type,
               paymentMode: nextParsed.type === "credit" ? null : nextParsed.paymentMode,
-              dueDate: nextParsed.dueDate || null,
+              transactionDate: nextParsed.transactionDate || null,
+              dueDate: nextParsed.type === "payment" ? null : nextParsed.dueDate || null,
               note: nextParsed.note,
               confidence: nextParsed.confidence,
               raw: nextParsed.raw,
@@ -707,7 +717,8 @@ export default function VoicePage() {
         amount: Number(parsed.amount) || 0,
         type: parsed.type,
         paymentMode: parsed.type === "credit" ? null : parsed.paymentMode,
-        dueDate: parsed.dueDate || null,
+        transactionDate: parsed.transactionDate || null,
+        dueDate: parsed.type === "payment" ? null : parsed.dueDate || null,
         note: parsed.note.trim(),
         confidence: parsed.confidence,
         raw: parsed.raw,
@@ -747,7 +758,8 @@ export default function VoicePage() {
         type: item.type,
         paymentMode: item.type === "credit" ? null : item.paymentMode || "cash",
         paymentMethod: item.type === "credit" ? "cash" : item.paymentMode || "cash",
-        dueDate: item.dueDate || null,
+        transactionDate: item.transactionDate || null,
+        dueDate: item.type === "payment" ? null : item.dueDate || null,
         note:
           item.note?.trim() ||
           (item.type.startsWith("cashbook") ? item.customerName?.trim() || `${item.type} via voice batch` : `${item.type} via voice batch`),
@@ -1085,6 +1097,32 @@ export default function VoicePage() {
                       />
                     )}
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                        {item.type === "payment" ? "Payment Date" : "Entry Date"}
+                      </label>
+                      <input
+                        type="date"
+                        aria-label={`Entry ${idx + 1} date`}
+                        value={item.transactionDate || ""}
+                        onChange={(e) => updateBatchItem(item.id, { transactionDate: e.target.value })}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none"
+                      />
+                    </div>
+                    {item.type === "credit" && (
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Due Date</label>
+                        <input
+                          type="date"
+                          aria-label={`Entry ${idx + 1} due date`}
+                          value={item.dueDate || ""}
+                          onChange={(e) => updateBatchItem(item.id, { dueDate: e.target.value })}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
                 );
               })}
@@ -1263,14 +1301,29 @@ export default function VoicePage() {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Due Date</label>
-              <input
-                type="date"
-                value={parsed.dueDate}
-                onChange={(e) => setParsed((p) => ({ ...p, dueDate: e.target.value }))}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
-              />
+            <div className={parsed.type === "credit" ? "grid grid-cols-2 gap-3" : ""}>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  {parsed.type === "payment" ? "Payment Date" : "Entry Date"}
+                </label>
+                <input
+                  type="date"
+                  value={parsed.transactionDate || toISTDateKey(new Date())}
+                  onChange={(e) => setParsed((p) => ({ ...p, transactionDate: e.target.value }))}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+              {parsed.type === "credit" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    value={parsed.dueDate}
+                    onChange={(e) => setParsed((p) => ({ ...p, dueDate: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex gap-2.5 pt-1">

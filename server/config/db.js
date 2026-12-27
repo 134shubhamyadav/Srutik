@@ -237,23 +237,89 @@ const fixGallaCloseIndexes = async () => {
   }
 };
 
-const connectDB = async () => {
-  mongoose.set("bufferCommands", false);
-  try {
-    const uri = process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/srutik";
-    const conn = await mongoose.connect(uri);
-    console.log(`MongoDB connected: ${conn.connection.host}`);
+let activeConnectPromise = null;
+let reconnectTimer = null;
+let reconnectAttempt = 0;
+let listenersBound = false;
 
-    const txOk = await detectTransactionSupport();
-    console.log(`[DB] Transaction support: ${txOk ? "enabled (replica set/mongos)" : "disabled (standalone fallback)"}`);
-
-    await fixUserIndexes();
-    await fixCustomerIndexes();
-    await fixEntryIndexes();
-    await fixGallaCloseIndexes();
-  } catch (error) {
-    console.warn(`MongoDB not connected — some features may not work: ${error.message}`);
+const scheduleReconnect = (uri) => {
+  if (reconnectTimer || mongoose.connection?.readyState === 1 || mongoose.connection?.readyState === 2) {
+    return;
   }
+  reconnectAttempt += 1;
+  const delayMs = Math.min(30_000, 3_000 * Math.pow(2, Math.min(reconnectAttempt - 1, 3)));
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectDB(uri);
+  }, delayMs);
+  if (typeof reconnectTimer.unref === "function") {
+    reconnectTimer.unref();
+  }
+};
+
+const connectDB = async (explicitUri = null) => {
+  mongoose.set("bufferCommands", false);
+  if (mongoose.connection?.readyState === 1) return mongoose.connection;
+  if (activeConnectPromise) return activeConnectPromise;
+
+  const uri = explicitUri || process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/srutik";
+
+  if (!listenersBound && typeof mongoose.connection?.on === "function") {
+    listenersBound = true;
+    mongoose.connection.on("disconnected", () => {
+      if (mongoose.connection?.readyState === 0) {
+        scheduleReconnect(uri);
+      }
+    });
+  }
+
+  activeConnectPromise = (async () => {
+    try {
+      const conn = await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: 10_000,
+      });
+      reconnectAttempt = 0;
+      console.log(`MongoDB connected: ${conn.connection.host}`);
+
+      const txOk = await detectTransactionSupport();
+      console.log(`[DB] Transaction support: ${txOk ? "enabled (replica set/mongos)" : "disabled (standalone fallback)"}`);
+
+      await fixUserIndexes();
+      await fixCustomerIndexes();
+      await fixEntryIndexes();
+      await fixGallaCloseIndexes();
+      return conn;
+    } catch (error) {
+      console.warn(`MongoDB not connected — retrying automatically: ${error.message}`);
+      scheduleReconnect(uri);
+      return null;
+    } finally {
+      activeConnectPromise = null;
+    }
+  })();
+
+  return activeConnectPromise;
+};
+
+const waitForDbConnection = async (timeoutMs = 5_000) => {
+  if (mongoose.connection?.readyState === 1) return true;
+  if (!activeConnectPromise && mongoose.connection?.readyState === 0) {
+    connectDB();
+  }
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  while (Date.now() < deadline) {
+    if (mongoose.connection?.readyState === 1) return true;
+    if (activeConnectPromise) {
+      await Promise.race([
+        activeConnectPromise.catch(() => null),
+        new Promise((r) => setTimeout(r, Math.max(50, deadline - Date.now()))),
+      ]);
+      if (mongoose.connection?.readyState === 1) return true;
+    } else {
+      await new Promise((r) => setTimeout(r, Math.min(200, Math.max(20, deadline - Date.now()))));
+    }
+  }
+  return mongoose.connection?.readyState === 1;
 };
 
 connectDB.detectTransactionSupport = detectTransactionSupport;
@@ -262,5 +328,6 @@ connectDB.setTransactionsSupported = setTransactionsSupported;
 connectDB.isTransactionUnsupportedError = isTransactionUnsupportedError;
 connectDB.isTransientTransactionError = isTransientTransactionError;
 connectDB.runWithOptionalTransaction = runWithOptionalTransaction;
+connectDB.waitForDbConnection = waitForDbConnection;
 
 module.exports = connectDB;

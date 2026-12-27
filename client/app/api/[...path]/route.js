@@ -29,7 +29,7 @@ import {
 import { buildMLOverview } from "@/lib/mlEngine";
 import { runSrutikAI } from "@/lib/srutikSlm";
 import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI } from "@/lib/assistantAiServer";
-import { toISTDateKey, addDaysIST } from "@/lib/istDate";
+import { toISTDateKey, addDaysIST, resolveEntryTimestamp } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise, paiseToRupees, isEntryOverdue } from "@/lib/money";
 import { findMatchingCustomer } from "@/lib/nameMatcher";
@@ -101,10 +101,39 @@ function branchIdForCreate(branch) {
   return branch === "all" || branch === "main" ? null : branch;
 }
 
+async function waitForUpstreamReady(healthUrl, deadlineMs) {
+  let probe = 0;
+  while (deadlineMs - Date.now() > 6_000) {
+    probe += 1;
+    const probeTimeoutMs = Math.min(8_000, Math.max(2_000, deadlineMs - Date.now() - 5_000));
+    try {
+      const res = await fetch(healthUrl, {
+        method: "GET",
+        cache: "no-store",
+        redirect: "manual",
+        signal: AbortSignal.timeout(probeTimeoutMs),
+      });
+      // Drain body cleanly to free socket
+      await res.arrayBuffer().catch(() => null);
+      if (res.status < 500) {
+        return true;
+      }
+    } catch {
+      // Upstream still waking up or unreachable; continue polling within budget
+    }
+    const remaining = deadlineMs - Date.now() - 5_000;
+    if (remaining <= 500) break;
+    const sleepMs = Math.min(remaining, 1_500 + Math.min(probe, 4) * 500);
+    await new Promise((r) => setTimeout(r, sleepMs));
+  }
+  return false;
+}
+
 async function proxyToCanonicalBackend(request, segments) {
   const url = new URL(request.url);
   const routePath = segments.join("/");
   const targetUrl = `${BACKEND_API_URL}/api/${routePath}${url.search}`;
+  const healthUrl = `${BACKEND_API_URL}/api/health`;
 
   let parsedTarget;
   try {
@@ -145,12 +174,13 @@ async function proxyToCanonicalBackend(request, segments) {
     method === "GET" ||
     method === "HEAD" ||
     routePath === "auth/verify-token" ||
+    routePath === "auth/complete-onboarding" ||
     routePath === "auth/owner-lock/verify" ||
     headers.has("idempotency-key");
-  const maxAttempts = canRetry ? 3 : 1;
-  // Keep total retry window safely inside Vercel's maxDuration (60s) so we return
-  // structured JSON instead of letting the platform abort with an HTML 502/504.
-  const deadlineMs = Date.now() + 44_000;
+  const maxAttempts = canRetry ? 12 : 1;
+  // Keep total retry window safely inside Vercel's maxDuration (60s) so cold starts
+  // recover transparently while never risking an unformatted platform 504 HTML timeout.
+  const deadlineMs = Date.now() + 48_000;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadlineMs - Date.now();
@@ -159,12 +189,12 @@ async function proxyToCanonicalBackend(request, segments) {
         {
           success: false,
           code: "UPSTREAM_WAKING",
-          message: "Backend server is waking up after an update. Please try again in a few seconds.",
+          message: "Backend server is waking up after idle sleep. Please wait a few seconds and try again.",
         },
         503
       );
     }
-    const perAttemptTimeoutMs = Math.min(15_000, Math.max(4_000, remainingMs));
+    const perAttemptTimeoutMs = Math.min(18_000, Math.max(4_000, remainingMs));
 
     try {
       const init = {
@@ -179,9 +209,13 @@ async function proxyToCanonicalBackend(request, segments) {
       }
 
       const upstream = await fetch(targetUrl, init);
-      if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts) {
-        const waitMs = Math.min(800 * attempt, Math.max(0, deadlineMs - Date.now() - 3_000));
+      if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts && deadlineMs - Date.now() > 4_000) {
+        await upstream.arrayBuffer().catch(() => null);
+        const waitMs = Math.min(3_500, 1_200 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
         if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+        if (routePath !== "health" && method !== "GET" && method !== "HEAD") {
+          await waitForUpstreamReady(healthUrl, deadlineMs);
+        }
         continue;
       }
 
@@ -193,7 +227,7 @@ async function proxyToCanonicalBackend(request, segments) {
           {
             success: false,
             code: "UPSTREAM_WAKING",
-            message: `Backend server is waking up or temporarily unavailable (HTTP ${upstream.status}). Please wait a few seconds and try again.`,
+            message: `Backend server is temporarily unavailable (HTTP ${upstream.status}). Please check that the API service is running and try again.`,
           },
           upstream.status
         );
@@ -215,8 +249,11 @@ async function proxyToCanonicalBackend(request, segments) {
       return new Response(body, { status: upstream.status, headers: resHeaders });
     } catch (err) {
       if (attempt < maxAttempts && deadlineMs - Date.now() > 4_000) {
-        const waitMs = 800 * attempt;
-        await new Promise((r) => setTimeout(r, waitMs));
+        const waitMs = Math.min(3_500, 1_200 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
+        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+        if (routePath !== "health" && method !== "GET" && method !== "HEAD") {
+          await waitForUpstreamReady(healthUrl, deadlineMs);
+        }
         continue;
       }
       const message =
@@ -889,7 +926,32 @@ async function handle(request, { params }) {
     if (text.length > 1500) {
       return json({ success: false, message: "text cannot exceed 1500 characters." }, 400);
     }
-    return json({ success: true, data: parseVoiceBatchTranscript(text.trim()) });
+    const raw = text.trim();
+    const parts = raw
+      .split(/(?:,|\n|;|\band\b|\baur\b|\bani\b|और|तथा|आणि)/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    if (parts.length <= 1) {
+      const single = await enhanceVoiceParseWithAI(raw, userId);
+      return json({ success: true, data: { isBatch: false, items: [single] } });
+    }
+    const items = await Promise.all(
+      parts.slice(0, 10).map(async (seg) => {
+        const item = await enhanceVoiceParseWithAI(seg, userId);
+        const missingAmount = !(Number(item?.amount || 0) > 0);
+        const missingType = !["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+        const missingCustomer =
+          !missingType &&
+          (item.type === "credit" || item.type === "payment") &&
+          !String(item.customerName || "").trim();
+        return {
+          ...item,
+          raw: item?.raw || seg,
+          needsClarification: Boolean(item?.needsClarification || missingAmount || missingType || missingCustomer),
+        };
+      })
+    );
+    return json({ success: true, data: { isBatch: items.length > 1, items } });
   }
 
   // ── /api/customers ─────────────────────────────────────────────────────
@@ -1342,6 +1404,7 @@ async function handle(request, { params }) {
       const expiryDays = Number(process.env.PASSBOOK_EXPIRY_DAYS) || 30;
 
       for (const p of prepared) {
+        const itemTxIso = resolveEntryTimestamp(p.item.transactionDate ?? body.transactionDate).toISOString();
         if (p.type === "cashbook_in" || p.type === "cashbook_out") {
           const entry = {
             _id: makeId(),
@@ -1356,6 +1419,7 @@ async function handle(request, { params }) {
             paymentMode: p.paymentMode,
             paymentMethod: p.paymentMode,
             status: "paid",
+            settledAt: itemTxIso,
             dueDate: p.item.dueDate || null,
             note: p.item.note || null,
             voiceTranscript: p.item.voiceTranscript || null,
@@ -1363,8 +1427,8 @@ async function handle(request, { params }) {
             recordedBy: actor.name,
             deletedAt: null,
             history: [],
-            createdAt: now,
-            updatedAt: now,
+            createdAt: itemTxIso,
+            updatedAt: itemTxIso,
           };
           store.entries.push(entry);
           created.push(populateEntry(entry));
@@ -1415,15 +1479,16 @@ async function handle(request, { params }) {
           paymentMode: p.paymentMode,
           paymentMethod: p.paymentMode || "cash",
           status: p.type === "credit" ? "pending" : "paid",
-          dueDate: p.item.dueDate || null,
+          settledAt: p.type === "credit" ? null : itemTxIso,
+          dueDate: p.type === "payment" ? null : p.item.dueDate || null,
           note: p.item.note || (p.type === "credit" ? "Voice batch credit" : `Payment via ${p.paymentMode}`),
           voiceTranscript: p.item.voiceTranscript || null,
           proofUrl: null,
           recordedBy: actor.name,
           deletedAt: null,
           history: [],
-          createdAt: now,
-          updatedAt: now,
+          createdAt: itemTxIso,
+          updatedAt: itemTxIso,
         };
         store.entries.push(entry);
         touchedCustomerIds.add(customer._id);
@@ -1489,7 +1554,7 @@ async function handle(request, { params }) {
     // POST /api/entries
     if (segments.length === 1 && method === "POST") {
       const body = await readBody(request);
-      const { customerId, customerName, amount, type, status: rawStatus, dueDate, note, voiceTranscript, proofUrl, phone, customerPhone, paymentMode: rawMode } = body;
+      const { customerId, customerName, amount, type, status: rawStatus, dueDate, transactionDate, note, voiceTranscript, proofUrl, phone, customerPhone, paymentMode: rawMode } = body;
       const rawPhone = phone ?? customerPhone;
       const numAmount = Number(amount);
 
@@ -1520,6 +1585,8 @@ async function handle(request, { params }) {
       if (branchErr) return branchErr;
       const entryBranchId = branchIdForCreate(resolvedBranch);
       const now = new Date().toISOString();
+      const txIso = resolveEntryTimestamp(transactionDate).toISOString();
+      const effectiveDueDate = type === "payment" ? null : dueDate || null;
       if (type === "cashbook_in" || type === "cashbook_out") {
         const entry = {
           _id: makeId(),
@@ -1533,15 +1600,16 @@ async function handle(request, { params }) {
           type,
           paymentMode,
           status: "paid",
-          dueDate: dueDate || null,
+          settledAt: txIso,
+          dueDate: effectiveDueDate,
           note: note || null,
           voiceTranscript: voiceTranscript || null,
           proofUrl: proofUrl || null,
           recordedBy: actor.name,
           deletedAt: null,
           history: [],
-          createdAt: now,
-          updatedAt: now,
+          createdAt: txIso,
+          updatedAt: txIso,
         };
         store.entries.push(entry);
         if (idemKey) store.idempotencyMap[`${userId}:${idemKey}`] = entry._id;
@@ -1615,15 +1683,16 @@ async function handle(request, { params }) {
         type,
         paymentMode,
         status: type === "credit" ? "pending" : "paid",
-        dueDate: dueDate || null,
+        settledAt: type === "credit" ? null : txIso,
+        dueDate: effectiveDueDate,
         note: note || null,
         voiceTranscript: voiceTranscript || null,
         proofUrl: proofUrl || null,
         recordedBy: actor.name,
         deletedAt: null,
         history: [],
-        createdAt: now,
-        updatedAt: now,
+        createdAt: txIso,
+        updatedAt: txIso,
       };
       if (idemKey) store.idempotencyMap[`${userId}:${idemKey}`] = entry._id;
       store.entries.push(entry);

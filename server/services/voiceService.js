@@ -66,10 +66,13 @@ Rules:
 - If the transcript is a QUESTION, GST/percentage tax calculation, balance inquiry, summary request, or forecast query (for example: "3000 par 18% GST kitna hoga", "aaj ka galla batao", "Ramesh ka kitna baaki hai"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "needsClarification": true.
 - Never guess or invent an amount or customer name. If missing, return null and needsClarification: true.
 - Keep "note" in the SAME language/script as the transcript (never translate Hindi/regional transcripts into English descriptions like "Query about...").
-- "X ne Y diya/diye/wapas kiye/jama kiye" -> payment received from X.
-- "Aaj X ko Y diye/udhaar diya" or "X ne Y ka udhaar liya" or "X se Y lene hain" -> credit given to X.
-- "Kal" with past verb (liya/diya/diye/gaye) -> transactionDate = yesterday (${addDaysIST(-1)}).
-- "Kal" with future verb (milenge/dega/dunga/vapas karega) -> dueDate = tomorrow (${addDaysIST(1)}).
+- "X ne Y diya/diye/wapas kiye/jama kiye" or "X gave/paid/sent/returned me Y" -> payment received from X ("payment").
+- "Aaj X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X se Y lene hain" -> credit given to X ("credit").
+- Future promises like "X will give/pay/return me Y tomorrow" or "X will give me day after tomorrow" or "X kal/parso dega" -> credit/receivable ("credit") with transactionDate = ${toISTDateKey()} and dueDate = tomorrow (${addDaysIST(1)}) or day after tomorrow (${addDaysIST(2)}).
+- "Kal" with past verb (liya/diya/diye/gaye) or "yesterday" -> transactionDate = yesterday (${addDaysIST(-1)}), dueDate = null.
+- "Day before yesterday" or past "parso" -> transactionDate = ${addDaysIST(-2)}, dueDate = null.
+- "Kal" with future verb (milenge/dega/dunga/vapas karega) or "tomorrow" -> dueDate = tomorrow (${addDaysIST(1)}).
+- "Day after tomorrow" or future "parso" -> dueDate = ${addDaysIST(2)}.
 - Shop expenses (chai, doodh cash mein, kiraya, petrol, rent, salary, kharcha) -> cashbook_out.
 - Daily counter sales/income -> cashbook_in.
 - "advance diye" -> payment with isAdvance: true.
@@ -103,14 +106,19 @@ const normalizeLlmOutput = (parsed, rawText, source) => {
   if (typeof amount === "string") amount = parseFloat(amount.replace(/,/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) amount = null;
 
+  const rawTxDate = parsed.transactionDate ? String(parsed.transactionDate).trim() : "";
+  const rawDueDate = parsed.dueDate ? String(parsed.dueDate).trim() : "";
+  const validTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : toISTDateKey();
+  const validDueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate) ? rawDueDate : null;
+
   return {
     customerName: isCashbook ? null : parsed.customerName ? String(parsed.customerName).trim() : null,
     amount: amount ? Math.round(amount * 100) / 100 : null,
     type,
     isCashbook,
     isQuery: false,
-    transactionDate: parsed.transactionDate || toISTDateKey(),
-    dueDate: type === "payment" ? null : parsed.dueDate || null,
+    transactionDate: validTxDate,
+    dueDate: type === "payment" ? null : validDueDate,
     note: parsed.note ? String(parsed.note).trim() : null,
     isAdvance: Boolean(parsed.isAdvance),
     needsClarification: Boolean(parsed.needsClarification || amount === null || !type || (!isCashbook && !parsed.customerName)),
@@ -252,12 +260,16 @@ const NUMBER_WORDS = {
 const MULTIPLIERS = new Set(["sau", "hundred", "shambhar", "hazaar", "hazar", "thousand", "lakh", "सौ", "शंभर", "हजार", "लाख"]);
 
 const NAME_STOPWORDS = new Set([
-  "aaj", "today", "kal", "tomorrow", "yesterday", "parso", "pichle", "agle",
-  "maine", "mene", "main", "mi", "tyane", "usne", "wo", "vo", "vah", "i", "me", "my", "he", "she", "we", "you",
-  "rupaye", "rupees", "rupee", "rs", "inr", "cash", "credit", "payment", "udhaar", "udhar", "advance",
+  "aaj", "today", "kal", "tomorrow", "yesterday", "parso", "parson", "parsoo", "pichle", "agle",
+  "maine", "mene", "main", "mi", "tyane", "usne", "wo", "vo", "vah", "i", "me", "my", "he", "she", "we", "us", "our", "you", "your", "they", "them", "him", "her",
+  "so", "like", "ok", "okay", "please", "hello", "hey", "sir", "madam", "person", "customer", "someone", "somebody", "some", "that", "this", "these", "those",
+  "the", "a", "an", "and", "or", "to", "for", "from", "by", "in", "on", "at", "of", "with", "back", "after", "before",
+  "will", "would", "shall", "should", "can", "could", "is", "are", "was", "were", "has", "have", "had", "going", "need", "needs",
+  "give", "gave", "given", "take", "took", "taken", "pay", "paid", "return", "returned", "send", "sent", "got", "owes", "borrow", "borrowed", "lent",
+  "money", "rupaye", "rupees", "rupee", "rs", "inr", "cash", "credit", "payment", "udhaar", "udhar", "advance",
   "doodh", "milk", "chai", "tea", "nashta", "chawal", "rice", "kiraya", "rent", "petrol", "kharcha", "expense",
   "hafta", "hafte", "hisaab", "hisab", "tarikh", "tareekh", "purana", "kilo", "kg", "g", "ltr", "liter", "bill",
-  "bikri", "sales", "galla", "income", "kamai", "aaj", "din", "days", "day", "week", "month", "ji", "bhai",
+  "bikri", "sales", "galla", "income", "kamai", "din", "days", "day", "week", "month", "ji", "bhai", "saheb",
   "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "che", "saat", "aath", "nau", "das",
   "bees", "pachas", "pachaas", "sau", "sow", "hazaar", "hazar", "hajaar", "lakh", "crore",
   "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "hundred", "thousand",
@@ -301,7 +313,9 @@ function extractAmount(text) {
   }
 
   // Priority 2: strip known non-amount numbers (dates like "5 tarikh", quantities like "5 kilo chawal")
+  // Remove multi-word date idioms first so "500 day before yesterday" / "500 day after tomorrow" keeps 500.
   const stripped = s
+    .replace(/\bday\s+(?:before\s+yesterday|after\s+tomorrow)\b/gi, " ")
     .replace(/\b\d{1,2}\s*(?:tarikh|tareekh|tariq|तारीख|tarke|tarakhela)\b/gi, " ")
     .replace(/\b\d+(?:\.\d+)?\s*(?:kilo|kg|gm|gram|g|ltr|liter|litre|pkt|packet|box|pcs|din|days?|divas|hafte|weeks?)\b/gi, " ")
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
@@ -336,11 +350,26 @@ function extractAmount(text) {
   return found && wordVal > 0 ? wordVal : null;
 }
 
+function pickEnglishNameCandidate(raw) {
+  const words = String(raw || "").trim().split(/\s+/).filter(Boolean);
+  while (words.length > 0 && NAME_STOPWORDS.has(words[0].toLowerCase())) {
+    words.shift();
+  }
+  while (words.length > 0 && NAME_STOPWORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  if (words.length === 0) return null;
+  if (words.some((w) => w.length < 2 || NAME_STOPWORDS.has(w.toLowerCase()))) return null;
+  return words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
 function extractCustomerName(text) {
   const t = String(text || "").trim();
 
   // Pattern 1: "[Name] (ji) ne/ko/ka/se/la/kadun" anywhere (handles "Aaj Ramesh ko 500 diye" & "Sharma ji ne 2000 diye")
-  const latinMarker = t.match(/\b([A-Za-z][a-zA-Z]{2,})(?:\s+(?:ji|bhai|saheb))?\s+(?:ne|ko|ka|ke|ki|se|la|kadun)\b/i);
+  const latinMarker = t.match(/\b([A-Za-z][a-zA-Z]{1,})(?:\s+(?:ji|bhai|saheb))?\s+(?:ne|ko|ka|ke|ki|se|la|kadun)\b/i);
   if (latinMarker) {
     const candidate = stripHonorificsAndSuffixes(latinMarker[1]);
     if (candidate.length >= 2 && !NAME_STOPWORDS.has(candidate.toLowerCase())) {
@@ -366,13 +395,20 @@ function extractCustomerName(text) {
     }
   }
 
-  // Pattern 4: English subject/object ("Ramesh took credit", "give Ramesh 500", "Ramesh paid me 500")
-  const engVerb =
-    t.match(/\b([A-Z][a-z]{2,})\s+(?:took|paid|gave|owes|borrowed|returned)\b/) ||
-    t.match(/\b(?:give|gave|paid|lent|from|to)\s+([A-Z][a-z]{2,})\b/);
-  if (engVerb) {
-    const candidate = engVerb[1].trim();
-    if (!NAME_STOPWORDS.has(candidate.toLowerCase())) return candidate;
+  // Pattern 4: English subject before verb (including "will give/pay/return", "is going to give", "gave me", lowercase STT names, and filler prefixes like "we ...")
+  const engSubjectRe =
+    /\b([A-Za-z][a-zA-Z]{1,}(?:\s+[A-Za-z][a-zA-Z]{1,})?)(?:\s+(?:ji|bhai|saheb|sir|person))?\s+(?:will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|took|paid|gave|owes|borrowed|returned|promised|sent)\b/gi;
+  for (const m of t.matchAll(engSubjectRe)) {
+    const picked = pickEnglishNameCandidate(m[1]);
+    if (picked) return picked;
+  }
+
+  // Pattern 5: English preposition / object ("give Ramesh 500", "gave 500 to ramesh", "received 500 from suresh")
+  const engPrepRe =
+    /\b(?:give|gave|paid|lent|from|to|by)\s+([A-Za-z][a-zA-Z]{1,}(?:\s+[A-Za-z][a-zA-Z]{1,})?)(?:\s+(?:ji|bhai|saheb|sir|person))?\b/gi;
+  for (const m of t.matchAll(engPrepRe)) {
+    const picked = pickEnglishNameCandidate(m[1]);
+    if (picked) return picked;
   }
 
   return null;
@@ -390,13 +426,13 @@ function extractDatesIST(text, baseDate = new Date()) {
     return { transactionDate: iso[1], dueDate: iso[1] };
   }
 
-  // "5 tarikh ko" -> day of current month (or previous month if in past payment context, next month if future)
+  // "5 tarikh ko" -> day of current month (or next month if future)
   const tarikh = lower.match(/\b(\d{1,2})\s*(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)\b/);
   if (tarikh) {
     const day = parseInt(tarikh[1], 10);
     if (day >= 1 && day <= 31) {
       const [y, m, d] = todayKey.split("-").map(Number);
-      const isFuture = /\b(dega|dunga|milenge|milega|vapas\s*karega|wapas\s*karega|will\s+pay|will\s+return|dena\s*hai)\b/.test(lower);
+      const isFuture = /\b(dega|dunga|milenge|milega|vapas\s*karega|wapas\s*karega|will\s+(?:give|pay|return|send)|dena\s*hai)\b/.test(lower);
       let year = y;
       let month = m;
       if (isFuture && day < d) {
@@ -409,31 +445,48 @@ function extractDatesIST(text, baseDate = new Date()) {
     }
   }
 
-  // Contextual "kal" disambiguation (past vs future!) — avoid ASCII \b around Devanagari "कल"
-  const hasKal = /\bkal\b/u.test(lower) || /(?:^|[\s,।.])कल(?=$|[\s,।.!?])/u.test(lower);
-  if (hasKal) {
-    const isFutureKal = /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return)\b|मिलेगा|मिलेंगे|देगा|दूँगा|वापस\s*करेगा|लौटाएगा/u.test(lower);
-    const isPastKal = /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile)\b|लिया|दिया|दिए|आया|मिला|जमा|खर्च|हुआ/u.test(lower);
+  const isFutureCue =
+    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा/u.test(lower);
+  const isPastCue =
+    /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|दिले|घेतले/u.test(lower);
 
-    if (isFutureKal && !isPastKal) {
+  const hasDayBeforeYesterday = /\bday\s+before\s+yesterday\b/i.test(lower);
+  const hasDayAfterTomorrow = /\bday\s+after\s+tomorrow\b/i.test(lower);
+  const datesClean = lower
+    .replace(/\bday\s+before\s+yesterday\b/gi, " ")
+    .replace(/\bday\s+after\s+tomorrow\b/gi, " ");
+
+  if (hasDayBeforeYesterday) {
+    transactionDate = addDaysIST(-2, baseDate);
+  }
+
+  // Contextual "kal" disambiguation (past vs future!) — avoid ASCII \b around Devanagari "कल"
+  const hasKal = /\bkal\b/u.test(datesClean) || /(?:^|[\s,।.])कल(?=$|[\s,।.!?])/u.test(datesClean);
+  if (hasKal) {
+    if (isFutureCue && !isPastCue) {
       dueDate = addDaysIST(1, baseDate);
-    } else if (isPastKal && !isFutureKal) {
+    } else if (isPastCue && !isFutureCue) {
       transactionDate = addDaysIST(-1, baseDate);
-    } else if (isFutureKal && isPastKal) {
-      // e.g. "Aaj Ramesh ko 500 udhaar diya, kal vapas karega" -> due tomorrow
-      dueDate = addDaysIST(1, baseDate);
     } else {
       dueDate = addDaysIST(1, baseDate);
     }
-  } else if (/\b(?:tomorrow|udya|kale|bihaan)\b|उद्या/u.test(lower)) {
-    dueDate = addDaysIST(1, baseDate);
-  } else if (/\b(?:yesterday|kaal)\b/u.test(lower)) {
-    transactionDate = addDaysIST(-1, baseDate);
+  } else {
+    if (/\b(?:tomorrow|udya|kale|bihaan)\b|उद्या|बिहान/u.test(datesClean)) {
+      dueDate = addDaysIST(1, baseDate);
+    }
+    if (/\b(?:yesterday|kaal)\b/u.test(datesClean)) {
+      transactionDate = addDaysIST(-1, baseDate);
+    }
   }
 
-  // "parso"
-  if (/\b(?:parso|parson|parva|day\s*after\s*tomorrow)\b|परसों|परवा/u.test(lower)) {
+  if (hasDayAfterTomorrow) {
     dueDate = addDaysIST(2, baseDate);
+  } else if (/\b(?:parso|parson|parsoo|parva)\b|परसों|परसो|परवा/u.test(datesClean)) {
+    if (isPastCue && !isFutureCue) {
+      transactionDate = addDaysIST(-2, baseDate);
+    } else {
+      dueDate = addDaysIST(2, baseDate);
+    }
   }
 
   // "X din baad / after X days / चार दिन बाद" (convert word numbers before matching digits & avoid ASCII \b on Devanagari)
@@ -488,33 +541,43 @@ function classifyType(text, customerName) {
     return { type: "payment", isAdvance: true, isCashbook: false, ambiguous: false };
   }
 
-  // Future promise / receivable ("Kal 500 milenge", "vapas karega", "चार दिन बाद देगा")
-  const hasFuturePromise = /\b(?:milenge|milega|vapas\s*karega|wapas\s*karega|lautaega|lautayega|will\s+give\s+(?:me\s+)?back|will\s+return|will\s+pay\s+back|parat\s*karel|deil)\b|मिलेंगे|मिलेगा|वापस\s*करेगा|लौटाएगा|देगा|लौटाएंगे/u.test(lower);
-  if (hasFuturePromise && !/\b(?:ne\s+diya|ne\s+diye|jama\s+kiye?|wapas\s+kiye?)\b/u.test(lower) && !/(?:ने|जी\s*ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा)/u.test(lower)) {
+  // Future promise / receivable ("Kal 500 milenge", "vapas karega", "चार दिन बाद देगा", "Ramesh will give me tomorrow 500")
+  const hasFuturePromise =
+    /\b(?:milenge|milega|dega|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|give\s+me\s+back|pay\s+(?:me\s+)?back|parat\s*karel|deil)\b|मिलेंगे|मिलेगा|वापस\s*करेगा|लौटाएगा|देगा|देंगे|लौटाएंगे/u.test(lower);
+  const hasPastReceiptBeforePromise =
+    /\b(?:ne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja)|jama\s+kiye?|wapas\s+kiye?|gave\s+(?:me|us)|paid\s+(?:me|us)|sent\s+(?:me|us)|returned\s+(?:me|to\s+me))\b/u.test(lower) ||
+    /(?:ने|जी\s*ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा)/u.test(lower);
+  if (hasFuturePromise && !hasPastReceiptBeforePromise) {
     return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
   }
 
-  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh se 500 liye", "Ramesh ne paanch sau diye")
+  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh se 500 liye", "Ramesh gave me 500 yesterday")
   const hasSeLiyePayment =
     !hasExplicitUdhaar &&
     (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|aaye|aaya|vasul|vasuli)\b/i.test(lower) ||
       /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|आए|आया|वसूले|वसूल)(?=$|[\s.,!?।])/u.test(lower));
 
+  const hasEnglishReceiptFromCustomer =
+    /\b(?:gave|paid|sent|returned|transferred)\s+(?:me|us)\b/i.test(lower) ||
+    (/\b(?:received|got|collected)\b/i.test(lower) && !/\b(?:took|borrowed|lent|udhaar|udhar|credit)\b/i.test(lower));
+
   const hasPaymentReceived =
     hasSeLiyePayment ||
+    hasEnglishReceiptFromCustomer ||
     /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
     /जमा|वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)|वसूली|मिला|आया|चुका\s*(?:दिया|दिए)|चुकता|भुगतान|परत\s*(?:दिले|आले)|आले/u.test(lower) ||
     (/\bne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja|bheje|jama|wapas|vapas)\b/i.test(lower) && !/\bne\s+(?:[\w₹.,\s]+\s+)?(?:udhaar|udhar|credit)\s+(?:liya|liye|diya|diye)\b/i.test(lower)) ||
     /(?:^|[\s\u0900-\u097F])(?:ने|जी\s+ने)\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिला|दिले)(?=$|[\s.,!?।])/u.test(lower);
 
-  // Explicit credit GIVEN to customer ("Ramesh ko 500 diye", "Ramesh ne udhaar liya", "Ramesh se 1000 lene hain")
+  // Explicit credit GIVEN to customer ("Ramesh ko 500 diye", "Ramesh ne udhaar liya", "I gave Ramesh 500")
   const hasCreditGiven =
     hasExplicitUdhaar ||
     (!hasSeLiyePayment &&
+      !hasEnglishReceiptFromCustomer &&
       (/\b(?:ko\s+(?:[\d₹rs.,\s\w]+\s+)?(?:diya|diye|de\s+diya)|diya|diye|dile|ghetle|liya|liye|le\s+gaya|le\s+liya|lene\s+hain|lena\s+hai|owes|gave|give|borrowed|lent)\b/u.test(lower) ||
         /उधार|लिया|लिए|दे\s+दिया|लेने\s+हैं|को\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये)/u.test(lower)));
 
-  // Priority: "X ne ... diya/diye/wapas" or "X se <amt> liye" -> payment
+  // Priority: "X ne ... diya/diye/wapas", "X se <amt> liye", or "X gave me <amt>" -> payment
   if (
     hasPaymentReceived &&
     !/\b(?:udhaar\s+(?:liya|liye|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/i.test(lower) &&

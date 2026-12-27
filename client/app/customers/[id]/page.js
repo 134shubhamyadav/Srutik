@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { scoreCustomerCreditRiskML } from "@/lib/mlEngine";
 import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
+import { normalizeIndianPhone10 } from "@/lib/phone";
 import { useT } from "@/lib/i18n";
 
 function RiskMeter({ level, label = "Payment Habit" }) {
@@ -232,7 +233,7 @@ export default function CustomerDetail() {
       return;
     }
     
-    const cleanPhone = editPhone.trim();
+    const cleanPhone = editPhone.replace(/\D/g, "").slice(0, 10);
     if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) {
       setEditError("Phone must be a valid 10-digit Indian mobile number");
       return;
@@ -753,7 +754,8 @@ export default function CustomerDetail() {
                 <button
                   onClick={() => {
                     setEditName(customer.name);
-                    setEditPhone(customer.phone === "No phone number" ? "" : customer.phone);
+                    const rawPhone = customer.phone === "No phone number" ? "" : (customer.phone || "");
+                    setEditPhone(normalizeIndianPhone10(rawPhone) || rawPhone.replace(/\D/g, "").slice(0, 10));
                     setEditError("");
                     setIsEditing(true);
                   }}
@@ -1172,21 +1174,33 @@ export default function CustomerDetail() {
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Full Name</label>
+                  <label htmlFor="edit-customer-name" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Full Name</label>
                   <input
+                    id="edit-customer-name"
                     type="text"
                     value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
+                    onChange={(e) => {
+                      setEditError("");
+                      setEditName(e.target.value);
+                    }}
                     placeholder="Enter full name"
                     className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Phone Number</label>
+                  <label htmlFor="edit-customer-phone" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Phone Number</label>
                   <input
+                    id="edit-customer-phone"
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={10}
+                    autoComplete="tel-national"
                     value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
+                    onChange={(e) => {
+                      setEditError("");
+                      setEditPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                    }}
                     placeholder="Enter 10-digit mobile number"
                     className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
                   />

@@ -468,12 +468,12 @@ const CASHBOOK_IN_WORDS = [
 ];
 
 const FUTURE_RETURN_PHRASES = [
-  "will give me back", "will give back", "will return", "give me back",
-  "will pay back", "pay me back", "pay back",
+  "will give me back", "will give back", "will give me", "will give", "will return", "give me back",
+  "will pay back", "will pay me", "will pay", "will send", "pay me back", "pay back",
   "vapas karega", "wapas karega", "lautaega", "lautayega", "lotaega",
-  "vapas dega", "wapas dega", "phir dega",
+  "vapas dega", "wapas dega", "phir dega", "dega", "denge",
   "parat karel", "deil", "parat deil", "nantar deil",
-  "वापस करेगा", "लौटाएगा", "देगा", "वापस देगा",
+  "वापस करेगा", "लौटाएगा", "देगा", "देंगे", "वापस देगा",
   "परत करेल", "देईल", "परत देईल",
 ];
 
@@ -488,6 +488,7 @@ const CREDIT_PHRASES = [
 
 const PAYMENT_PATTERNS = [
   /\b(?:mila|aaya|vasuli|vasul|mile|bharpai|jama|paid)\b/,
+  /\b(?:gave|paid|sent|returned|transferred)\s+(?:me|us)\b/,
   /\b(?:ne\s+(?:[\d₹rs.,\s]+\s+)?(?:diya|diye|bheja)|wapas\s+(?:kiya|kiye|diya|diye)|vapas\s+(?:kiya|kiye|diya|diye))\b/,
   /\b(?:jama\s+kiya|jama\s+hua|chuka\s+diya|chukta\s+kiya|pay\s+kiya)\b/,
   /\b(?:settled|received|cleared|collected|recovered|refunded)\b/,
@@ -500,20 +501,23 @@ const PAYMENT_PATTERNS = [
 ];
 
 const NAME_STOPWORDS = new Set([
-  "i", "me", "my", "he", "she", "we", "they", "you", "him", "her", "us",
+  "i", "me", "my", "he", "she", "we", "they", "you", "him", "her", "us", "our", "your", "them",
   "back", "rupees", "rupee", "rs", "inr", "bucks", "money", "cash",
   "credit", "payment", "udhar", "udhaar", "aadhar", "loan",
-  "din", "days", "day", "week", "month", "ago", "later", "after",
-  "of", "on", "at", "in", "to", "for", "from", "by", "and", "the", "a",
-  "took", "takes", "take", "give", "gave", "paid", "got", "will", "has",
-  "have", "is", "are", "was", "were", "expense", "income", "sales", "return",
+  "aaj", "kal", "parso", "parson", "parsoo", "today", "tomorrow", "yesterday", "pichle", "agle",
+  "din", "days", "day", "week", "month", "ago", "later", "after", "before",
+  "of", "on", "at", "in", "to", "for", "from", "by", "and", "or", "the", "a", "an", "with",
+  "so", "like", "ok", "okay", "please", "hello", "hey", "sir", "madam", "person", "customer", "someone", "somebody", "some", "that", "this", "these", "those",
+  "took", "takes", "take", "give", "gave", "given", "pay", "paid", "return", "returned", "send", "sent", "got", "will", "would", "going", "need", "needs", "has",
+  "have", "had", "is", "are", "was", "were", "owes", "borrow", "borrowed", "lent", "expense", "income", "sales",
   "main", "maine", "mene", "mujhe", "mujhse", "mera", "meri",
   "vah", "vo", "wo", "usne", "uska", "unka", "unhe",
   "mi", "tumi", "tyane", "tila", "aami", "amhi", "aaple", "yah", "ye",
-  "aaya", "aale", "diya", "diye", "mila",
+  "aaya", "aale", "diya", "diye", "mila", "ji", "bhai", "saheb",
   "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "saat", "aath", "nau", "das",
   "sau", "hazaar", "hazar", "hajaar", "lakh", "crore", "hundred", "thousand",
   "one", "two", "three", "four", "five", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
+  "आज", "कल", "परसों", "उधार", "पैसे", "रुपये", "रुपए", "रुपया",
   "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
@@ -536,13 +540,22 @@ function preProcessText(text) {
 }
 
 function extractAmount(text) {
-  const numMatch =
-    text.match(/(?:₹|rs\.?\s*|inr\s*)(\d[\d,]*(?:\.\d+)?)/i) ||
-    text.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:₹|rs\.?|inr|rupees?|rupe|रुपए|रुपये|रुपया|रु\.?)/i) ||
-    text.match(/(\d[\d,]*(?:\.\d+)?)/);
+  const currencyMatch =
+    text.match(/(?:₹|rs\.?\s*|inr\s*)(\d[\d,]*(?:\.\d{1,2})?)/i) ||
+    text.match(/(\d[\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?|rupe|रुपए|रुपये|रुपया|रु\.?)/i);
+  if (currencyMatch) {
+    const val = parseFloat(currencyMatch[1].replace(/,/g, ""));
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
+  }
+  const stripped = text
+    .replace(/\bday\s+(?:before\s+yesterday|after\s+tomorrow)\b/gi, " ")
+    .replace(/\b\d{1,2}\s*(?:tarikh|tareekh|tariq|तारीख|tarke|tarakhela)\b/gi, " ")
+    .replace(/\b\d+(?:\.\d+)?\s*(?:kilo|kg|gm|gram|g|ltr|liter|litre|pkt|packet|box|pcs|din|days?|divas|hafte|weeks?)\b/gi, " ")
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
+  const numMatch = stripped.match(/(\d[\d,]*(?:\.\d{1,2})?)/);
   if (numMatch) {
     const val = parseFloat(numMatch[1].replace(/,/g, ""));
-    if (val > 0) return Math.round(val);
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
   }
   const cleanText = text.toLowerCase().replace(/[^\u0900-\u097Fa-z\s]/g, "");
   const words = cleanText.split(/\s+/);
@@ -588,6 +601,21 @@ const stripDevnagariSuffixes = (name) => {
 
 const stripLatinSuffixes = (name) => name.replace(/(?:ne|la|ko|ke|ka|ki|ton|kadun)$/i, "");
 
+function pickEnglishNameCandidate(raw) {
+  const words = String(raw || "").trim().split(/\s+/).filter(Boolean);
+  while (words.length > 0 && NAME_STOPWORDS.has(words[0].toLowerCase())) {
+    words.shift();
+  }
+  while (words.length > 0 && NAME_STOPWORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  if (words.length === 0) return null;
+  if (words.some((w) => w.length < 2 || NAME_STOPWORDS.has(w.toLowerCase()))) return null;
+  return words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
 function extractCustomerName(text) {
   const t = text.trim();
   const devAttached = t.match(/^([\u0900-\u097F]+?)(?:ने|ला|कडून|को|का|के)(?:\s|$)/);
@@ -595,23 +623,31 @@ function extractCustomerName(text) {
     const name = stripDevnagariSuffixes(devAttached[1]);
     if (name.length > 1 && !NAME_STOPWORDS.has(name)) return name;
   }
-  const devSep = t.match(/^([\u0900-\u097F]+)(?:\s+जी)?\s+(?:ने|को|का|के|की|ला|कडून)(?=$|\s|[.,!?])/u);
+  const devSep = t.match(/([\u0900-\u097F]{2,})(?:\s+जी)?\s+(?:ने|को|का|के|की|से|ला|कडून)(?=$|\s|[.,!?])/u);
   if (devSep && !NAME_STOPWORDS.has(devSep[1])) return devSep[1];
   const devAfter = t.match(/(?:^|\s)(?:को|से|के|कडून)\s+([\u0900-\u097F]+)(?=$|\s|[.,!?])/u);
   if (devAfter && !NAME_STOPWORDS.has(devAfter[1])) return devAfter[1];
   const indicFirst = t.match(/^([\u0980-\u0D7F]+?)(?:কে|নে|ને|નુ|కి|కు|க்கு|ಗೆ|ਤੋਂ|ਨੂੰ|ന്)?(?:\s|$)/);
   if (indicFirst && indicFirst[1].length >= 2) return indicFirst[1];
-  const latinBefore = t.match(/^([A-Za-z][a-zA-Z]*)(?:\s+|\b)(?:ne|ko|ka|ke|ki|la|ton|kadun)\b/i);
+  const latinBefore = t.match(/\b([A-Za-z][a-zA-Z]{1,})(?:\s+(?:ji|bhai|saheb))?\s+(?:ne|ko|ka|ke|ki|se|la|ton|kadun)\b/i);
   if (latinBefore) {
     const name = stripLatinSuffixes(latinBefore[1].trim());
-    if (name.length > 2 && !NAME_STOPWORDS.has(name.toLowerCase())) {
+    if (name.length >= 2 && !NAME_STOPWORDS.has(name.toLowerCase())) {
       return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
     }
   }
-  const nameSubject = t.match(/^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:took|paid|gave|owes|borrowed|returned|has)\b/);
-  if (nameSubject && !NAME_STOPWORDS.has(nameSubject[1].toLowerCase())) return nameSubject[1];
-  const afterVerb = t.match(/\b(?:give|gave|paid|given|lent|credited|from|to)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
-  if (afterVerb && !NAME_STOPWORDS.has(afterVerb[1].toLowerCase())) return afterVerb[1];
+  const engSubjectRe =
+    /\b([A-Za-z][a-zA-Z]{1,}(?:\s+[A-Za-z][a-zA-Z]{1,})?)(?:\s+(?:ji|bhai|saheb|sir|person))?\s+(?:will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|took|paid|gave|owes|borrowed|returned|promised|sent)\b/gi;
+  for (const m of t.matchAll(engSubjectRe)) {
+    const picked = pickEnglishNameCandidate(m[1]);
+    if (picked) return picked;
+  }
+  const engPrepRe =
+    /\b(?:give|gave|paid|given|lent|credited|from|to|by)\s+([A-Za-z][a-zA-Z]{1,}(?:\s+[A-Za-z][a-zA-Z]{1,})?)(?:\s+(?:ji|bhai|saheb|sir|person))?\b/gi;
+  for (const m of t.matchAll(engPrepRe)) {
+    const picked = pickEnglishNameCandidate(m[1]);
+    if (picked) return picked;
+  }
   const firstCap = t.match(/\b([A-Z][a-z]{2,})\b/);
   if (firstCap && !NAME_STOPWORDS.has(firstCap[1].toLowerCase())) return firstCap[1];
   const firstDev = t.match(/^([\u0900-\u097F]+)/);
@@ -622,11 +658,79 @@ function extractCustomerName(text) {
   return null;
 }
 
-function extractDueDate(text) {
-  const now = new Date();
-  const todayISO = toISTDateKey(now);
-  const addDays = (d) => addDaysIST(d, now);
-  let t = text.toLowerCase();
+function extractDatesIST(text, baseDate = new Date()) {
+  const lower = String(text || "").toLowerCase();
+  const todayKey = toISTDateKey(baseDate);
+  let transactionDate = todayKey;
+  let dueDate = null;
+
+  const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (iso) {
+    return { transactionDate: iso[1], dueDate: iso[1] };
+  }
+
+  const tarikh = lower.match(/\b(\d{1,2})\s*(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)\b/);
+  if (tarikh) {
+    const day = parseInt(tarikh[1], 10);
+    if (day >= 1 && day <= 31) {
+      const [y, m, d] = todayKey.split("-").map(Number);
+      const isFuture = /\b(dega|dunga|milenge|milega|vapas\s*karega|wapas\s*karega|will\s+(?:give|pay|return|send)|dena\s*hai)\b/.test(lower);
+      let year = y;
+      let month = m;
+      if (isFuture && day < d) {
+        month += 1;
+        if (month > 12) { month = 1; year += 1; }
+      }
+      const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      if (isFuture) dueDate = dateStr;
+      else transactionDate = dateStr;
+    }
+  }
+
+  const isFutureCue =
+    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा/u.test(lower);
+  const isPastCue =
+    /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|दिले|घेतले/u.test(lower);
+
+  const hasDayBeforeYesterday = /\bday\s+before\s+yesterday\b/i.test(lower);
+  const hasDayAfterTomorrow = /\bday\s+after\s+tomorrow\b/i.test(lower);
+  const datesClean = lower
+    .replace(/\bday\s+before\s+yesterday\b/gi, " ")
+    .replace(/\bday\s+after\s+tomorrow\b/gi, " ");
+
+  if (hasDayBeforeYesterday) {
+    transactionDate = addDaysIST(-2, baseDate);
+  }
+
+  const hasKal = /\bkal\b/u.test(datesClean) || /(?:^|[\s,।.])कल(?=$|[\s,।.!?])/u.test(datesClean);
+  if (hasKal) {
+    if (isFutureCue && !isPastCue) {
+      dueDate = addDaysIST(1, baseDate);
+    } else if (isPastCue && !isFutureCue) {
+      transactionDate = addDaysIST(-1, baseDate);
+    } else {
+      dueDate = addDaysIST(1, baseDate);
+    }
+  } else {
+    if (/\b(?:tomorrow|udya|kale|bihaan)\b|उद्या|बिहान/u.test(datesClean)) {
+      dueDate = addDaysIST(1, baseDate);
+    }
+    if (/\b(?:yesterday|kaal)\b/u.test(datesClean)) {
+      transactionDate = addDaysIST(-1, baseDate);
+    }
+  }
+
+  if (hasDayAfterTomorrow) {
+    dueDate = addDaysIST(2, baseDate);
+  } else if (/\b(?:parso|parson|parsoo|terwa|parva)\b|परसों|परसो|परवा/u.test(datesClean)) {
+    if (isPastCue && !isFutureCue) {
+      transactionDate = addDaysIST(-2, baseDate);
+    } else {
+      dueDate = addDaysIST(2, baseDate);
+    }
+  }
+
+  let daysText = lower;
   const numWords = {
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
     fifteen: 15, twenty: 20, thirty: 30, ek: 1, do: 2, teen: 3, char: 4, paanch: 5, saat: 7, das: 10,
@@ -636,25 +740,22 @@ function extractDueDate(text) {
   };
   for (const [word, digit] of Object.entries(numWords)) {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t.replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"), `$1${digit}`);
+    daysText = daysText.replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"), `$1${digit}`);
   }
-  const hasPastVerb = /\b(?:diya|diye|liya|mila|aaya|paid|gave|took|received|sent|jama|dile|ghetle|aale)\b|दिया|दिए|लिया|मिला|आया|दिले|घेतले/.test(t);
-  if (/\b(?:aaj|today|aaja|aaje)\b|आज/.test(t)) return todayISO;
-  if (/\b(?:kal|yesterday|tomorrow|udya|kale|bihaan)\b|कल|उद्या|बिहान/.test(t)) {
-    return hasPastVerb && !/\b(?:tomorrow|udya|bihaan)\b|उद्या|बिहान/.test(t) ? null : addDays(1);
+  const daysAfter =
+    daysText.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|sat|बाद|में|नंतर)(?=$|[\s.,!?।])/u) ||
+    daysText.match(/\b(?:after|in)\s+(\d+)\s+(?:days?|din|divas)\b/);
+  if (daysAfter) {
+    dueDate = addDaysIST(parseInt(daysAfter[1], 10), baseDate);
   }
-  if (/\b(?:parso|parson|parsoo|day\s*after|terwa|parva)\b|परसों|परसो|परवा/.test(t)) return hasPastVerb ? null : addDays(2);
-  if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|हफ्ते|सप्ताह|आठवड/.test(t)) return addDays(7);
-  if (/\b(?:next\s*month|agle\s*mahine|mahine\s*mein|pudhchya\s*mahinyat)\b|महीने|महीना|महिन्यात/.test(t)) return addDays(30);
-  const daysAfter = t.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|sat|बाद|में|नंतर)/);
-  if (daysAfter) return addDays(parseInt(daysAfter[1], 10));
-  const daysPrefix = t.match(/(?:after|in)\s+(\d+)\s+(?:days?|din|divas)/);
-  if (daysPrefix) return addDays(parseInt(daysPrefix[1], 10));
-  const daysFallback = t.match(/(\d+)\s+days?/);
-  if (daysFallback) return addDays(parseInt(daysFallback[1], 10));
-  const iso = text.match(/(\d{4}-\d{2}-\d{2})/);
-  if (iso) return iso[1];
-  return null;
+  if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|अगले\s+हफ्ते/u.test(lower)) {
+    dueDate = addDaysIST(7, baseDate);
+  }
+  if (/\b(?:pichle\s*hafte|last\s*week)\b|पिछले\s+हफ्ते/u.test(lower)) {
+    transactionDate = addDaysIST(-7, baseDate);
+  }
+
+  return { transactionDate, dueDate };
 }
 
 function detectType(text) {
@@ -673,12 +774,25 @@ function detectType(text) {
   if ((CASHBOOK_IN_WORDS.some(hasWord) || t.includes("बेचा") || t.includes("बेची") || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) && !hasExplicitUdhaar) {
     return "cashbook_in";
   }
-  if (FUTURE_RETURN_PHRASES.some(hasWord)) return "credit";
+
+  const hasFuturePromiseRegex =
+    /\b(?:will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return))\b/i.test(t) ||
+    FUTURE_RETURN_PHRASES.some(hasWord);
+  const hasPastReceiptBeforePromise =
+    /\b(?:ne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja)|jama\s+kiye?|wapas\s+kiye?|gave\s+(?:me|us)|paid\s+(?:me|us)|sent\s+(?:me|us)|returned\s+(?:me|to\s+me))\b/u.test(t) ||
+    /(?:ने|जी\s*ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा)/u.test(t);
+  if (hasFuturePromiseRegex && !hasPastReceiptBeforePromise) {
+    return "credit";
+  }
 
   const hasSeLiyePayment =
     !hasExplicitUdhaar &&
     (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|aaye|aaya|vasul|vasuli)\b/i.test(t) ||
       /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|आए|आया|वसूले|वसूल)(?=$|[\s.,!?।])/u.test(t));
+
+  const hasEnglishReceiptFromCustomer =
+    /\b(?:gave|paid|sent|returned|transferred)\s+(?:me|us)\b/i.test(t) ||
+    (/\b(?:received|got|collected)\b/i.test(t) && !/\b(?:took|borrowed|lent|udhaar|udhar|credit)\b/i.test(t));
 
   const explicitCreditGiven =
     /(?:उधार\s*(?:लिया|लिए|ली|दिया|दिए|घेतले)|को\s+(?:[\d₹rs.,\s]+)?(?:उधार|दिया|दिए|दिये))|\b(?:udhaar\s+(?:liya|liye|diya|diye|likho)|ko\s+\d+.*(?:udhaar|diya|diye))\b/iu.test(
@@ -686,11 +800,11 @@ function detectType(text) {
     );
   if (
     !explicitCreditGiven &&
-    (hasSeLiyePayment || PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord))
+    (hasSeLiyePayment || hasEnglishReceiptFromCustomer || PAYMENT_PATTERNS.some((re) => re.test(t)) || REGIONAL_VOICE_KEYWORDS.payment.some(hasWord))
   ) {
     return "payment";
   }
-  if (!hasSeLiyePayment && (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord))) {
+  if (!hasSeLiyePayment && !hasEnglishReceiptFromCustomer && (CREDIT_PHRASES.some(hasWord) || REGIONAL_VOICE_KEYWORDS.credit.some(hasWord))) {
     return "credit";
   }
   return null;
@@ -727,7 +841,7 @@ export function isNonEntryQuery(text) {
   );
 }
 
-export function parseVoiceTranscript(text, userId = null) {
+export function parseVoiceTranscript(text, userId = null, baseDate = new Date()) {
   const raw = String(text || "").trim();
   if (isNonEntryQuery(raw)) {
     return {
@@ -735,6 +849,7 @@ export function parseVoiceTranscript(text, userId = null) {
       amount: null,
       type: null,
       paymentMode: null,
+      transactionDate: toISTDateKey(baseDate),
       dueDate: null,
       note: null,
       isCashbook: false,
@@ -755,10 +870,8 @@ export function parseVoiceTranscript(text, userId = null) {
     type === "payment" || type === "cashbook_in" || type === "cashbook_out"
       ? detectPaymentMode(processed) || "cash"
       : null;
-  let dueDate = extractDueDate(processed);
-  if (type === "payment" && !dueDate) {
-    dueDate = toISTDateKey(new Date());
-  }
+  const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
+  const resolvedDueDate = type === "payment" ? null : dueDate || null;
 
   let isSupplierIntent = REGIONAL_VOICE_KEYWORDS.supplier.some((k) => processed.toLowerCase().includes(k));
   if (!isSupplierIntent && userId && customerName) {
@@ -784,14 +897,15 @@ export function parseVoiceTranscript(text, userId = null) {
   let confidence = 0.4;
   if (amount) confidence += 0.25;
   if (customerName) confidence += 0.2;
-  if (dueDate) confidence += 0.05;
+  if (resolvedDueDate) confidence += 0.05;
   if (isMultiEntry) confidence = Math.min(confidence, 0.45);
   return {
     customerName: customerName || null,
     amount: amount && amount > 0 ? amount : null,
     type,
     paymentMode,
-    dueDate: dueDate || null,
+    transactionDate,
+    dueDate: resolvedDueDate,
     note: isMultiEntry ? `Multiple entries detected — review separately: ${raw}` : null,
     isCashbook: type === "cashbook_in" || type === "cashbook_out",
     isSupplierIntent,

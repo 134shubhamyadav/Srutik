@@ -23,6 +23,7 @@ export default function OnboardingPage() {
   const [loadingVerify, setLoadingVerify] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
 
   const [shopName, setShopName] = useState("");
   const [ownerName, setOwnerName] = useState("");
@@ -56,11 +57,24 @@ export default function OnboardingPage() {
   }, [authLanguage]);
 
   useEffect(() => {
-    apiClient.ping();
+    if (typeof apiClient.warmUpBackend === "function") {
+      apiClient.warmUpBackend();
+    } else {
+      apiClient.ping();
+    }
     isDemoAuthAllowed()
       .then((allowed) => setDemoAllowedMode(Boolean(allowed)))
       .catch(() => setDemoAllowedMode(false));
   }, []);
+
+  useEffect(() => {
+    if (!loadingGoogle && !isVerifyingOtp) {
+      setWakingServer(false);
+      return;
+    }
+    const timer = setTimeout(() => setWakingServer(true), 2_500);
+    return () => clearTimeout(timer);
+  }, [loadingGoogle, isVerifyingOtp]);
 
   useEffect(() => {
     if (handlingAuthRef.current) return;
@@ -575,8 +589,17 @@ export default function OnboardingPage() {
                   className="w-full py-3.5 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-200 font-bold text-sm rounded-2xl flex items-center justify-center gap-3 cursor-pointer transition-colors"
                 >
                   <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="G" className="w-5 h-5" />
-                  {loadingGoogle ? "Signing in..." : "Continue with Google"}
+                  {loadingGoogle
+                    ? wakingServer
+                      ? "Waking up server..."
+                      : "Signing in..."
+                    : "Continue with Google"}
                 </button>
+                {wakingServer && (
+                  <p className="text-[11px] font-medium text-slate-500 text-center">
+                    Connecting to server (first request after idle may take a few seconds)...
+                  </p>
+                )}
               </div>
             </motion.div>
           )}
@@ -708,8 +731,13 @@ export default function OnboardingPage() {
                   disabled={otp.some((d) => d === "") || isVerifyingOtp}
                   className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl cursor-pointer transition-colors"
                 >
-                  {isVerifyingOtp ? "Verifying..." : "Verify & Open Shop"}
+                  {isVerifyingOtp ? (wakingServer ? "Waking up server..." : "Verifying...") : "Verify & Open Shop"}
                 </button>
+                {wakingServer && (
+                  <p className="text-[11px] font-medium text-slate-500 text-center">
+                    Connecting to server (first request after idle may take a few seconds)...
+                  </p>
+                )}
               </div>
             </motion.div>
           )}
