@@ -170,9 +170,19 @@ async function proxyToCanonicalBackend(request, segments) {
   const method = request.method.toUpperCase();
   const bodyBuffer = method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : null;
 
+  const isStatelessAiPost =
+    method === "POST" &&
+    (routePath === "bills/scan" ||
+      routePath === "voice/parse" ||
+      routePath === "voice/parse-batch" ||
+      routePath === "ai/chat" ||
+      routePath === "slm/chat");
+  const isBillScan = routePath === "bills/scan" && method === "POST";
+
   const canRetry =
     method === "GET" ||
     method === "HEAD" ||
+    isStatelessAiPost ||
     routePath === "auth/verify-token" ||
     routePath === "auth/complete-onboarding" ||
     routePath === "auth/owner-lock/verify" ||
@@ -182,12 +192,36 @@ async function proxyToCanonicalBackend(request, segments) {
   const maxAttempts = canRetry ? (isHealthCheck ? 2 : isFastBootCheck ? 4 : 12) : 1;
   // Keep total retry window safely inside Vercel's maxDuration (60s) so cold starts
   // recover transparently while never risking an unformatted platform 504 HTML timeout.
-  const budgetMs = isHealthCheck ? 8_000 : isFastBootCheck ? 14_000 : 48_000;
+  const budgetMs = isHealthCheck ? 8_000 : isFastBootCheck ? 14_000 : isBillScan ? 54_000 : 48_000;
   const deadlineMs = Date.now() + budgetMs;
+
+  const tryAuthenticatedLocalBillScanFallback = async () => {
+    if (!isBillScan || !bodyBuffer || !process.env.GEMINI_API_KEY) return null;
+    if (!getDecodedAuth(request)) return null;
+    try {
+      const payload = JSON.parse(Buffer.from(bodyBuffer).toString("utf8"));
+      const result = await scanBillWithAI({
+        imageBase64: payload?.imageBase64 || null,
+        mimeType: payload?.mimeType || "image/jpeg",
+        rawText: payload?.rawText || "",
+      });
+      return json({ success: true, data: result });
+    } catch (fallbackErr) {
+      if (fallbackErr?.status && fallbackErr.status < 500) {
+        return json(
+          { success: false, message: fallbackErr.message || "Could not read the bill photo." },
+          fallbackErr.status
+        );
+      }
+      return null;
+    }
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 1_000) {
+      const localFallback = await tryAuthenticatedLocalBillScanFallback();
+      if (localFallback) return localFallback;
       return json(
         {
           success: false,
@@ -197,7 +231,8 @@ async function proxyToCanonicalBackend(request, segments) {
         503
       );
     }
-    const perAttemptTimeoutMs = Math.min(isHealthCheck || isFastBootCheck ? 8_000 : 18_000, Math.max(3_500, remainingMs));
+    const maxAttemptCapMs = isHealthCheck || isFastBootCheck ? 8_000 : isBillScan ? 34_000 : 18_000;
+    const perAttemptTimeoutMs = Math.min(maxAttemptCapMs, Math.max(3_500, remainingMs));
 
     try {
       const init = {
@@ -220,6 +255,14 @@ async function proxyToCanonicalBackend(request, segments) {
           await waitForUpstreamReady(healthUrl, deadlineMs);
         }
         continue;
+      }
+
+      if ([502, 503, 504].includes(upstream.status) && isBillScan) {
+        const localFallback = await tryAuthenticatedLocalBillScanFallback();
+        if (localFallback) {
+          await upstream.arrayBuffer().catch(() => null);
+          return localFallback;
+        }
       }
 
       const isNullBodyStatus = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
@@ -259,6 +302,8 @@ async function proxyToCanonicalBackend(request, segments) {
         }
         continue;
       }
+      const localFallback = await tryAuthenticatedLocalBillScanFallback();
+      if (localFallback) return localFallback;
       const message =
         err?.name === "TimeoutError" || err?.name === "AbortError"
           ? "Backend server timed out while starting up. Please try again in a few seconds."

@@ -522,13 +522,713 @@ const dashboardTranslations = {
   },
 };
 
+const DASH_EXTRA = {
+  en: {
+    digitalKhata: "Digital Ledger",
+    duePrefix: "Due",
+    quickCreditAdded: "added for",
+    openReminders: "Open Reminders",
+    sendReminders: "Send Reminders",
+    noEntriesSub: "Tap the mic button or Give Credit above to write your first entry.",
+    shopCashbook: "Shop Cashbook",
+    cashbookDesc: "Daily cash sales & shop expenses",
+    cashInSaved: "Cash In entry saved",
+    cashOutSaved: "Cash Out entry saved",
+    cashInPlaceholder: "Note (e.g. Morning sales)",
+    cashOutPlaceholder: "Note (e.g. Tea, Rent, Petrol)",
+    quickInNotes: ["Counter Sale", "Morning Cash", "Cash Payment"],
+    quickOutNotes: ["Tea / Snacks", "Transport", "Shop Rent"],
+    recentEntries: "Recent Entries",
+    entryOne: "entry",
+    entryMany: "entries",
+    noCashEntriesDesc: "Record your first Cash In or Expense above",
+    digitalShopCard: "Digital Shop Card",
+    digitalShopCardSub: "10 designs · Share shop & UPI on WhatsApp",
+    shopTypeLabel: "Shop Type",
+    shopTypePh: "e.g. Kirana Store",
+    taglineLabel: "Tagline",
+    taglinePh: "Quality & Trust",
+    shopAddrLabel: "Shop Address",
+    shopAddrPh: "Street, Area, City",
+    cardSaved: "Shop card saved.",
+    gstCalcTitle: "GST Bill Calculator",
+    gstCalcSub: "Instant CGST, SGST & total bill math",
+    addGstExtra: "Add GST Extra",
+    gstIncluded: "GST Included",
+    taxableBeforeGst: "Taxable Amount (Before GST)",
+    totalInclGst: "Total Amount (GST Included)",
+    gstRateSlab: "GST Rate Slab",
+    itemLabel: "Item",
+    gstLabel: "GST",
+    billSaved: "GST bill image saved.",
+    noteCounterSub: "Count drawer cash & match cashbook",
+    notesWord: "notes",
+    coinsWord: "coins",
+    currencyNotes: "Currency Notes",
+    coinsLabel: "Coins",
+    countedDrawerCash: "Counted Drawer Cash",
+    todayCashbookIn: "Today's Cashbook In",
+    matchedExact: "Drawer matched exactly",
+    extraInDrawer: "Extra",
+    inDrawerSuffix: "in drawer",
+    shortBy: "Short by",
+    eveningReportSub: "Share today's closing ledger on WhatsApp",
+    preparingReport: "Preparing today's report...",
+    noSummaryYet: "No summary available yet.",
+    copiedBang: "Copied!",
+    copyText: "Copy Text",
+    sendWa: "Send WhatsApp",
+    expiredOne: "expired item",
+    expiredMany: "expired items",
+  },
+  hi: {
+    digitalKhata: "डिजिटल खाता",
+    duePrefix: "बाकी",
+    quickCreditAdded: "जोड़ा गया:",
+    openReminders: "रिमाइंडर खोलें",
+    sendReminders: "रिमाइंडर भेजें",
+    noEntriesSub: "पहली एंट्री लिखने के लिए नीचे माइक या ऊपर उधार लिखें बटन दबाएँ।",
+    shopCashbook: "दुकान कैशबुक",
+    cashbookDesc: "रोज़ की नकद बिक्री और दुकान खर्च",
+    cashInSaved: "नकद आवक एंट्री सेव हो गई",
+    cashOutSaved: "खर्च एंट्री सेव हो गई",
+    cashInPlaceholder: "नोट (जैसे सुबह की बिक्री)",
+    cashOutPlaceholder: "नोट (जैसे चाय, किराया, पेट्रोल)",
+    quickInNotes: ["काउंटर बिक्री", "सुबह का कैश", "नकद भुगतान"],
+    quickOutNotes: ["चाय / नाश्ता", "किराया / भाड़ा", "दुकान किराया"],
+    recentEntries: "हाल की एंट्री",
+    entryOne: "एंट्री",
+    entryMany: "एंट्री",
+    noCashEntriesDesc: "ऊपर अपनी पहली नकद आवक या खर्च दर्ज करें",
+    digitalShopCard: "डिजिटल दुकान कार्ड",
+    digitalShopCardSub: "10 डिज़ाइन · व्हाट्सएप पर दुकान व UPI शेयर करें",
+    shopTypeLabel: "दुकान का प्रकार",
+    shopTypePh: "जैसे किराना स्टोर",
+    taglineLabel: "टैगलाइन",
+    taglinePh: "गुणवत्ता और विश्वास",
+    shopAddrLabel: "दुकान का पता",
+    shopAddrPh: "गली, इलाका, शहर",
+    cardSaved: "दुकान कार्ड सेव हो गया।",
+    gstCalcTitle: "जीएसटी बिल कैलकुलेटर",
+    gstCalcSub: "तुरंत CGST, SGST और कुल बिल का हिसाब",
+    addGstExtra: "जीएसटी अलग से जोड़ें",
+    gstIncluded: "जीएसटी शामिल है",
+    taxableBeforeGst: "कर योग्य राशि (जीएसटी से पहले)",
+    totalInclGst: "कुल राशि (जीएसटी सहित)",
+    gstRateSlab: "जीएसटी दर स्लैब",
+    itemLabel: "सामान",
+    gstLabel: "जीएसटी",
+    billSaved: "जीएसटी बिल इमेज सेव हो गई।",
+    noteCounterSub: "गल्ले के नोट गिनें और कैशबुक से मिलाएँ",
+    notesWord: "नोट",
+    coinsWord: "सिक्के",
+    currencyNotes: "नोट",
+    coinsLabel: "सिक्के",
+    countedDrawerCash: "गिने गए गल्ले का कैश",
+    todayCashbookIn: "आज की कैशबुक आवक",
+    matchedExact: "गल्ला बिल्कुल सही मिला",
+    extraInDrawer: "ज़्यादा",
+    inDrawerSuffix: "गल्ले में",
+    shortBy: "कम है",
+    eveningReportSub: "आज का क्लोजिंग हिसाब व्हाट्सएप पर भेजें",
+    preparingReport: "आज की रिपोर्ट तैयार हो रही है...",
+    noSummaryYet: "अभी कोई सारांश उपलब्ध नहीं है।",
+    copiedBang: "कॉपी हो गया!",
+    copyText: "टेक्स्ट कॉपी करें",
+    sendWa: "व्हाट्सएप पर भेजें",
+    expiredOne: "एक्सपायर सामान",
+    expiredMany: "एक्सपायर सामान",
+  },
+  mr: {
+    digitalKhata: "डिजिटल खाते",
+    duePrefix: "बाकी",
+    quickCreditAdded: "नोंदवले:",
+    openReminders: "रिमाइंडर उघडा",
+    sendReminders: "रिमाइंडर पाठवा",
+    noEntriesSub: "पहिली नोंद करण्यासाठी माइक किंवा उधार लिहा बटण दाबा.",
+    shopCashbook: "दुकान कॅशबुक",
+    cashbookDesc: "रोजची रोख विक्री आणि दुकान खर्च",
+    cashInSaved: "रोख आवक नोंद सेव्ह झाली",
+    cashOutSaved: "खर्च नोंद सेव्ह झाली",
+    cashInPlaceholder: "टीप (उदा. सकाळची विक्री)",
+    cashOutPlaceholder: "टीप (उदा. चहा, भाडे, पेट्रोल)",
+    quickInNotes: ["काउंटर विक्री", "सकाळचा रोख", "रोख पैसे"],
+    quickOutNotes: ["चहा / नाश्ता", "वाहतूक", "दुकान भाडे"],
+    recentEntries: "अलीकडील नोंदी",
+    entryOne: "नोंद",
+    entryMany: "नोंदी",
+    noCashEntriesDesc: "वर तुमची पहिली रोख आवक किंवा खर्च नोंदवा",
+    digitalShopCard: "डिजिटल दुकान कार्ड",
+    digitalShopCardSub: "10 डिझाइन · WhatsApp वर दुकान व UPI शेअर करा",
+    shopTypeLabel: "दुकानाचा प्रकार",
+    shopTypePh: "उदा. किराणा स्टोअर",
+    taglineLabel: "टॅगलाइन",
+    taglinePh: "दर्जा आणि विश्वास",
+    shopAddrLabel: "दुकानाचा पत्ता",
+    shopAddrPh: "रस्ता, परिसर, शहर",
+    cardSaved: "दुकान कार्ड सेव्ह झाले.",
+    gstCalcTitle: "जीएसटी बिल कॅल्क्युलेटर",
+    gstCalcSub: "झटपट CGST, SGST आणि एकूण बिल हिशेब",
+    addGstExtra: "जीएसटी वेगळा जोडा",
+    gstIncluded: "जीएसटी समाविष्ट",
+    taxableBeforeGst: "करपात्र रक्कम (जीएसटी आधी)",
+    totalInclGst: "एकूण रक्कम (जीएसटीसह)",
+    gstRateSlab: "जीएसटी दर",
+    itemLabel: "माल",
+    gstLabel: "जीएसटी",
+    billSaved: "जीएसटी बिल इमेज सेव्ह झाली.",
+    noteCounterSub: "गल्ल्यातील नोटा मोजा व कॅशबुकशी जुळवा",
+    notesWord: "नोटा",
+    coinsWord: "नाणी",
+    currencyNotes: "चलनी नोटा",
+    coinsLabel: "नाणी",
+    countedDrawerCash: "मोजलेले रोख पैसे",
+    todayCashbookIn: "आजची कॅशबुक आवक",
+    matchedExact: "गल्ला अचूक जुळला",
+    extraInDrawer: "जास्त",
+    inDrawerSuffix: "गल्ल्यात",
+    shortBy: "कमी",
+    eveningReportSub: "आजचा क्लोजिंग हिशेब WhatsApp वर शेअर करा",
+    preparingReport: "आजचा अहवाल तयार होत आहे...",
+    noSummaryYet: "अद्याप सारांश उपलब्ध नाही.",
+    copiedBang: "कॉपी केले!",
+    copyText: "मजकूर कॉपी करा",
+    sendWa: "WhatsApp वर पाठवा",
+    expiredOne: "मुदत संपलेली वस्तू",
+    expiredMany: "मुदत संपलेल्या वस्तू",
+  },
+  gu: {
+    digitalKhata: "ડિજિટલ ખાતું",
+    duePrefix: "બાકી",
+    quickCreditAdded: "ઉમેરાયું:",
+    openReminders: "રિમાઇન્ડર ખોલો",
+    sendReminders: "રિમાઇન્ડર મોકલો",
+    noEntriesSub: "પહેલી નોંધ લખવા માઇક અથવા ઉધાર લખો બટન દબાવો.",
+    shopCashbook: "દુકાન કેશબુક",
+    cashbookDesc: "રોજનું રોકડ વેચાણ અને દુકાન ખર્ચ",
+    cashInSaved: "રોકડ આવક નોંધ સાચવી",
+    cashOutSaved: "ખર્ચ નોંધ સાચવી",
+    cashInPlaceholder: "નોટ (દા.ત. સવારનું વેચાણ)",
+    cashOutPlaceholder: "નોટ (દા.ત. ચા, ભાડું, પેટ્રોલ)",
+    quickInNotes: ["કાઉન્ટર વેચાણ", "સવારની રોકડ", "રોકડ ચુકવણી"],
+    quickOutNotes: ["ચા / નાસ્તો", "પરિવહન", "દુકાન ભાડું"],
+    recentEntries: "તાજેતરની નોંધો",
+    entryOne: "નોંધ",
+    entryMany: "નોંધો",
+    noCashEntriesDesc: "ઉપર તમારી પહેલી રોકડ આવક કે ખર્ચ નોંધો",
+    digitalShopCard: "ડિજિટલ દુકાન કાર્ડ",
+    digitalShopCardSub: "10 ડિઝાઇન · WhatsApp પર દુકાન અને UPI શેર કરો",
+    shopTypeLabel: "દુકાનનો પ્રકાર",
+    shopTypePh: "દા.ત. કિરાણા સ્ટોર",
+    taglineLabel: "ટેગલાઇન",
+    taglinePh: "ગુણવત્તા અને વિશ્વાસ",
+    shopAddrLabel: "દુકાનનું સરનામું",
+    shopAddrPh: "શેરી, વિસ્તાર, શહેર",
+    cardSaved: "દુકાન કાર્ડ સાચવ્યું.",
+    gstCalcTitle: "જીએસટી બિલ કેલ્ક્યુલેટર",
+    gstCalcSub: "તરત CGST, SGST અને કુલ બિલ ગણતરી",
+    addGstExtra: "જીએસટી અલગથી ઉમેરો",
+    gstIncluded: "જીએસટી સામેલ",
+    taxableBeforeGst: "કરપાત્ર રકમ (જીએસટી પહેલાં)",
+    totalInclGst: "કુલ રકમ (જીએસટી સહિત)",
+    gstRateSlab: "જીએસટી દર",
+    itemLabel: "વસ્તુ",
+    gstLabel: "જીએસટી",
+    billSaved: "જીએસટી બિલ ઇમેજ સાચવી.",
+    noteCounterSub: "ગલ્લાની નોટો ગણો અને કેશબુક સાથે મેચ કરો",
+    notesWord: "નોટ",
+    coinsWord: "સિક્કા",
+    currencyNotes: "ચલણી નોટો",
+    coinsLabel: "સિક્કા",
+    countedDrawerCash: "ગણેલ ગલ્લા રોકડ",
+    todayCashbookIn: "આજની કેશબુક આવક",
+    matchedExact: "ગલ્લો બરાબર મેચ થયો",
+    extraInDrawer: "વધારાના",
+    inDrawerSuffix: "ગલ્લામાં",
+    shortBy: "ઓછા",
+    eveningReportSub: "આજનો ક્લોઝિંગ હિસાબ WhatsApp પર મોકલો",
+    preparingReport: "આજનો રિપોર્ટ તૈયાર થઈ રહ્યો છે...",
+    noSummaryYet: "હજી કોઈ સારાંશ ઉપલબ્ધ નથી.",
+    copiedBang: "કોપી થયું!",
+    copyText: "ટેક્સ્ટ કોપી કરો",
+    sendWa: "WhatsApp પર મોકલો",
+    expiredOne: "એક્સપાયર વસ્તુ",
+    expiredMany: "એક્સપાયર વસ્તુઓ",
+  },
+  bn: {
+    digitalKhata: "ডিজিটাল খাতা",
+    duePrefix: "বাকি",
+    quickCreditAdded: "যোগ হয়েছে:",
+    openReminders: "রিমাইন্ডার খুলুন",
+    sendReminders: "রিমাইন্ডার পাঠান",
+    noEntriesSub: "প্রথম এন্ট্রি লিখতে মাইক বা বাকি লিখুন বোতাম চাপুন।",
+    shopCashbook: "দোকান ক্যাশবুক",
+    cashbookDesc: "প্রতিদিনের নগদ বিক্রি ও দোকানের খরচ",
+    cashInSaved: "নগদ আয় সেভ হয়েছে",
+    cashOutSaved: "খরচ সেভ হয়েছে",
+    cashInPlaceholder: "নোট (যেমন সকালের বিক্রি)",
+    cashOutPlaceholder: "নোট (যেমন চা, ভাড়া, তেল)",
+    quickInNotes: ["কাউন্টার বিক্রি", "সকালের নগদ", "নগদ পেমেন্ট"],
+    quickOutNotes: ["চা / নাস্তা", "যাতায়াত", "দোকান ভাড়া"],
+    recentEntries: "সাম্প্রতিক এন্ট্রি",
+    entryOne: "এন্ট্রি",
+    entryMany: "এন্ট্রি",
+    noCashEntriesDesc: "উপরে আপনার প্রথম নগদ আয় বা খরচ লিখুন",
+    digitalShopCard: "ডিজিটাল দোকান কার্ড",
+    digitalShopCardSub: "১০টি ডিজাইন · WhatsApp-এ দোকান ও UPI শেয়ার করুন",
+    shopTypeLabel: "দোকানের ধরন",
+    shopTypePh: "যেমন মুদি দোকান",
+    taglineLabel: "ট্যাগলাইন",
+    taglinePh: "মান ও বিশ্বাস",
+    shopAddrLabel: "দোকানের ঠিকানা",
+    shopAddrPh: "রাস্তা, এলাকা, শহর",
+    cardSaved: "দোকান কার্ড সেভ হয়েছে।",
+    gstCalcTitle: "জিএসটি বিল ক্যালকুলেটর",
+    gstCalcSub: "তাৎক্ষণিক CGST, SGST ও মোট বিলের হিসাব",
+    addGstExtra: "আলাদা GST যোগ করুন",
+    gstIncluded: "GST অন্তর্ভুক্ত",
+    taxableBeforeGst: "করযোগ্য মূল্য (GST ছাড়া)",
+    totalInclGst: "মোট মূল্য (GST সহ)",
+    gstRateSlab: "GST হার",
+    itemLabel: "পণ্য",
+    gstLabel: "GST",
+    billSaved: "জিএসটি বিল ছবি সেভ হয়েছে।",
+    noteCounterSub: "ড্রয়ারের নোট গুনুন ও ক্যাশবুক মেলান",
+    notesWord: "নোট",
+    coinsWord: "কয়েন",
+    currencyNotes: "নোট",
+    coinsLabel: "কয়েন",
+    countedDrawerCash: "গোনা ক্যাশ",
+    todayCashbookIn: "আজকের ক্যাশবুক আয়",
+    matchedExact: "ক্যাশ ড্রয়ার ঠিক মিলেছে",
+    extraInDrawer: "বেশি",
+    inDrawerSuffix: "ড্রয়ারে",
+    shortBy: "কম আছে",
+    eveningReportSub: "আজকের ক্লোজিং হিসাব WhatsApp-এ শেয়ার করুন",
+    preparingReport: "আজকের রিপোর্ট তৈরি হচ্ছে...",
+    noSummaryYet: "এখনও কোনো সারাংশ নেই।",
+    copiedBang: "কপি হয়েছে!",
+    copyText: "টেক্সট কপি করুন",
+    sendWa: "WhatsApp-এ পাঠান",
+    expiredOne: "মেয়াদোত্তীর্ণ পণ্য",
+    expiredMany: "মেয়াদোত্তীর্ণ পণ্য",
+  },
+  te: {
+    digitalKhata: "డిజిటల్ ఖాతా",
+    duePrefix: "బాకీ",
+    quickCreditAdded: "జోడించబడింది:",
+    openReminders: "రిమైండర్లు తెరవండి",
+    sendReminders: "రిమైండర్లు పంపండి",
+    noEntriesSub: "మొదటి ఎంట్రీ రాయడానికి మైక్ లేదా అప్పు రాయండి బటన్ నొక్కండి.",
+    shopCashbook: "షాప్ క్యాష్‌బుక్",
+    cashbookDesc: "రోజువారీ నగదు అమ్మకాలు & దుకాణ ఖర్చులు",
+    cashInSaved: "నగదు రాబడి సేవ్ అయింది",
+    cashOutSaved: "ఖర్చు ఎంట్రీ సేవ్ అయింది",
+    cashInPlaceholder: "నోట్ (ఉదా. ఉదయం అమ్మకం)",
+    cashOutPlaceholder: "నోట్ (ఉదా. టీ, అద్దె, పెట్రోల్)",
+    quickInNotes: ["కౌంటర్ సేల్", "ఉదయం నగదు", "నగదు చెల్లింపు"],
+    quickOutNotes: ["టీ / స్నాక్స్", "రవాణా", "షాప్ అద్దె"],
+    recentEntries: "ఇటీవలి ఎంట్రీలు",
+    entryOne: "ఎంట్రీ",
+    entryMany: "ఎంట్రీలు",
+    noCashEntriesDesc: "పైన మీ మొదటి నగదు రాబడి లేదా ఖర్చు నమోదు చేయండి",
+    digitalShopCard: "డిజిటల్ షాప్ కార్డ్",
+    digitalShopCardSub: "10 డిజైన్లు · WhatsApp లో షాప్ & UPI షేర్ చేయండి",
+    shopTypeLabel: "షాప్ రకం",
+    shopTypePh: "ఉదా. కిరాణా స్టోర్",
+    taglineLabel: "ట్యాగ్‌లైన్",
+    taglinePh: "నాణ్యత & నమ్మకం",
+    shopAddrLabel: "షాప్ చిరునామా",
+    shopAddrPh: "వీధి, ప్రాంతం, నగరం",
+    cardSaved: "షాప్ కార్డ్ సేవ్ అయింది.",
+    gstCalcTitle: "GST బిల్ క్యాలిక్యులేటర్",
+    gstCalcSub: "వెంటనే CGST, SGST & మొత్తం బిల్లు లెక్క",
+    addGstExtra: "GST అదనంగా జోడించు",
+    gstIncluded: "GST కలిపి ఉంది",
+    taxableBeforeGst: "పన్ను వర్తించే మొత్తం (GST ముందు)",
+    totalInclGst: "మొత్తం (GST తో సహా)",
+    gstRateSlab: "GST రేటు స్లాబ్",
+    itemLabel: "వస్తువు",
+    gstLabel: "GST",
+    billSaved: "GST బిల్ చిత్రం సేవ్ అయింది.",
+    noteCounterSub: "డ్రాయర్ నగదు లెక్కించి క్యాష్‌బుక్‌తో సరిపోల్చండి",
+    notesWord: "నోట్లు",
+    coinsWord: "నాణేలు",
+    currencyNotes: "కరెన్సీ నోట్లు",
+    coinsLabel: "నాణేలు",
+    countedDrawerCash: "లెక్కించిన నగదు",
+    todayCashbookIn: "నేటి క్యాష్‌బుక్ రాబడి",
+    matchedExact: "డ్రాయర్ సరిగ్గా సరిపోయింది",
+    extraInDrawer: "అదనం",
+    inDrawerSuffix: "డ్రాయర్‌లో",
+    shortBy: "తక్కువ",
+    eveningReportSub: "నేటి క్లోజింగ్ ఖాతా WhatsApp లో షేర్ చేయండి",
+    preparingReport: "నేటి నివేదిక సిద్ధమవుతోంది...",
+    noSummaryYet: "ఇంకా సారాంశం అందుబాటులో లేదు.",
+    copiedBang: "కాపీ అయింది!",
+    copyText: "టెక్స్ట్ కాపీ చేయండి",
+    sendWa: "WhatsApp పంపండి",
+    expiredOne: "గడువు ముగిసిన వస్తువు",
+    expiredMany: "గడువు ముగిసిన వస్తువులు",
+  },
+  ta: {
+    digitalKhata: "டிஜிட்டல் கணக்கு",
+    duePrefix: "பாக்கி",
+    quickCreditAdded: "சேர்க்கப்பட்டது:",
+    openReminders: "நினைவூட்டல்கள்",
+    sendReminders: "நினைவூட்டல் அனுப்பு",
+    noEntriesSub: "முதல் பதிவை எழுத மைக் அல்லது கடன் எழுது பொத்தானை அழுத்தவும்.",
+    shopCashbook: "கடை ரொக்கப் புத்தகம்",
+    cashbookDesc: "தினசரி ரொக்க விற்பனை மற்றும் கடை செலவுகள்",
+    cashInSaved: "ரொக்க வரவு சேமிக்கப்பட்டது",
+    cashOutSaved: "செலவு பதிவு சேமிக்கப்பட்டது",
+    cashInPlaceholder: "குறிப்பு (எ.கா. காலை விற்பனை)",
+    cashOutPlaceholder: "குறிப்பு (எ.கா. தேநீர், வாடகை)",
+    quickInNotes: ["கவுண்டர் விற்பனை", "காலை ரொக்கம்", "ரொக்கப் பணம்"],
+    quickOutNotes: ["தேநீர் / சிற்றுண்டி", "போக்குவரத்து", "கடை வாடகை"],
+    recentEntries: "சமீபத்திய பதிவுகள்",
+    entryOne: "பதிவு",
+    entryMany: "பதிவுகள்",
+    noCashEntriesDesc: "மேலே முதல் ரொக்க வரவு அல்லது செலவை பதிவு செய்யவும்",
+    digitalShopCard: "டிஜிட்டல் கடை கார்டு",
+    digitalShopCardSub: "10 வடிவங்கள் · WhatsApp-இல் கடை & UPI பகிரவும்",
+    shopTypeLabel: "கடை வகை",
+    shopTypePh: "எ.கா. மளிகைக் கடை",
+    taglineLabel: "வாசகம்",
+    taglinePh: "தரம் மற்றும் நம்பிக்கை",
+    shopAddrLabel: "கடை முகவரி",
+    shopAddrPh: "தெரு, பகுதி, நகரம்",
+    cardSaved: "கடை கார்டு சேமிக்கப்பட்டது.",
+    gstCalcTitle: "GST பில் கால்குலேட்டர்",
+    gstCalcSub: "உடனடி CGST, SGST மற்றும் மொத்த பில் கணக்கு",
+    addGstExtra: "GST தனியாக சேர்",
+    gstIncluded: "GST அடங்கியது",
+    taxableBeforeGst: "வரி விதிக்கப்படும் தொகை (GST முன்)",
+    totalInclGst: "மொத்த தொகை (GST உட்பட)",
+    gstRateSlab: "GST விகிதம்",
+    itemLabel: "பொருள்",
+    gstLabel: "GST",
+    billSaved: "GST பில் படம் சேமிக்கப்பட்டது.",
+    noteCounterSub: "ரொக்கத்தை எண்ணி புத்தகத்துடன் சரிபார்க்கவும்",
+    notesWord: "நோட்டுகள்",
+    coinsWord: "நாணயங்கள்",
+    currencyNotes: "நோட்டுகள்",
+    coinsLabel: "நாணயங்கள்",
+    countedDrawerCash: "எண்ணிய ரொக்கம்",
+    todayCashbookIn: "இன்றைய ரொக்க வரவு",
+    matchedExact: "பணப்பெட்டி சரியாக பொருந்தியது",
+    extraInDrawer: "கூடுதல்",
+    inDrawerSuffix: "பெட்டியில்",
+    shortBy: "குறைவு",
+    eveningReportSub: "இன்றைய இறுதி கணக்கை WhatsApp-இல் பகிரவும்",
+    preparingReport: "இன்றைய அறிக்கை தயாராகிறது...",
+    noSummaryYet: "இன்னும் சுருக்கம் இல்லை.",
+    copiedBang: "நகலெடுக்கப்பட்டது!",
+    copyText: "உரையை நகலெடு",
+    sendWa: "WhatsApp அனுப்பு",
+    expiredOne: "காலாவதியான பொருள்",
+    expiredMany: "காலாவதியான பொருட்கள்",
+  },
+  kn: {
+    digitalKhata: "ಡಿಜಿಟಲ್ ಖಾತೆ",
+    duePrefix: "ಬಾಕಿ",
+    quickCreditAdded: "ಸೇರಿಸಲಾಗಿದೆ:",
+    openReminders: "ಜ್ಞಾಪನೆ ತೆರೆಯಿರಿ",
+    sendReminders: "ಜ್ಞಾಪನೆ ಕಳುಹಿಸಿ",
+    noEntriesSub: "ಮೊದಲ ದಾಖಲೆ ಬರೆಯಲು ಮೈಕ್ ಅಥವಾ ಸಾಲ ಬರೆಯಿರಿ ಬಟನ್ ಒತ್ತಿರಿ.",
+    shopCashbook: "ಅಂಗಡಿ ಕ್ಯಾಶ್‌ಬುಕ್",
+    cashbookDesc: "ದೈನಂದಿನ ನಗದು ಮಾರಾಟ ಮತ್ತು ಅಂಗಡಿ ಖರ್ಚು",
+    cashInSaved: "ನಗದು ಒಳಹರಿವು ಉಳಿಸಲಾಗಿದೆ",
+    cashOutSaved: "ಖರ್ಚು ದಾಖಲೆ ಉಳಿಸಲಾಗಿದೆ",
+    cashInPlaceholder: "ಟಿಪ್ಪಣಿ (ಉದಾ. ಬೆಳಗಿನ ಮಾರಾಟ)",
+    cashOutPlaceholder: "ಟಿಪ್ಪಣಿ (ಉದಾ. ಚಹಾ, ಬಾಡಿಗೆ, ಪೆಟ್ರೋಲ್)",
+    quickInNotes: ["ಕೌಂಟರ್ ಮಾರಾಟ", "ಬೆಳಗಿನ ನಗದು", "ನಗದು ಪಾವತಿ"],
+    quickOutNotes: ["ಚಹಾ / ತಿಂಡಿ", "ಸಾರಿಗೆ", "ಅಂಗಡಿ ಬಾಡಿಗೆ"],
+    recentEntries: "ಇತ್ತೀಚಿನ ದಾಖಲೆಗಳು",
+    entryOne: "ದಾಖಲೆ",
+    entryMany: "ದಾಖಲೆಗಳು",
+    noCashEntriesDesc: "ಮೇಲೆ ನಿಮ್ಮ ಮೊದಲ ನಗದು ಒಳಹರಿವು ಅಥವಾ ಖರ್ಚು ದಾಖಲಿಸಿ",
+    digitalShopCard: "ಡಿಜಿಟಲ್ ಅಂಗಡಿ ಕಾರ್ಡ್",
+    digitalShopCardSub: "10 ವಿನ್ಯಾಸಗಳು · WhatsApp ನಲ್ಲಿ ಅಂಗಡಿ & UPI ಹಂಚಿಕೊಳ್ಳಿ",
+    shopTypeLabel: "ಅಂಗಡಿ ವಿಧ",
+    shopTypePh: "ಉದಾ. ಕಿರಾಣಿ ಅಂಗಡಿ",
+    taglineLabel: "ಟ್ಯಾಗ್‌ಲೈನ್",
+    taglinePh: "ಗುಣಮಟ್ಟ ಮತ್ತು ನಂಬಿಕೆ",
+    shopAddrLabel: "ಅಂಗಡಿ ವಿಳಾಸ",
+    shopAddrPh: "ಬೀದಿ, ಪ್ರದೇಶ, ನಗರ",
+    cardSaved: "ಅಂಗಡಿ ಕಾರ್ಡ್ ಉಳಿಸಲಾಗಿದೆ.",
+    gstCalcTitle: "GST ಬಿಲ್ ಕ್ಯಾಲ್ಕುಲೇಟರ್",
+    gstCalcSub: "ತ್ವರಿತ CGST, SGST ಮತ್ತು ಒಟ್ಟು ಬಿಲ್ ಲೆಕ್ಕ",
+    addGstExtra: "GST ಪ್ರತ್ಯೇಕವಾಗಿ ಸೇರಿಸಿ",
+    gstIncluded: "GST ಒಳಗೊಂಡಿದೆ",
+    taxableBeforeGst: "ತೆರಿಗೆಗೆ ಒಳಪಡುವ ಮೊತ್ತ (GST ಮೊದಲು)",
+    totalInclGst: "ಒಟ್ಟು ಮೊತ್ತ (GST ಸಹಿತ)",
+    gstRateSlab: "GST ದರ ಸ್ಲ್ಯಾಬ್",
+    itemLabel: "ವಸ್ತು",
+    gstLabel: "GST",
+    billSaved: "GST ಬಿಲ್ ಚಿತ್ರ ಉಳಿಸಲಾಗಿದೆ.",
+    noteCounterSub: "ಡ್ರಾಯರ್ ನಗದು ಎಣಿಸಿ ಕ್ಯಾಶ್‌ಬುಕ್ ಹೊಂದಿಸಿ",
+    notesWord: "ನೋಟುಗಳು",
+    coinsWord: "ನಾಣ್ಯಗಳು",
+    currencyNotes: "ಕರೆನ್ಸಿ ನೋಟುಗಳು",
+    coinsLabel: "ನಾಣ್ಯಗಳು",
+    countedDrawerCash: "ಎಣಿಸಿದ ನಗದು",
+    todayCashbookIn: "ಇಂದಿನ ಕ್ಯಾಶ್‌ಬುಕ್ ಒಳಹರಿವು",
+    matchedExact: "ಡ್ರಾಯರ್ ಸರಿಯಾಗಿ ಹೊಂದಿಕೆಯಾಗಿದೆ",
+    extraInDrawer: "ಹೆಚ್ಚುವರಿ",
+    inDrawerSuffix: "ಡ್ರಾಯರ್‌ನಲ್ಲಿ",
+    shortBy: "ಕಡಿಮೆ",
+    eveningReportSub: "ಇಂದಿನ ಮುಚ್ಚುವ ಖಾತೆ WhatsApp ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ",
+    preparingReport: "ಇಂದಿನ ವರದಿ ಸಿದ್ಧವಾಗುತ್ತಿದೆ...",
+    noSummaryYet: "ಇನ್ನೂ ಸಾರಾಂಶ ಲಭ್ಯವಿಲ್ಲ.",
+    copiedBang: "ನಕಲಿಸಲಾಗಿದೆ!",
+    copyText: "ಪಠ್ಯ ನಕಲಿಸಿ",
+    sendWa: "WhatsApp ಕಳುಹಿಸಿ",
+    expiredOne: "ಅವಧಿ ಮೀರಿದ ವಸ್ತು",
+    expiredMany: "ಅವಧಿ ಮೀರಿದ ವಸ್ತುಗಳು",
+  },
+  pa: {
+    digitalKhata: "ਡਿਜੀਟਲ ਖਾਤਾ",
+    duePrefix: "ਬਾਕੀ",
+    quickCreditAdded: "ਜੋੜਿਆ ਗਿਆ:",
+    openReminders: "ਰਿਮਾਈਂਡਰ ਖੋਲ੍ਹੋ",
+    sendReminders: "ਰਿਮਾਈਂਡਰ ਭੇਜੋ",
+    noEntriesSub: "ਪਹਿਲੀ ਐਂਟਰੀ ਲਿਖਣ ਲਈ ਮਾਈਕ ਜਾਂ ਉਧਾਰ ਲਿਖੋ ਬਟਨ ਦਬਾਓ।",
+    shopCashbook: "ਦੁਕਾਨ ਕੈਸ਼ਬੁੱਕ",
+    cashbookDesc: "ਰੋਜ਼ਾਨਾ ਨਕਦ ਵਿਕਰੀ ਅਤੇ ਦੁਕਾਨ ਖਰਚੇ",
+    cashInSaved: "ਨਕਦ ਆਮਦ ਸੇਵ ਹੋ ਗਈ",
+    cashOutSaved: "ਖਰਚ ਐਂਟਰੀ ਸੇਵ ਹੋ ਗਈ",
+    cashInPlaceholder: "ਨੋਟ (ਜਿਵੇਂ ਸਵੇਰ ਦੀ ਵਿਕਰੀ)",
+    cashOutPlaceholder: "ਨੋਟ (ਜਿਵੇਂ ਚਾਹ, ਕਿਰਾਇਆ, ਪੈਟਰੋਲ)",
+    quickInNotes: ["ਕਾਊਂਟਰ ਵਿਕਰੀ", "ਸਵੇਰ ਦਾ ਕੈਸ਼", "ਨਕਦ ਭੁਗਤਾਨ"],
+    quickOutNotes: ["ਚਾਹ / ਨਾਸ਼ਤਾ", "ਆਵਾਜਾਈ", "ਦੁਕਾਨ ਕਿਰਾਇਆ"],
+    recentEntries: "ਤਾਜ਼ਾ ਐਂਟਰੀਆਂ",
+    entryOne: "ਐਂਟਰੀ",
+    entryMany: "ਐਂਟਰੀਆਂ",
+    noCashEntriesDesc: "ਉੱਪਰ ਆਪਣੀ ਪਹਿਲੀ ਨਕਦ ਆਮਦ ਜਾਂ ਖਰਚਾ ਦਰਜ ਕਰੋ",
+    digitalShopCard: "ਡਿਜੀਟਲ ਦੁਕਾਨ ਕਾਰਡ",
+    digitalShopCardSub: "10 ਡਿਜ਼ਾਈਨ · WhatsApp ਤੇ ਦੁਕਾਨ ਅਤੇ UPI ਸਾਂਝਾ ਕਰੋ",
+    shopTypeLabel: "ਦੁਕਾਨ ਦੀ ਕਿਸਮ",
+    shopTypePh: "ਜਿਵੇਂ ਕਰਿਆਨਾ ਸਟੋਰ",
+    taglineLabel: "ਟੈਗਲਾਈਨ",
+    taglinePh: "ਗੁਣਵੱਤਾ ਅਤੇ ਭਰੋਸਾ",
+    shopAddrLabel: "ਦੁਕਾਨ ਦਾ ਪਤਾ",
+    shopAddrPh: "ਗਲੀ, ਇਲਾਕਾ, ਸ਼ਹਿਰ",
+    cardSaved: "ਦੁਕਾਨ ਕਾਰਡ ਸੇਵ ਹੋ ਗਿਆ।",
+    gstCalcTitle: "GST ਬਿਲ ਕੈਲਕੁਲੇਟਰ",
+    gstCalcSub: "ਤੁਰੰਤ CGST, SGST ਅਤੇ ਕੁੱਲ ਬਿਲ ਹਿਸਾਬ",
+    addGstExtra: "GST ਵੱਖਰਾ ਜੋੜੋ",
+    gstIncluded: "GST ਸ਼ਾਮਲ ਹੈ",
+    taxableBeforeGst: "ਟੈਕਸਯੋਗ ਰਕਮ (GST ਤੋਂ ਪਹਿਲਾਂ)",
+    totalInclGst: "ਕੁੱਲ ਰਕਮ (GST ਸਮੇਤ)",
+    gstRateSlab: "GST ਦਰ ਸਲੈਬ",
+    itemLabel: "ਚੀਜ਼",
+    gstLabel: "GST",
+    billSaved: "GST ਬਿਲ ਤਸਵੀਰ ਸੇਵ ਹੋ ਗਈ।",
+    noteCounterSub: "ਗੱਲੇ ਦੇ ਨੋਟ ਗਿਣੋ ਅਤੇ ਕੈਸ਼ਬੁੱਕ ਨਾਲ ਮਿਲਾਓ",
+    notesWord: "ਨੋਟ",
+    coinsWord: "ਸਿੱਕੇ",
+    currencyNotes: "ਕਰੰਸੀ ਨੋਟ",
+    coinsLabel: "ਸਿੱਕੇ",
+    countedDrawerCash: "ਗਿਣਿਆ ਗੱਲਾ ਕੈਸ਼",
+    todayCashbookIn: "ਅੱਜ ਦੀ ਕੈਸ਼ਬੁੱਕ ਆਮਦ",
+    matchedExact: "ਗੱਲਾ ਬਿਲਕੁਲ ਸਹੀ ਮਿਲਿਆ",
+    extraInDrawer: "ਵਾਧੂ",
+    inDrawerSuffix: "ਗੱਲੇ ਵਿੱਚ",
+    shortBy: "ਘੱਟ",
+    eveningReportSub: "ਅੱਜ ਦਾ ਕਲੋਜ਼ਿੰਗ ਹਿਸਾਬ WhatsApp ਤੇ ਭੇਜੋ",
+    preparingReport: "ਅੱਜ ਦੀ ਰਿਪੋਰਟ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...",
+    noSummaryYet: "ਹਾਲੇ ਕੋਈ ਸਾਰ ਉਪਲਬਧ ਨਹੀਂ।",
+    copiedBang: "ਕਾਪੀ ਹੋ ਗਿਆ!",
+    copyText: "ਟੈਕਸਟ ਕਾਪੀ ਕਰੋ",
+    sendWa: "WhatsApp ਭੇਜੋ",
+    expiredOne: "ਮਿਆਦ ਪੁੱਗੀ ਚੀਜ਼",
+    expiredMany: "ਮਿਆਦ ਪੁੱਗੀਆਂ ਚੀਜ਼ਾਂ",
+  },
+  ml: {
+    digitalKhata: "ഡിജിറ്റൽ ഖാത",
+    duePrefix: "ബാക്കി",
+    quickCreditAdded: "ചേർത്തു:",
+    openReminders: "റിമൈൻഡറുകൾ",
+    sendReminders: "റിമൈൻഡർ അയയ്ക്കുക",
+    noEntriesSub: "ആദ്യ എൻട്രി എഴുതാൻ മൈക്ക് അല്ലെങ്കിൽ കടം എഴുതുക അമർത്തുക.",
+    shopCashbook: "കട കാഷ് ബുക്ക്",
+    cashbookDesc: "ദിവസേനയുള്ള പണവില്പനയും ചെലവുകളും",
+    cashInSaved: "പണവരവ് സേവ് ചെയ്തു",
+    cashOutSaved: "ചെലവ് സേവ് ചെയ്തു",
+    cashInPlaceholder: "കുറിപ്പ് (ഉദാ. രാവിലത്തെ വില്പന)",
+    cashOutPlaceholder: "കുറിപ്പ് (ഉദാ. ചായ, വാടക, പെട്രോൾ)",
+    quickInNotes: ["കൗണ്ടർ വില്പന", "രാവിലത്തെ പണം", "പണം ലഭിച്ചു"],
+    quickOutNotes: ["ചായ / ലഘുഭക്ഷണം", "യാത്ര", "കട വാടക"],
+    recentEntries: "സമീപകാല എൻട്രികൾ",
+    entryOne: "എൻട്രി",
+    entryMany: "എൻട്രികൾ",
+    noCashEntriesDesc: "മുകളിൽ നിങ്ങളുടെ ആദ്യ പണവരവോ ചെലവോ ചേർക്കുക",
+    digitalShopCard: "ഡിജിറ്റൽ കട കാർഡ്",
+    digitalShopCardSub: "10 ഡിസൈനുകൾ · WhatsApp-ൽ കടയും UPI-യും പങ്കിടുക",
+    shopTypeLabel: "കടയുടെ തരം",
+    shopTypePh: "ഉദാ. പലചരക്ക് കട",
+    taglineLabel: "ടാഗ്‌ലൈൻ",
+    taglinePh: "ഗുണമേന്മയും വിശ്വാസവും",
+    shopAddrLabel: "കടയുടെ വിലാസം",
+    shopAddrPh: "തെരുവ്, സ്ഥലം, നഗരം",
+    cardSaved: "കട കാർഡ് സേവ് ചെയ്തു.",
+    gstCalcTitle: "GST ബിൽ കാൽക്കുലേറ്റർ",
+    gstCalcSub: "വേഗത്തിൽ CGST, SGST, ആകെ ബിൽ കണക്ക്",
+    addGstExtra: "GST പ്രത്യേകം ചേർക്കുക",
+    gstIncluded: "GST ഉൾപ്പെടെ",
+    taxableBeforeGst: "നികുതി തുക (GST-ക്ക് മുമ്പ്)",
+    totalInclGst: "ആകെ തുക (GST ഉൾപ്പെടെ)",
+    gstRateSlab: "GST നിരക്ക്",
+    itemLabel: "സാധനം",
+    gstLabel: "GST",
+    billSaved: "GST ബിൽ ചിത്രം സേവ് ചെയ്തു.",
+    noteCounterSub: "നോട്ടുകൾ എണ്ണി കാഷ് ബുക്കുമായി ഒത്തുനോക്കുക",
+    notesWord: "നോട്ടുകൾ",
+    coinsWord: "നാണയങ്ങൾ",
+    currencyNotes: "കറൻസി നോട്ടുകൾ",
+    coinsLabel: "നാണയങ്ങൾ",
+    countedDrawerCash: "എണ്ണിയ പണം",
+    todayCashbookIn: "ഇന്നത്തെ കാഷ് ബുക്ക് വരവ്",
+    matchedExact: "കൃത്യമായി ഒത്തുചേർന്നു",
+    extraInDrawer: "അധികം",
+    inDrawerSuffix: "ഡ്രോയറിൽ",
+    shortBy: "കുറവ്",
+    eveningReportSub: "ഇന്നത്തെ ക്ലോസിങ് കണക്ക് WhatsApp-ൽ പങ്കിടുക",
+    preparingReport: "ഇന്നത്തെ റിപ്പോർട്ട് തയ്യാറാക്കുന്നു...",
+    noSummaryYet: "സംഗ്രഹമൊന്നും ഇതുവരെയില്ല.",
+    copiedBang: "പകർത്തി!",
+    copyText: "ടെക്സ്റ്റ് പകർത്തുക",
+    sendWa: "WhatsApp അയയ്ക്കുക",
+    expiredOne: "കാലാവധി കഴിഞ്ഞ സാധനം",
+    expiredMany: "കാലാവധി കഴിഞ്ഞ സാധനങ്ങൾ",
+  },
+  bho: {
+    digitalKhata: "डिजिटल खाता",
+    duePrefix: "बाकी",
+    quickCreditAdded: "जोड़ल गइल:",
+    openReminders: "रिमाइंडर खोलीं",
+    sendReminders: "रिमाइंडर भेजीं",
+    noEntriesSub: "पहिला एंट्री लिखे खातिर माइक भा उधार लिखीं बटन दबाईं।",
+    shopCashbook: "दोकान कैशबुक",
+    cashbookDesc: "रोज़ के नगद बिक्री आ दोकान खर्चा",
+    cashInSaved: "नगद आवक एंट्री सेव हो गइल",
+    cashOutSaved: "खर्चा एंट्री सेव हो गइल",
+    cashInPlaceholder: "नोट (जइसे सुबह के बिक्री)",
+    cashOutPlaceholder: "नोट (जइसे चाय, भाड़ा, पेट्रोल)",
+    quickInNotes: ["काउंटर बिक्री", "सुबह के कैश", "नगद भुगतान"],
+    quickOutNotes: ["चाय / नाश्ता", "आवाजाही", "दोकान किराया"],
+    recentEntries: "नया एंट्री",
+    entryOne: "एंट्री",
+    entryMany: "एंट्री",
+    noCashEntriesDesc: "ऊपर आपन पहिला नगद आवक भा खर्चा लिखीं",
+    digitalShopCard: "डिजिटल दोकान कार्ड",
+    digitalShopCardSub: "10 डिज़ाइन · WhatsApp पर दोकान आ UPI शेयर करीं",
+    shopTypeLabel: "दोकान के प्रकार",
+    shopTypePh: "जइसे किराना स्टोर",
+    taglineLabel: "टैगलाइन",
+    taglinePh: "भरोसा आ गुणवत्ता",
+    shopAddrLabel: "दोकान के पता",
+    shopAddrPh: "गली, इलाका, शहर",
+    cardSaved: "दोकान कार्ड सेव हो गइल।",
+    gstCalcTitle: "जीएसटी बिल कैलकुलेटर",
+    gstCalcSub: "तुरंत CGST, SGST आ कुल बिल हिसाब",
+    addGstExtra: "जीएसटी अलग से जोड़ीं",
+    gstIncluded: "जीएसटी शामिल बा",
+    taxableBeforeGst: "कर योग्य राशि (जीएसटी से पहिले)",
+    totalInclGst: "कुल राशि (जीएसटी समेत)",
+    gstRateSlab: "जीएसटी दर स्लैब",
+    itemLabel: "सामान",
+    gstLabel: "जीएसटी",
+    billSaved: "जीएसटी बिल फोटो सेव हो गइल।",
+    noteCounterSub: "गल्ला के नोट गिनीं आ कैशबुक से मिलाईं",
+    notesWord: "नोट",
+    coinsWord: "सिक्का",
+    currencyNotes: "नोट",
+    coinsLabel: "सिक्का",
+    countedDrawerCash: "गिनल गल्ला कैश",
+    todayCashbookIn: "आज के कैशबुक आवक",
+    matchedExact: "गल्ला एकदम सही मिलल",
+    extraInDrawer: "ज़्यादा",
+    inDrawerSuffix: "गल्ला में",
+    shortBy: "कम बा",
+    eveningReportSub: "आज के क्लोजिंग हिसाब WhatsApp पर भेजीं",
+    preparingReport: "आज के रिपोर्ट तैयार हो रहल बा...",
+    noSummaryYet: "अभी कवनो सारांश उपलब्ध नइखे।",
+    copiedBang: "कॉपी भइल!",
+    copyText: "टेक्स्ट कॉपी करीं",
+    sendWa: "WhatsApp पर भेजीं",
+    expiredOne: "एक्सपायर सामान",
+    expiredMany: "एक्सपायर सामान",
+  },
+  or: {
+    digitalKhata: "ଡିଜିଟାଲ ଖାତା",
+    duePrefix: "ବାକି",
+    quickCreditAdded: "ଯୋଡ଼ାଗଲା:",
+    openReminders: "ରିମାଇଣ୍ଡର ଖୋଲନ୍ତୁ",
+    sendReminders: "ରିମାଇଣ୍ଡର ପଠାନ୍ତୁ",
+    noEntriesSub: "ପ୍ରଥମ ଏଣ୍ଟ୍ରି ଲେଖିବାକୁ ମାଇକ୍ କିମ୍ବା ଉଧାର ଲେଖନ୍ତୁ ବଟନ୍ ଦବାନ୍ତୁ।",
+    shopCashbook: "ଦୋକାନ କ୍ୟାଶବୁକ୍",
+    cashbookDesc: "ଦୈନିକ ନଗଦ ବିକ୍ରି ଓ ଦୋକାନ ଖର୍ଚ୍ଚ",
+    cashInSaved: "ନଗଦ ଆୟ ଏଣ୍ଟ୍ରି ସେଭ୍ ହେଲା",
+    cashOutSaved: "ଖର୍ଚ୍ଚ ଏଣ୍ଟ୍ରି ସେଭ୍ ହେଲା",
+    cashInPlaceholder: "ନୋଟ୍ (ଯେପରି ସକାଳ ବିକ୍ରି)",
+    cashOutPlaceholder: "ନୋଟ୍ (ଯେପରି ଚା, ଭଡ଼ା, ପେଟ୍ରୋଲ୍)",
+    quickInNotes: ["କାଉଣ୍ଟର ବିକ୍ରି", "ସକାଳ ନଗଦ", "ନଗଦ ପେମେଣ୍ଟ"],
+    quickOutNotes: ["ଚା / ଜଳଖିଆ", "ଯାତାୟାତ", "ଦୋକାନ ଭଡ଼ା"],
+    recentEntries: "ନୂଆ ଏଣ୍ଟ୍ରି",
+    entryOne: "ଏଣ୍ଟ୍ରି",
+    entryMany: "ଏଣ୍ଟ୍ରି",
+    noCashEntriesDesc: "ଉପରେ ଆପଣଙ୍କର ପ୍ରଥମ ନଗଦ ଆୟ କିମ୍ବା ଖର୍ଚ୍ଚ ଲେଖନ୍ତୁ",
+    digitalShopCard: "ଡିଜିଟାଲ ଦୋକାନ କାର୍ଡ",
+    digitalShopCardSub: "10 ଡିଜାଇନ୍ · WhatsApp ରେ ଦୋକାନ ଓ UPI ସେୟାର କରନ୍ତୁ",
+    shopTypeLabel: "ଦୋକାନ ପ୍ରକାର",
+    shopTypePh: "ଯେପରି କିରାଣା ଷ୍ଟୋର",
+    taglineLabel: "ଟ୍ୟାଗଲାଇନ୍",
+    taglinePh: "ଗୁଣବତ୍ତା ଓ ବିଶ୍ୱାସ",
+    shopAddrLabel: "ଦୋକାନ ଠିକଣା",
+    shopAddrPh: "ସାହି, ଅଞ୍ଚଳ, ସହର",
+    cardSaved: "ଦୋକାନ କାର୍ଡ ସେଭ୍ ହେଲା।",
+    gstCalcTitle: "GST ବିଲ୍ କ୍ୟାଲକୁଲେଟର୍",
+    gstCalcSub: "ତୁରନ୍ତ CGST, SGST ଓ ମୋଟ ବିଲ୍ ହିସାବ",
+    addGstExtra: "GST ଅଲଗା ଯୋଡ଼ନ୍ତୁ",
+    gstIncluded: "GST ଅନ୍ତର୍ଭୁକ୍ତ",
+    taxableBeforeGst: "ଟିକସଯୋଗ୍ୟ ରାଶି (GST ପୂର୍ବରୁ)",
+    totalInclGst: "ମୋଟ ରାଶି (GST ସହିତ)",
+    gstRateSlab: "GST ହାର",
+    itemLabel: "ଜିନିଷ",
+    gstLabel: "GST",
+    billSaved: "GST ବିଲ୍ ଛବି ସେଭ୍ ହେଲା।",
+    noteCounterSub: "ଡ୍ରୟର ନୋଟ୍ ଗଣନ୍ତୁ ଓ କ୍ୟାଶବୁକ୍ ସହିତ ମେଳାନ୍ତୁ",
+    notesWord: "ନୋଟ୍",
+    coinsWord: "ମୁଦ୍ରା",
+    currencyNotes: "କରେନ୍ସି ନୋଟ୍",
+    coinsLabel: "ମୁଦ୍ରା",
+    countedDrawerCash: "ଗଣାଯାଇଥିବା ନଗଦ",
+    todayCashbookIn: "ଆଜିର କ୍ୟାଶବୁକ୍ ଆୟ",
+    matchedExact: "ଡ୍ରୟର ଠିକ୍ ମେଳ ହେଲା",
+    extraInDrawer: "ଅଧିକ",
+    inDrawerSuffix: "ଡ୍ରୟରରେ",
+    shortBy: "କମ୍",
+    eveningReportSub: "ଆଜିର କ୍ଲୋଜିଂ ହିସାବ WhatsApp ରେ ପଠାନ୍ତୁ",
+    preparingReport: "ଆଜିର ରିପୋର୍ଟ ପ୍ରସ୍ତୁତ ହେଉଛି...",
+    noSummaryYet: "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ସାରାଂଶ ନାହିଁ।",
+    copiedBang: "କପି ହେଲା!",
+    copyText: "ଟେକ୍ସ୍ଟ କପି କରନ୍ତୁ",
+    sendWa: "WhatsApp ପଠାନ୍ତୁ",
+    expiredOne: "ମିଆଦ ସରିଥିବା ଜିନିଷ",
+    expiredMany: "ମିଆଦ ସରିଥିବା ଜିନିଷ",
+  },
+};
+
 export default function Dashboard() {
   const router = useRouter();
   const { user, activeStaff, activeBranchId, loading: authLoading } = useAuth();
-  const rawLang = user?.language || "en";
+  const { t: tr, lang: appLang } = useT();
+  const rawLang = appLang || user?.language || "en";
   const lang = dashboardTranslations[rawLang] ? rawLang : "en";
   const t = dashboardTranslations[lang];
-  const { t: tr } = useT();
+  const d = DASH_EXTRA[lang] || DASH_EXTRA.en;
   const langMeta = getLanguageMeta(rawLang);
   const dashSeqRef = useRef(0);
   const lastLoadedAtRef = useRef(0);
@@ -780,7 +1480,7 @@ export default function Dashboard() {
     link.download = `${(merchantProfile.shopName || "shop").toLowerCase().replace(/\s+/g, "_")}_card.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
-    setFeedbackMessage("Shop card saved.");
+    setFeedbackMessage(d.cardSaved);
   };
 
   const handleDownloadBill = (baseVal, splitTax, finalVal, rate) => {
@@ -828,7 +1528,7 @@ export default function Dashboard() {
     link.download = `Bill_${Date.now()}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
-    setFeedbackMessage("GST bill image saved.");
+    setFeedbackMessage(d.billSaved);
   };
 
   const [gstBasePrice, setGstBasePrice] = useState("");
@@ -1069,8 +1769,8 @@ export default function Dashboard() {
         if (!summaryOk) {
           setSyncError(
             hasHydratedDataRef.current
-              ? "Showing saved shop balances — server is waking up."
-              : "Server is waking up — could not load latest balances yet."
+              ? tr("dashSavedWaking", "Showing saved shop balances — server is waking up.")
+              : tr("dashWakingYet", "Server is waking up — could not load latest balances yet.")
           );
         }
       } finally {
@@ -1137,15 +1837,15 @@ export default function Dashboard() {
             <div className="min-w-0">
               <p className="text-xs text-slate-500 font-medium truncate">
                 {activeStaff?.role === "munim" && activeStaff?.name
-                  ? `${activeStaff.name} · Counter Active`
+                  ? `${activeStaff.name} · ${tr("counterActive", "Counter Active")}`
                   : user?.name && user.name !== "Merchant"
                   ? `${user.name} · ${langMeta.nativeLabel}`
                   : activeStaff?.name && activeStaff.name !== "Merchant"
-                  ? `${activeStaff.name} · Counter Active`
-                  : `Digital Khata · ${langMeta.nativeLabel}`}
+                  ? `${activeStaff.name} · ${tr("counterActive", "Counter Active")}`
+                  : `${d.digitalKhata} · ${langMeta.nativeLabel}`}
               </p>
               <h1 className="text-xl lg:text-2xl font-bold text-slate-900 tracking-tight font-display mt-0.5 leading-tight truncate">
-                {merchantProfile.shopName || user?.shopName || "Srutik Store"}
+                {merchantProfile.shopName || user?.shopName || tr("appName", "Srutik")}
               </h1>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -1159,7 +1859,7 @@ export default function Dashboard() {
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={() => router.push("/reminders")}
-                aria-label="Open Payment Reminders"
+                aria-label={tr("remindersTitle", "Payment Reminders")}
                 className="w-10 h-10 bg-white rounded-xl border border-slate-200 hover:border-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
                 <Bell size={17} className="text-slate-600" />
@@ -1169,7 +1869,7 @@ export default function Dashboard() {
           <div className="lg:hidden mt-3">
             <BranchSwitcher compact />
           </div>
-          <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} activeBranchId={activeBranchId} />
+          <ExpiryDashboardChip router={router} user={user} authLoading={authLoading} activeBranchId={activeBranchId} tr={tr} d={d} />
           {(syncError || (refreshing && !hasHydratedDataRef.current)) && (
             <div
               className={`mt-3 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
@@ -1180,7 +1880,7 @@ export default function Dashboard() {
             >
               <span className="flex items-center gap-2 truncate">
                 <AlertCircle size={14} className="shrink-0" />
-                {syncError || "Syncing latest shop balances..."}
+                {syncError || tr("dashSyncing", "Syncing latest shop balances...")}
               </span>
               {syncError && (
                 <button
@@ -1188,7 +1888,7 @@ export default function Dashboard() {
                   onClick={() => setReloadTick((v) => v + 1)}
                   className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold shrink-0 cursor-pointer hover:bg-amber-100"
                 >
-                  Retry
+                  {tr("retry", "Retry")}
                 </button>
               )}
             </div>
@@ -1372,7 +2072,7 @@ export default function Dashboard() {
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{pc.name}</p>
                         <p className="text-[11px] font-semibold tabular-nums text-red-600">
-                          Due ₹{pc.pending.toLocaleString("en-IN")}
+                          {d.duePrefix} ₹{pc.pending.toLocaleString("en-IN")}
                         </p>
                       </div>
                     </div>
@@ -1393,14 +2093,14 @@ export default function Dashboard() {
                                 customerId: pc.id,
                                 amount: amt,
                                 type: "credit",
-                                note: `Quick credit +₹${amt}`,
+                                note: `${t.giveCredit} +₹${amt}`,
                               });
                               if (res?.success) {
                                 setPinnedCustomers((prev) =>
                                   prev.map((x) => (x.id === pc.id ? { ...x, pending: x.pending + amt } : x))
                                 );
                                 setTotalPending((p) => p + amt);
-                                setQuickToast(`+₹${amt} added for ${pc.name}`);
+                                setQuickToast(`+₹${amt} ${d.quickCreditAdded} ${pc.name}`);
                                 setTimeout(() => setQuickToast(""), 2400);
                               }
                             } finally {
@@ -1432,7 +2132,7 @@ export default function Dashboard() {
                   onClick={() => router.push("/reminders")}
                   className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
                 >
-                  Open Reminders
+                  {d.openReminders}
                 </button>
               </div>
               <div className="space-y-2">
@@ -1510,7 +2210,7 @@ export default function Dashboard() {
                   onClick={() => router.push("/reminders")}
                   className="text-xs font-bold text-red-700 dark:text-red-400 hover:underline cursor-pointer"
                 >
-                  Send Reminders
+                  {d.sendReminders}
                 </button>
               </div>
               {followUpCustomers.map((c) => (
@@ -1544,9 +2244,9 @@ export default function Dashboard() {
             {recentActivityList.length === 0 ? (
               <div className="text-center py-8 text-slate-400 dark:text-slate-500">
                 <BookOpen size={24} className="mx-auto mb-3 opacity-40" />
-                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No entries yet</p>
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">{tr("noEntriesTitle", "No entries yet")}</p>
                 <p className="text-xs text-slate-500 mt-1 max-w-[260px] mx-auto">
-                  Tap the mic button or Give Udhaar above to write your first entry.
+                  {d.noEntriesSub}
                 </p>
               </div>
             ) : (
@@ -1587,10 +2287,7 @@ export default function Dashboard() {
                   const totalOut = cashbookEntries.filter((e) => e.type === "out").reduce((s, e) => s + Number(e.amount || 0), 0);
                   const balance = totalIn - totalOut;
                   const quickAmounts = [100, 500, 1000, 2000];
-                  const quickNotes =
-                    cashType === "in"
-                      ? ["Counter Sale", "Morning Cash", "Cash Payment"]
-                      : ["Tea / Snacks", "Transport", "Shop Rent"];
+                  const quickNotes = cashType === "in" ? d.quickInNotes : d.quickOutNotes;
 
                   const handleSaveCash = () => {
                     const amt = parseFloat(cashAmount);
@@ -1599,7 +2296,7 @@ export default function Dashboard() {
                       id: Date.now(),
                       type: cashType,
                       amount: amt,
-                      note: cashNote.trim() || (cashType === "in" ? "Cash In" : "Cash Out"),
+                      note: cashNote.trim() || (cashType === "in" ? tr("dashCashIn", "Cash In") : tr("dashCashOut", "Cash Out")),
                       date: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
                     };
                     const updated = [newEntry, ...cashbookEntries];
@@ -1607,7 +2304,7 @@ export default function Dashboard() {
                     localStorage.setItem("cashbook_entries", JSON.stringify(updated));
                     setCashAmount("");
                     setCashNote("");
-                    setFeedbackMessage(cashType === "in" ? "Cash In entry saved" : "Cash Out entry saved");
+                    setFeedbackMessage(cashType === "in" ? d.cashInSaved : d.cashOutSaved);
                   };
 
                   const handleDeleteCash = (id) => {
@@ -1625,14 +2322,14 @@ export default function Dashboard() {
                             <BookOpen size={18} />
                           </div>
                           <div>
-                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">Shop Cashbook</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Daily cash sales &amp; shop expenses</p>
+                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">{d.shopCashbook}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{d.cashbookDesc}</p>
                           </div>
                         </div>
                         <button
                           onClick={() => setActiveTool(null)}
                           className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                          aria-label="Close Cashbook"
+                          aria-label={tr("close", "Close")}
                         >
                           <X size={15} />
                         </button>
@@ -1641,7 +2338,7 @@ export default function Dashboard() {
                       {/* Balance Summary Card */}
                       <div className="rounded-2xl bg-slate-900 text-white p-4">
                         <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-white/10">
-                          <span className="text-xs font-medium text-slate-300">Cash in Hand</span>
+                          <span className="text-xs font-medium text-slate-300">{tr("dashCashInHand", "Cash in Hand")}</span>
                           <span className={`text-2xl font-bold font-display tabular-nums ${balance < 0 ? "text-rose-300" : "text-white"}`}>
                             {balance < 0 ? "-" : ""}₹{Math.abs(balance).toLocaleString("en-IN")}
                           </span>
@@ -1652,7 +2349,7 @@ export default function Dashboard() {
                               <ArrowDownLeft size={14} />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-[11px] text-slate-300">Cash In</p>
+                              <p className="text-[11px] text-slate-300">{tr("dashCashIn", "Cash In")}</p>
                               <p className="text-sm font-bold text-emerald-300 tabular-nums truncate">
                                 ₹{totalIn.toLocaleString("en-IN")}
                               </p>
@@ -1663,7 +2360,7 @@ export default function Dashboard() {
                               <ArrowUpRight size={14} />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-[11px] text-slate-300">Cash Out</p>
+                              <p className="text-[11px] text-slate-300">{tr("dashCashOut", "Cash Out")}</p>
                               <p className="text-sm font-bold text-rose-300 tabular-nums truncate">
                                 ₹{totalOut.toLocaleString("en-IN")}
                               </p>
@@ -1676,8 +2373,8 @@ export default function Dashboard() {
                       <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
                         <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-xl">
                           {[
-                            { id: "in", label: "Cash In", icon: ArrowDownLeft },
-                            { id: "out", label: "Cash Out", icon: ArrowUpRight },
+                            { id: "in", label: tr("dashCashIn", "Cash In"), icon: ArrowDownLeft },
+                            { id: "out", label: tr("dashCashOut", "Cash Out"), icon: ArrowUpRight },
                           ].map((mode) => {
                             const Icon = mode.icon;
                             const active = cashType === mode.id;
@@ -1728,7 +2425,7 @@ export default function Dashboard() {
                           type="text"
                           value={cashNote}
                           onChange={(e) => setCashNote(e.target.value)}
-                          placeholder={cashType === "in" ? "Note (e.g. Morning sales)" : "Note (e.g. Tea, Rent, Petrol)"}
+                          placeholder={cashType === "in" ? d.cashInPlaceholder : d.cashOutPlaceholder}
                           className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 text-xs font-medium outline-none focus:border-[#1D4ED8] transition-colors"
                         />
 
@@ -1759,24 +2456,24 @@ export default function Dashboard() {
                           }`}
                         >
                           <Plus size={14} />
-                          {cashType === "in" ? "Save Cash In" : "Save Cash Out"}
+                          {cashType === "in" ? tr("dashSaveCashIn", "Save Cash In") : tr("dashSaveCashOut", "Save Cash Out")}
                         </button>
                       </div>
 
                       {/* Entries List */}
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <p className="text-xs font-bold text-slate-700">Recent Entries</p>
+                          <p className="text-xs font-bold text-slate-700">{d.recentEntries}</p>
                           <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
-                            {cashbookEntries.length} {cashbookEntries.length === 1 ? "entry" : "entries"}
+                            {cashbookEntries.length} {cashbookEntries.length === 1 ? d.entryOne : d.entryMany}
                           </span>
                         </div>
                         <div className="space-y-2 max-h-[190px] overflow-y-auto pr-0.5">
                           {cashbookEntries.length === 0 ? (
                             <div className="py-7 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60">
                               <BookOpen size={20} className="mx-auto text-slate-300 mb-1.5" />
-                              <p className="text-xs font-semibold text-slate-500">No cash entries yet</p>
-                              <p className="text-[11px] text-slate-400 mt-0.5">Record your first Cash In or Expense above</p>
+                              <p className="text-xs font-semibold text-slate-500">{tr("dashNoCashEntries", "No cash entries recorded yet")}</p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">{d.noCashEntriesDesc}</p>
                             </div>
                           ) : (
                             cashbookEntries.map((e) => (
@@ -1836,14 +2533,14 @@ export default function Dashboard() {
                             <CreditCard size={18} />
                           </div>
                           <div>
-                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">Digital Shop Card</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">10 designs · Share shop &amp; UPI on WhatsApp</p>
+                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">{d.digitalShopCard}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{d.digitalShopCardSub}</p>
                           </div>
                         </div>
                         <button
                           onClick={() => setActiveTool(null)}
                           className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                          aria-label="Close Shop Card"
+                          aria-label={tr("close", "Close")}
                         >
                           <X size={15} />
                         </button>
@@ -1929,12 +2626,12 @@ export default function Dashboard() {
                           <div className={`pt-4 mt-4 border-t space-y-2 ${isLight ? "border-slate-200" : isGold ? "border-amber-400/25" : "border-white/15"}`}>
                             <div className="flex items-end justify-between gap-2 text-xs">
                               <div>
-                                <p className={`text-[10px] font-medium ${isLight ? "text-slate-400" : isGold ? "text-amber-200/60" : "text-white/60"}`}>Owner</p>
-                                <p className={`font-bold ${isLight ? "text-slate-900" : "text-white/95"}`}>{merchantProfile.ownerName || "Owner"}</p>
+                                <p className={`text-[10px] font-medium ${isLight ? "text-slate-400" : isGold ? "text-amber-200/60" : "text-white/60"}`}>{tr("dashOwnerLabel", "Owner")}</p>
+                                <p className={`font-bold ${isLight ? "text-slate-900" : "text-white/95"}`}>{merchantProfile.ownerName || tr("dashOwnerLabel", "Owner")}</p>
                               </div>
                               {merchantProfile.phone && (
                                 <div className="text-right">
-                                  <p className={`text-[10px] font-medium ${isLight ? "text-slate-400" : isGold ? "text-amber-200/60" : "text-white/60"}`}>Mobile</p>
+                                  <p className={`text-[10px] font-medium ${isLight ? "text-slate-400" : isGold ? "text-amber-200/60" : "text-white/60"}`}>{tr("dashMobileLabel", "Mobile")}</p>
                                   <p className={`font-bold tabular-nums flex items-center gap-1 justify-end ${isLight ? "text-slate-900" : "text-white/95"}`}>
                                     <Phone size={11} className={isLight ? "text-[#1D4ED8]" : "text-white/70"} />
                                     {merchantProfile.phone}
@@ -1964,7 +2661,7 @@ export default function Dashboard() {
                       {/* 10 Mini-Card Style Picker */}
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <p className="text-[11px] font-bold text-slate-600">Choose Card Design</p>
+                          <p className="text-[11px] font-bold text-slate-600">{tr("dashChooseDesign", "Choose Card Design")}</p>
                           <span className="text-[10px] font-semibold text-slate-400">{activeThemeObj.label}</span>
                         </div>
                         <div className="grid grid-cols-5 gap-2">
@@ -1998,33 +2695,33 @@ export default function Dashboard() {
                       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Shop Type</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">{d.shopTypeLabel}</label>
                             <input
                               type="text"
                               value={cardCategory}
                               onChange={(e) => setCardCategory(e.target.value)}
-                              placeholder="e.g. Kirana Store"
+                              placeholder={d.shopTypePh}
                               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tagline</label>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">{d.taglineLabel}</label>
                             <input
                               type="text"
                               value={cardTagline}
                               onChange={(e) => setCardTagline(e.target.value)}
-                              placeholder="Quality & Trust"
+                              placeholder={d.taglinePh}
                               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
                             />
                           </div>
                         </div>
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">Shop Address</label>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">{d.shopAddrLabel}</label>
                           <input
                             type="text"
                             value={cardAddress}
                             onChange={(e) => setCardAddress(e.target.value)}
-                            placeholder="Street, Area, City"
+                            placeholder={d.shopAddrPh}
                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
                           />
                         </div>
@@ -2035,24 +2732,24 @@ export default function Dashboard() {
                         <button
                           onClick={() => {
                             const lines = [
-                              `*${merchantProfile.shopName || "My Shop"}*`,
+                              `*${merchantProfile.shopName || "Srutik"}*`,
                               cardTagline || "",
-                              `Owner: *${merchantProfile.ownerName || "Owner"}*`,
-                              merchantProfile.phone ? `Phone: ${merchantProfile.phone}` : "",
-                              merchantProfile.upiId ? `UPI Pay: ${merchantProfile.upiId}` : "",
-                              cardAddress ? `Address: ${cardAddress}` : "",
+                              `${tr("dashOwnerLabel", "Owner")}: *${merchantProfile.ownerName || tr("dashOwnerLabel", "Owner")}*`,
+                              merchantProfile.phone ? `${tr("dashMobileLabel", "Mobile")}: ${merchantProfile.phone}` : "",
+                              merchantProfile.upiId ? `UPI: ${merchantProfile.upiId}` : "",
+                              cardAddress ? `${d.shopAddrLabel}: ${cardAddress}` : "",
                             ].filter(Boolean).join("\n");
                             window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(lines)}`, "_blank");
                           }}
                           className="py-3 bg-[#25D366] hover:bg-[#1fba59] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <Share2 size={14} /> Share WhatsApp
+                          <Share2 size={14} /> {tr("dashShareCardWa", "Share WhatsApp")}
                         </button>
                         <button
                           onClick={handleDownloadCard}
                           className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <Download size={14} /> Save Card
+                          <Download size={14} /> {tr("dashSaveCard", "Save Card")}
                         </button>
                       </div>
                     </div>
@@ -2083,14 +2780,14 @@ export default function Dashboard() {
                             <Receipt size={18} />
                           </div>
                           <div>
-                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">GST Bill Calculator</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Instant CGST, SGST &amp; total bill math</p>
+                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">{d.gstCalcTitle}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{d.gstCalcSub}</p>
                           </div>
                         </div>
                         <button
                           onClick={() => setActiveTool(null)}
                           className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                          aria-label="Close GST Calculator"
+                          aria-label={tr("close", "Close")}
                         >
                           <X size={15} />
                         </button>
@@ -2099,8 +2796,8 @@ export default function Dashboard() {
                       {/* Segmented Mode Toggle */}
                       <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
                         {[
-                          { id: "exclusive", label: "Add GST Extra" },
-                          { id: "inclusive", label: "GST Included" },
+                          { id: "exclusive", label: d.addGstExtra },
+                          { id: "inclusive", label: d.gstIncluded },
                         ].map((mode) => (
                           <button
                             key={mode.id}
@@ -2119,7 +2816,7 @@ export default function Dashboard() {
                       {/* Amount Input & Presets */}
                       <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
                         <label className="block text-[11px] font-bold text-slate-600">
-                          {gstType === "exclusive" ? "Taxable Amount (Before GST)" : "Total Amount (GST Included)"}
+                          {gstType === "exclusive" ? d.taxableBeforeGst : d.totalInclGst}
                         </label>
                         <div className="relative">
                           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg">₹</span>
@@ -2146,7 +2843,7 @@ export default function Dashboard() {
 
                         {/* Rate Slab Grid */}
                         <div className="pt-1">
-                          <p className="text-[11px] font-bold text-slate-600 mb-2">GST Rate Slab</p>
+                          <p className="text-[11px] font-bold text-slate-600 mb-2">{d.gstRateSlab}</p>
                           <div className="grid grid-cols-4 gap-2">
                             {[5, 12, 18, 28].map((r) => {
                               const active = gstRate === r;
@@ -2182,18 +2879,18 @@ export default function Dashboard() {
                           <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mt-1.5">
                             <span className="flex items-center gap-1">
                               <span className="w-2 h-2 rounded-full bg-slate-800" />
-                              Item ({basePct.toFixed(0)}%)
+                              {d.itemLabel} ({basePct.toFixed(0)}%)
                             </span>
                             <span className="flex items-center gap-1">
                               <span className="w-2 h-2 rounded-full bg-[#1D4ED8]" />
-                              GST ({(100 - basePct).toFixed(0)}%)
+                              {d.gstLabel} ({(100 - basePct).toFixed(0)}%)
                             </span>
                           </div>
                         </div>
 
                         <div className="space-y-2 pt-2 border-t border-dashed border-slate-200 text-xs">
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Taxable Value</span>
+                            <span className="text-slate-500">{tr("dashTaxableVal", "Taxable Value")}</span>
                             <span className="font-bold text-slate-800 tabular-nums">₹{baseVal.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between">
@@ -2205,13 +2902,13 @@ export default function Dashboard() {
                             <span className="font-semibold text-slate-700 tabular-nums">₹{splitTax.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Total GST ({gstRate}%)</span>
+                            <span className="text-slate-500">{tr("dashTotalGst", "Total GST")} ({gstRate}%)</span>
                             <span className="font-bold text-[#1D4ED8] tabular-nums">₹{taxVal.toFixed(2)}</span>
                           </div>
                         </div>
 
                         <div className="flex items-baseline justify-between pt-3 border-t border-dashed border-slate-300">
-                          <span className="text-xs font-bold text-slate-900">Final Total Bill</span>
+                          <span className="text-xs font-bold text-slate-900">{tr("dashFinalBill", "Final Total Bill")}</span>
                           <span className="text-xl font-bold font-display text-[#1D4ED8] tabular-nums">
                             ₹{finalVal.toFixed(2)}
                           </span>
@@ -2222,18 +2919,18 @@ export default function Dashboard() {
                       <div className="grid grid-cols-2 gap-2.5">
                         <button
                           onClick={() => {
-                            const msg = `*${merchantProfile.shopName || "Bill"}*\nTaxable Value: ₹${baseVal.toFixed(2)}\nCGST (${gstRate / 2}%): ₹${splitTax.toFixed(2)}\nSGST (${gstRate / 2}%): ₹${splitTax.toFixed(2)}\n*Total Bill: ₹${finalVal.toFixed(2)}*`;
+                            const msg = `*${merchantProfile.shopName || "Bill"}*\n${tr("dashTaxableVal", "Taxable Value")}: ₹${baseVal.toFixed(2)}\nCGST (${gstRate / 2}%): ₹${splitTax.toFixed(2)}\nSGST (${gstRate / 2}%): ₹${splitTax.toFixed(2)}\n*${tr("dashFinalBill", "Total Bill")}: ₹${finalVal.toFixed(2)}*`;
                             window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, "_blank");
                           }}
                           className="py-3 bg-[#25D366] hover:bg-[#1fba59] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <Share2 size={14} /> Send WhatsApp
+                          <Share2 size={14} /> {tr("dashSendBillWa", "Send WhatsApp")}
                         </button>
                         <button
                           onClick={() => handleDownloadBill(baseVal, splitTax, finalVal, gstRate)}
                           className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <Download size={14} /> Save Bill
+                          <Download size={14} /> {tr("dashSaveBill", "Save Bill")}
                         </button>
                       </div>
                     </div>
@@ -2328,14 +3025,14 @@ export default function Dashboard() {
                             <Banknote size={18} />
                           </div>
                           <div>
-                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">Note Counter</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Count drawer cash &amp; match cashbook</p>
+                            <h3 className="text-base font-bold text-slate-900 font-display leading-tight">{t.noteCounter}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{d.noteCounterSub}</p>
                           </div>
                         </div>
                         <button
                           onClick={() => setActiveTool(null)}
                           className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                          aria-label="Close Note Counter"
+                          aria-label={tr("close", "Close")}
                         >
                           <X size={15} />
                         </button>
@@ -2345,17 +3042,17 @@ export default function Dashboard() {
                       <div className="bg-slate-900 text-white p-4 rounded-2xl">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <span className="text-[11px] text-slate-300 font-medium">Total Cash Counted</span>
+                            <span className="text-[11px] text-slate-300 font-medium">{tr("dashTotalCounted", "Total Cash Counted")}</span>
                             <h4 className="text-3xl font-bold font-display tabular-nums mt-0.5 leading-none">
                               ₹{total.toLocaleString("en-IN")}
                             </h4>
                           </div>
                           <div className="text-right space-y-1 text-[11px] font-semibold">
                             <div className="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 tabular-nums">
-                              {notePieces} notes
+                              {notePieces} {d.notesWord}
                             </div>
                             <div className="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 tabular-nums">
-                              {coinPieces} coins
+                              {coinPieces} {d.coinsWord}
                             </div>
                           </div>
                         </div>
@@ -2363,13 +3060,13 @@ export default function Dashboard() {
 
                       {/* Notes Group */}
                       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
-                        <p className="text-[11px] font-bold text-slate-600 px-1">Currency Notes</p>
+                        <p className="text-[11px] font-bold text-slate-600 px-1">{d.currencyNotes}</p>
                         {notes.map(renderRow)}
                       </div>
 
                       {/* Coins Group */}
                       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
-                        <p className="text-[11px] font-bold text-slate-600 px-1">Coins</p>
+                        <p className="text-[11px] font-bold text-slate-600 px-1">{d.coinsLabel}</p>
                         {coins.map(renderRow)}
                       </div>
 
@@ -2377,11 +3074,11 @@ export default function Dashboard() {
                       {showAudit && (
                         <div className="bg-white border border-slate-200 p-4 rounded-2xl space-y-2.5 text-xs">
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Counted Drawer Cash</span>
+                            <span className="text-slate-500">{d.countedDrawerCash}</span>
                             <span className="font-bold text-slate-900 tabular-nums">₹{total.toLocaleString("en-IN")}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Today&apos;s Cashbook In</span>
+                            <span className="text-slate-500">{d.todayCashbookIn}</span>
                             <span className="font-bold text-slate-900 tabular-nums">₹{todayCashIn.toLocaleString("en-IN")}</span>
                           </div>
                           <div
@@ -2395,10 +3092,10 @@ export default function Dashboard() {
                           >
                             {diff === 0 ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
                             {diff === 0
-                              ? "Drawer matched exactly"
+                              ? d.matchedExact
                               : diff > 0
-                              ? `Extra ₹${diff.toLocaleString("en-IN")} in drawer`
-                              : `Short by ₹${Math.abs(diff).toLocaleString("en-IN")}`}
+                              ? `${d.extraInDrawer} ₹${diff.toLocaleString("en-IN")} ${d.inDrawerSuffix}`
+                              : `${d.shortBy} ₹${Math.abs(diff).toLocaleString("en-IN")}`}
                           </div>
                         </div>
                       )}
@@ -2409,13 +3106,13 @@ export default function Dashboard() {
                           onClick={resetGalla}
                           className="py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <RotateCcw size={13} /> Clear All
+                          <RotateCcw size={13} /> {tr("dashClearAll", "Clear All")}
                         </button>
                         <button
                           onClick={() => setShowAudit(true)}
                           className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <CheckCircle2 size={14} /> Match Cashbook
+                          <CheckCircle2 size={14} /> {tr("dashMatchCashbook", "Match Cashbook")}
                         </button>
                       </div>
                     </div>
@@ -2449,13 +3146,14 @@ export default function Dashboard() {
                       <MessageSquareText size={16} />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">Evening Shop Report</h3>
-                      <p className="text-xs text-slate-500">Share today&apos;s closing hisab on WhatsApp</p>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">{t.eveningReport}</h3>
+                      <p className="text-xs text-slate-500">{d.eveningReportSub}</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setReportOpen(false)}
+                    aria-label={tr("close", "Close")}
                     className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center cursor-pointer"
                   >
                     <X size={15} />
@@ -2463,12 +3161,12 @@ export default function Dashboard() {
                 </div>
 
                 {reportLoading ? (
-                  <div className="py-10 text-center text-xs text-slate-500">Preparing today&apos;s report...</div>
+                  <div className="py-10 text-center text-xs text-slate-500">{d.preparingReport}</div>
                 ) : (
                   <>
                     <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 max-h-64 overflow-y-auto">
                       <pre className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap font-sans leading-relaxed">
-                        {reportDigest?.message || reportDigest?.digestText || "No summary available yet."}
+                        {reportDigest?.message || reportDigest?.digestText || d.noSummaryYet}
                       </pre>
                     </div>
 
@@ -2485,7 +3183,7 @@ export default function Dashboard() {
                         }}
                         className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Copy size={14} /> {reportCopied ? "Copied!" : "Copy Text"}
+                        <Copy size={14} /> {reportCopied ? d.copiedBang : d.copyText}
                       </button>
                       <a
                         href={reportDigest?.whatsappUrl || `https://wa.me/?text=${encodeURIComponent(reportDigest?.message || reportDigest?.digestText || "")}`}
@@ -2493,7 +3191,7 @@ export default function Dashboard() {
                         rel="noopener noreferrer"
                         className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        <Send size={14} /> Send WhatsApp
+                        <Send size={14} /> {d.sendWa}
                       </a>
                     </div>
                   </>
@@ -2507,7 +3205,7 @@ export default function Dashboard() {
   );
 }
 
-function ExpiryDashboardChip({ router, user, authLoading, activeBranchId }) {
+function ExpiryDashboardChip({ router, user, authLoading, activeBranchId, tr, d }) {
   const [counts, setCounts] = useState({ expired: 0, expiring: 0 });
 
   useEffect(() => {
@@ -2556,14 +3254,14 @@ function ExpiryDashboardChip({ router, user, authLoading, activeBranchId }) {
       <span className="flex items-center gap-2 truncate">
         <CalendarClock size={15} className="shrink-0" />
         {counts.expired > 0
-          ? `${counts.expired} expired item${counts.expired > 1 ? "s" : ""}`
+          ? `${counts.expired} ${counts.expired > 1 ? d.expiredMany : d.expiredOne}`
           : ""}
         {counts.expired > 0 && counts.expiring > 0 ? " · " : ""}
         {counts.expiring > 0
-          ? `${counts.expiring} expiring soon`
+          ? `${counts.expiring} ${tr("dashExpiringSoonLabel", "expiring soon")}`
           : ""}
       </span>
-      <span className="text-[11px] font-bold shrink-0">View Stock →</span>
+      <span className="text-[11px] font-bold shrink-0">{tr("dashViewStock", "View Stock →")}</span>
     </button>
   );
 }

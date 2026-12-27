@@ -1,5 +1,6 @@
 "use client";
 import { motion } from "framer-motion";
+import { useT } from "@/lib/i18n";
 
 // Tactile Shopkeeper Button Component
 export function Button({ children, variant = "primary", className = "", onClick, disabled, size = "md", type = "button" }) {
@@ -92,18 +93,19 @@ export function StatsCard({ label, value, sub, icon, color = "blue", trend }) {
 
 // Quiet Unboxed / Hairline Status Label
 export function RiskBadge({ level, label }) {
+  const { t } = useT();
   const cfg = {
     high: {
       cls: "text-red-700 bg-red-50 border-red-200",
-      label: "Follow up",
+      label: t("riskFollowUp", "Follow up"),
     },
     medium: {
       cls: "text-amber-700 bg-amber-50 border-amber-200",
-      label: "Watch",
+      label: t("riskWatch", "Watch"),
     },
     low: {
       cls: "text-emerald-700 bg-emerald-50 border-emerald-200",
-      label: "Regular",
+      label: t("riskRegular", "Regular"),
     },
   };
   const item = cfg[level] || cfg.low;
@@ -132,6 +134,7 @@ export function Avatar({ initials, color = "from-[#1D4ED8] to-[#1E40AF]", size =
 
 // Calm Title-Case Section Header (no uppercase shouting)
 export function SectionHeader({ title, action, actionLabel }) {
+  const { t } = useT();
   return (
     <div className="flex items-center justify-between gap-3 mb-3">
       <h2 className="text-[13px] font-semibold text-slate-900 font-display tracking-tight">
@@ -142,7 +145,7 @@ export function SectionHeader({ title, action, actionLabel }) {
           onClick={action}
           className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap shrink-0 transition-colors"
         >
-          {actionLabel || "See all"}
+          {actionLabel || t("viewAll", "See all")}
         </button>
       )}
     </div>
@@ -151,13 +154,14 @@ export function SectionHeader({ title, action, actionLabel }) {
 
 // Clean Page Header
 export function PageHeader({ title, subtitle, back, action }) {
+  const { t } = useT();
   return (
     <div className="flex items-center justify-between gap-3 mb-5">
       <div className="flex items-center gap-3 min-w-0">
         {back && (
           <button
             onClick={back}
-            aria-label="Go back"
+            aria-label={t("back", "Go back")}
             className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center cursor-pointer hover:border-slate-300 transition-colors shrink-0"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-700">

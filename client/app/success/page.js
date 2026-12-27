@@ -6,6 +6,7 @@ import { CheckCircle, MessageCircle, Link, ArrowRight, Share2, Trash2 } from "lu
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
+import { useT } from "@/lib/i18n";
 
 const successTranslations = {
   en: {
@@ -234,13 +235,186 @@ const successTranslations = {
     whatsappReminderTemplate: "*Srutik ରିମାଇଣ୍ଡର*\n\n{customer} ଜୀ! 🙏 ଆପଣଙ୍କ ₹{amount} ଉଧାର ସଫଳତାର ସହ ଲେଖାଗଲା।\nବିବରଣୀ: {note}\nଦେୟ ତାରିଖ: {dueDate}\n\nଏଠାରେ ପେମେଣ୍ଟ କରନ୍ତୁ: {link}\n\n*{shopName}*\nSrutik ଦ୍ୱାରା ସମର୍ଥିତ",
     whatsappReceiptTemplate: "*ପେମେଣ୍ଟ ନିଶ୍ଚିତକରଣ*\n\nଆପଣ {shopName} କୁ ₹{amount} ସଫଳତାର ସହ ପୈଠ କରିଛନ୍ତି।\nତାରିଖ: {date}\n\nଧନ୍ୟବାଦ! 🙏\n\n*{shopName}*\nSrutik ଦ୍ୱାରା ସମର୍ଥିତ",
     whatsappReminderPreview: "\"{customer} ଜୀ! 🙏 ଆପଣଙ୍କ ₹{amount} ବାକି ଉଧାର ଲେଖାଗଲା। ଦେୟ ତାରିଖ: {dueDate}।\"",
-    whatsappReceiptPreview: "\"*ପେମେଣ୍ଟ ନିଶ୍ଚିତ* ଆପଣ {shopName} କୁ ₹{amount} ଦେଇଛନ୍ତି। ତାରିଖ: {date}। ଧନ୍ୟବାଦ! 🙏\""
+    whatsappReceiptPreview: "\"*ପେମେଣ୍ଟ ନିଶ୍ଚିତ* ଆପଣ {shopName} କୁ ₹{amount} ଦେଇଛନ୍ତି। ତାରିଖ: {date}। ଧନ୍ୟବାଦ! 🙏\"",
+    cancelTransaction: "ଲେଣଦେଣ ବାତିଲ୍ / ଡିଲିଟ୍ କରନ୍ତୁ",
+    cancelling: "ବାତିଲ୍ ହେଉଛି..."
+  },
+  bn: {
+    creditAdded: "বাকি সফলভাবে যোগ হয়েছে",
+    expenseRecorded: "খরচ নথিভুক্ত হয়েছে",
+    salesRecorded: "বিক্রি নথিভুক্ত হয়েছে",
+    paymentRecorded: "পেমেন্ট সফলভাবে নথিভুক্ত হয়েছে",
+    successCreditMsg: "ব্যবসায়িক খাতায় {customer}-এর জন্য ₹{amount} সফলভাবে লেখা হয়েছে।",
+    successCashbookMsg: "ক্যাশবুকে {customer}-এর জন্য ₹{amount} সফলভাবে লেখা হয়েছে।",
+    transactionCode: "লেনদেন কোড",
+    categoryNote: "ক্যাশবুক বিবরণ / বিভাগ",
+    customer: "ক্রেতার নাম",
+    amount: "টাকা",
+    type: "ধরন",
+    dueDate: "দেয় তারিখ",
+    recordedOn: "নথিভুক্ত তারিখ",
+    note: "নোট",
+    typeCredit: "বাকি দেওয়া হয়েছে",
+    typePayment: "পেমেন্ট পাওয়া গেছে",
+    typeExpense: "খরচ (Cash Out)",
+    typeSales: "নগদ আয় (Cash In)",
+    recordMore: "আরও এন্ট্রি করুন",
+    goToDashboard: "ড্যাশবোর্ডে যান",
+    whatsappReminder: "হোয়াটসঅ্যাপ রিমাইন্ডার",
+    whatsappReceipt: "হোয়াটসঅ্যাপ রসিদ",
+    paymentLink: "পেমেন্ট লিঙ্ক",
+    copy: "কপি",
+    copied: "কপি হয়েছে ✓",
+    shareReceipt: "হোয়াটসঅ্যাপে রসিদ পাঠান",
+    whatsappReminderTemplate: "*Srutik রিমাইন্ডার*\n\n{customer}! 🙏 আপনার ₹{amount} বাকি খাতায় লেখা হয়েছে।\nনোট: {note}\nদেয় তারিখ: {dueDate}\n\nএখানে পেমেন্ট করুন: {link}\n\n*{shopName}*",
+    whatsappReceiptTemplate: "*পেমেন্ট নিশ্চিতকরণ*\n\nআপনি {shopName}-কে ₹{amount} সফলভাবে দিয়েছেন।\nতারিখ: {date}\n\nধন্যবাদ! 🙏\n\n*{shopName}*",
+    whatsappReminderPreview: "\"{customer}! 🙏 আপনার ₹{amount} বাকি লেখা হয়েছে। তারিখ: {dueDate}।\"",
+    whatsappReceiptPreview: "\"*পেমেন্ট নিশ্চিত* আপনি {shopName}-কে ₹{amount} দিয়েছেন। তারিখ: {date}। ধন্যবাদ! 🙏\"",
+    cancelTransaction: "লেনদেন বাতিল / মুছুন",
+    cancelling: "বাতিল হচ্ছে..."
+  },
+  te: {
+    creditAdded: "అప్పు విజయవంతంగా నమోదైంది",
+    expenseRecorded: "ఖర్చు నమోదు చేయబడింది",
+    salesRecorded: "అమ్మకం నమోదు చేయబడింది",
+    paymentRecorded: "చెల్లింపు నమోదు చేయబడింది",
+    successCreditMsg: "ఖాతాలో {customer} కోసం ₹{amount} విజయవంతంగా నమోదైంది.",
+    successCashbookMsg: "క్యాష్‌బుక్‌లో {customer} కోసం ₹{amount} విజయవంతంగా నమోదైంది.",
+    transactionCode: "లావాదేవీ కోడ్",
+    categoryNote: "క్యాష్‌బుక్ విభాగం / నోట్",
+    customer: "కస్టమర్ పేరు",
+    amount: "మొత్తం",
+    type: "రకం",
+    dueDate: "చెల్లింపు తేదీ",
+    recordedOn: "నమోదు తేదీ",
+    note: "నోట్",
+    typeCredit: "అప్పు ఇచ్చాము",
+    typePayment: "డబ్బు తీసుకున్నాము",
+    typeExpense: "ఖర్చు (Cash Out)",
+    typeSales: "నగదు ఆదాయం (Cash In)",
+    recordMore: "మరిన్ని ఎంట్రీలు చేయండి",
+    goToDashboard: "డ్యాష్‌బోర్డ్‌కు వెళ్ళండి",
+    whatsappReminder: "వాట్సాప్ రిమైండర్",
+    whatsappReceipt: "వాట్సాప్ రసీదు",
+    paymentLink: "చెల్లింపు లింక్",
+    copy: "కాపీ",
+    copied: "కాపీ అయింది ✓",
+    shareReceipt: "వాట్సాప్‌లో రసీదు పంపండి",
+    whatsappReminderTemplate: "*Srutik రిమైండర్*\n\n{customer} గారు! 🙏 మీ ₹{amount} బాకీ నమోదు చేయబడింది.\nనోట్: {note}\nచెల్లింపు తేదీ: {dueDate}\n\nఇక్కడ చెల్లించండి: {link}\n\n*{shopName}*",
+    whatsappReceiptTemplate: "*చెల్లింపు రసీదు*\n\nమీరు {shopName}కు ₹{amount} చెల్లించారు.\nతేదీ: {date}\n\nధన్యవాదాలు! 🙏\n\n*{shopName}*",
+    whatsappReminderPreview: "\"{customer} గారు! 🙏 మీ ₹{amount} బాకీ నమోదైంది. తేదీ: {dueDate}.\"",
+    whatsappReceiptPreview: "\"*చెల్లింపు రసీదు* మీరు {shopName}కు ₹{amount} చెల్లించారు. తేదీ: {date}. ధన్యవాదాలు! 🙏\"",
+    cancelTransaction: "లావాదేవీ రద్దు / తొలగించు",
+    cancelling: "రద్దు అవుతోంది..."
+  },
+  kn: {
+    creditAdded: "ಸಾಲ ಯಶಸ್ವಿಯಾಗಿ ಸೇರಿಸಲಾಗಿದೆ",
+    expenseRecorded: "ಖರ್ಚು ದಾಖಲಾಗಿದೆ",
+    salesRecorded: "ಮಾರಾಟ ದಾಖಲಾಗಿದೆ",
+    paymentRecorded: "ಪಾವತಿ ದಾಖಲಾಗಿದೆ",
+    successCreditMsg: "ಖಾತೆಯಲ್ಲಿ {customer} ಅವರಿಗೆ ₹{amount} ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ.",
+    successCashbookMsg: "ಕ್ಯಾಶ್‌ಬುಕ್‌ನಲ್ಲಿ {customer} ಅವರಿಗೆ ₹{amount} ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ.",
+    transactionCode: "ವಹಿವಾಟು ಕೋಡ್",
+    categoryNote: "ಕ್ಯಾಶ್‌ಬುಕ್ ವಿವರ / ವಿಭಾಗ",
+    customer: "ಗ್ರಾಹಕರ ಹೆಸರು",
+    amount: "ಮೊತ್ತ",
+    type: "ಪ್ರಕಾರ",
+    dueDate: "ಕೊನೆಯ ದಿನಾಂಕ",
+    recordedOn: "ದಾಖಲಾದ ದಿನಾಂಕ",
+    note: "ಟಿಪ್ಪಣಿ",
+    typeCredit: "ಸಾಲ ಕೊಡಲಾಗಿದೆ",
+    typePayment: "ಹಣ ಪಡೆಯಲಾಗಿದೆ",
+    typeExpense: "ಖರ್ಚು (Cash Out)",
+    typeSales: "ನಗದು ಆದಾಯ (Cash In)",
+    recordMore: "ಇನ್ನಷ್ಟು ನಮೂದು ಮಾಡಿ",
+    goToDashboard: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹೋಗಿ",
+    whatsappReminder: "ವಾಟ್ಸಾಪ್ ಜ್ಞಾಪನೆ",
+    whatsappReceipt: "ವಾಟ್ಸಾಪ್ ರಶೀದಿ",
+    paymentLink: "ಪಾವತಿ ಲಿಂಕ್",
+    copy: "ಕಾಪಿ",
+    copied: "ಕಾಪಿ ಆಗಿದೆ ✓",
+    shareReceipt: "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ರಶೀದಿ ಹಂಚಿ",
+    whatsappReminderTemplate: "*Srutik ಜ್ಞಾಪನೆ*\n\n{customer} ಅವರೇ! 🙏 ನಿಮ್ಮ ₹{amount} ಬಾಕಿ ದಾಖಲಾಗಿದೆ.\nಟಿಪ್ಪಣಿ: {note}\nದಿನಾಂಕ: {dueDate}\n\nಇಲ್ಲಿ ಪಾವತಿಸಿ: {link}\n\n*{shopName}*",
+    whatsappReceiptTemplate: "*ಪಾವತಿ ದೃಢೀಕರಣ*\n\nನೀವು {shopName} ಗೆ ₹{amount} ಪಾವತಿಸಿದ್ದೀರಿ.\nದಿನಾಂಕ: {date}\n\nಧನ್ಯವಾದಗಳು! 🙏\n\n*{shopName}*",
+    whatsappReminderPreview: "\"{customer} ಅವರೇ! 🙏 ನಿಮ್ಮ ₹{amount} ಬಾಕಿ ದಾಖಲಾಗಿದೆ. ದಿನಾಂಕ: {dueDate}.\"",
+    whatsappReceiptPreview: "\"*ಪಾವತಿ ದೃಢೀಕರಣ* ನೀವು {shopName} ಗೆ ₹{amount} ಪಾವತಿಸಿದ್ದೀರಿ. ದಿನಾಂಕ: {date}. ಧನ್ಯವಾದಗಳು! 🙏\"",
+    cancelTransaction: "ವಹಿವಾಟು ರದ್ದು / ಅಳಿಸಿ",
+    cancelling: "ರದ್ದು ಮಾಡಲಾಗುತ್ತಿದೆ..."
+  },
+  pa: {
+    creditAdded: "ਉਧਾਰ ਸਫਲਤਾਪੂਰਵਕ ਦਰਜ ਹੋ ਗਿਆ",
+    expenseRecorded: "ਖਰਚ ਦਰਜ ਹੋ ਗਿਆ",
+    salesRecorded: "ਵਿਕਰੀ ਦਰਜ ਹੋ ਗਈ",
+    paymentRecorded: "ਭੁਗਤਾਨ ਦਰਜ ਹੋ ਗਿਆ",
+    successCreditMsg: "ਖਾਤੇ ਵਿੱਚ {customer} ਲਈ ₹{amount} ਸਫਲਤਾਪੂਰਵਕ ਦਰਜ ਕੀਤੇ ਗਏ।",
+    successCashbookMsg: "ਕੈਸ਼ਬੁੱਕ ਵਿੱਚ {customer} ਲਈ ₹{amount} ਸਫਲਤਾਪੂਰਵਕ ਦਰਜ ਕੀਤੇ ਗਏ।",
+    transactionCode: "ਲੇਣ-ਦੇਣ ਕੋਡ",
+    categoryNote: "ਕੈਸ਼ਬੁੱਕ ਵੇਰਵਾ / ਸ਼੍ਰੇਣੀ",
+    customer: "ਗਾਹਕ ਦਾ ਨਾਮ",
+    amount: "ਰਕਮ",
+    type: "ਕਿਸਮ",
+    dueDate: "ਬਕਾਇਆ ਮਿਤੀ",
+    recordedOn: "ਦਰਜ ਮਿਤੀ",
+    note: "ਨੋਟ",
+    typeCredit: "ਉਧਾਰ ਦਿੱਤਾ",
+    typePayment: "ਭੁਗਤਾਨ ਲਿਆ",
+    typeExpense: "ਖਰਚ (Cash Out)",
+    typeSales: "ਨਕਦ ਆਮਦਨ (Cash In)",
+    recordMore: "ਹੋਰ ਐਂਟਰੀ ਕਰੋ",
+    goToDashboard: "ਡੈਸ਼ਬੋਰਡ ਤੇ ਜਾਓ",
+    whatsappReminder: "ਵਟਸਐਪ ਰੀਮਾਈਂਡਰ",
+    whatsappReceipt: "ਵਟਸਐਪ ਰਸੀਦ",
+    paymentLink: "ਭੁਗਤਾਨ ਲਿੰਕ",
+    copy: "ਕਾਪੀ",
+    copied: "ਕਾਪੀ ਹੋਇਆ ✓",
+    shareReceipt: "ਵਟਸਐਪ ਤੇ ਰਸੀਦ ਸਾਂਝੀ ਕਰੋ",
+    whatsappReminderTemplate: "*Srutik ਰੀਮਾਈਂਡਰ*\n\n{customer} ਜੀ! 🙏 ਤੁਹਾਡਾ ₹{amount} ਬਕਾਇਆ ਦਰਜ ਹੋ ਗਿਆ ਹੈ।\nਨੋਟ: {note}\nਮਿਤੀ: {dueDate}\n\nਇੱਥੇ ਭੁਗਤਾਨ ਕਰੋ: {link}\n\n*{shopName}*",
+    whatsappReceiptTemplate: "*ਭੁਗਤਾਨ ਰਸੀਦ*\n\nਤੁਸੀਂ {shopName} ਨੂੰ ₹{amount} ਅਦਾ ਕੀਤੇ ਹਨ।\nਮਿਤੀ: {date}\n\nਧੰਨਵਾਦ! 🙏\n\n*{shopName}*",
+    whatsappReminderPreview: "\"{customer} ਜੀ! 🙏 ਤੁਹਾਡਾ ₹{amount} ਬਕਾਇਆ ਦਰਜ ਹੋ ਗਿਆ ਹੈ। ਮਿਤੀ: {dueDate}।\"",
+    whatsappReceiptPreview: "\"*ਭੁਗਤਾਨ ਰਸੀਦ* ਤੁਸੀਂ {shopName} ਨੂੰ ₹{amount} ਅਦਾ ਕੀਤੇ ਹਨ। ਮਿਤੀ: {date}। ਧੰਨਵਾਦ! 🙏\"",
+    cancelTransaction: "ਐਂਟਰੀ ਰੱਦ / ਮਿਟਾਓ",
+    cancelling: "ਰੱਦ ਹੋ ਰਿਹਾ ਹੈ..."
+  },
+  ml: {
+    creditAdded: "കടം വിജയകരമായി ചേർത്തു",
+    expenseRecorded: "ചെലവ് രേഖപ്പെടുത്തി",
+    salesRecorded: "വിൽപ്പന രേഖപ്പെടുത്തി",
+    paymentRecorded: "പേയ്‌മെന്റ് രേഖപ്പെടുത്തി",
+    successCreditMsg: "ഖാതയിൽ {customer}-നായി ₹{amount} വിജയകരമായി രേഖപ്പെടുത്തി.",
+    successCashbookMsg: "ക്യാഷ്ബുക്കിൽ {customer}-നായി ₹{amount} വിജയകരമായി രേഖപ്പെടുത്തി.",
+    transactionCode: "ഇടപാട് കോഡ്",
+    categoryNote: "ക്യാഷ്ബുക്ക് കുറിപ്പ് / വിഭാഗം",
+    customer: "ഉപഭോക്താവിന്റെ പേര്",
+    amount: "തുക",
+    type: "തരം",
+    dueDate: "അവസാന തീയതി",
+    recordedOn: "രേഖപ്പെടുത്തിയ തീയതി",
+    note: "കുറിപ്പ്",
+    typeCredit: "കടം നൽകി",
+    typePayment: "പണം ലഭിച്ചു",
+    typeExpense: "ചെലവ് (Cash Out)",
+    typeSales: "പണവരവ് (Cash In)",
+    recordMore: "കൂടുതൽ എൻട്രികൾ ചേർക്കുക",
+    goToDashboard: "ഡാഷ്ബോർഡിലേക്ക് പോകുക",
+    whatsappReminder: "വാട്ട്‌സ്ആപ്പ് ഓർമ്മപ്പെടുത്തൽ",
+    whatsappReceipt: "വാട്ട്‌സ്ആപ്പ് രസീത്",
+    paymentLink: "പേയ്‌മെന്റ് ലിങ്ക്",
+    copy: "പകർത്തുക",
+    copied: "പകർത്തി ✓",
+    shareReceipt: "വാട്ട്‌സ്ആപ്പിൽ രസീത് അയക്കുക",
+    whatsappReminderTemplate: "*Srutik ഓർമ്മപ്പെടുത്തൽ*\n\n{customer}! 🙏 നിങ്ങളുടെ ₹{amount} കടം രേഖപ്പെടുത്തിയിട്ടുണ്ട്.\nകുറിപ്പ്: {note}\nതീയതി: {dueDate}\n\nഇവിടെ പണമടയ്ക്കുക: {link}\n\n*{shopName}*",
+    whatsappReceiptTemplate: "*പേയ്‌മെന്റ് രസീത്*\n\nനിങ്ങൾ {shopName}-ലേക്ക് ₹{amount} നൽകി.\nതീയതി: {date}\n\nനന്ദി! 🙏\n\n*{shopName}*",
+    whatsappReminderPreview: "\"{customer}! 🙏 നിങ്ങളുടെ ₹{amount} കടം രേഖപ്പെടുത്തി. തീയതി: {dueDate}.\"",
+    whatsappReceiptPreview: "\"*പേയ്‌മെന്റ് രസീത്* നിങ്ങൾ {shopName}-ലേക്ക് ₹{amount} നൽകി. തീയതി: {date}. നന്ദി! 🙏\"",
+    cancelTransaction: "ഇടപാട് റദ്ദാക്കുക / നീക്കം ചെയ്യുക",
+    cancelling: "റദ്ദാക്കുന്നു..."
   }
 };
 
 export default function SuccessPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { t: uiT } = useT();
   const [txData, setTxData] = useState({
     customer: "",
     amount: 0,
@@ -282,9 +456,7 @@ export default function SuccessPage() {
     } catch (err) {
       console.error("Failed to cancel transaction:", err);
       setCancelError(
-        userLang === "hi"
-          ? "लेन-देन रद्द करने में विफल: " + err.message
-          : "Failed to cancel transaction: " + err.message
+        `${uiT("errorLoading", "Could not complete request")}: ${err.message}`
       );
     } finally {
       setIsCancelling(false);
@@ -457,11 +629,11 @@ export default function SuccessPage() {
               <div className="flex items-center gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
                 <Link size={14} className="text-slate-400 flex-shrink-0" />
                 <div className="flex-1 min-w-0 text-left">
-                  <p className="text-[10px] font-bold text-slate-400 tracking-normal">UPI Payment Link</p>
+                  <p className="text-[10px] font-bold text-slate-400 tracking-normal">{uiT("upiPayLabel", "UPI Payment Link")}</p>
                   {user?.upiId ? (
                     <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 truncate mt-0.5">{user.upiId}</p>
                   ) : (
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">Add your UPI ID in Settings to share payment links.</p>
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{uiT("noUpiConfigured", "Add your UPI ID in Settings to share payment links.")}</p>
                   )}
                 </div>
                 {user?.upiId && (
@@ -520,7 +692,7 @@ export default function SuccessPage() {
             {isCancelling ? (
               <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-3.5 h-3.5 border-2 border-rose-500/20 border-t-rose-500 rounded-full" />
             ) : (
-              <><Trash2 size={13} /> {t.cancelTransaction}</>
+              <><Trash2 size={13} /> {t.cancelTransaction || uiT("delete", "Delete")}</>
             )}
           </button>
         )}

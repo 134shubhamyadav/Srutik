@@ -2426,6 +2426,195 @@ test("Post-update dashboard load & session persistence: persistent dev JWT secre
   assert.ok(nextCfgSrc.includes('request.headers.get("RSC") === "1"') && nextCfgSrc.includes("networkTimeoutSeconds: 4"));
 });
 
+test("Bill photo scan: proxy wakes cold-starting backend and retries POST /api/bills/scan, extracts steps/JSON, and allows confirm retry", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  const origFetch = globalThis.fetch;
+
+  process.env.NODE_ENV = "production";
+  process.env.BACKEND_API_URL = "https://mock-backend.example.com";
+
+  try {
+    const { routeMod } = await loadFallbackRoute("bill-scan-502-recovery");
+
+    let scanCalls = 0;
+    let healthCalls = 0;
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.endsWith("/api/bills/scan")) {
+        scanCalls += 1;
+        if (scanCalls === 1) {
+          return new Response("<html><body>502 Bad Gateway</body></html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              partyName: "Ramesh Traders",
+              totalAmount: 1580,
+              mathVerified: true,
+              items: [{ name: "Atta", qty: 2, amount: 860 }],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (target.endsWith("/api/health")) {
+        healthCalls += 1;
+        if (healthCalls === 1) {
+          return new Response("<html>503 Service Unavailable</html>", {
+            status: 503,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, data: { status: "healthy" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      throw new Error(`Unexpected fetch URL in mock: ${target}`);
+    };
+
+    const res = await callRoute(routeMod, "POST", "bills/scan", {
+      token: "Bearer fake-token",
+      body: { imageBase64: "data:image/jpeg;base64," + "A".repeat(64), mimeType: "image/jpeg" },
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.success, true);
+    assert.equal(res.body.data.partyName, "Ramesh Traders");
+    assert.equal(res.body.data.totalAmount, 1580);
+    assert.equal(scanCalls, 2, "Must retry POST /api/bills/scan after waking /api/health");
+    assert.equal(healthCalls, 2, "Must poll /api/health until upstream is ready");
+
+    // Verify server billScannerService helpers (steps extraction, fenced JSON, image/jpg MIME)
+    const {
+      extractInteractionText,
+      parseBillModelJson,
+      validateAndStripBase64,
+    } = require("../server/services/billScannerService.js");
+
+    const mimeCheck = validateAndStripBase64("data:image/jpeg;base64," + "A".repeat(64), "image/jpg");
+    assert.equal(mimeCheck.valid, true);
+    assert.equal(mimeCheck.mimeType, "image/jpeg");
+
+    const stepText = extractInteractionText({
+      steps: [
+        { type: "thought", summary: [{ type: "text", text: "reading..." }] },
+        { type: "model_output", content: [{ type: "text", text: '```json\n{"partyName":"Suresh","items":[{"name":"Tea","lineTotal":50}],"grandTotal":50,"detectedLanguages":["English"]}\n```' }] },
+      ],
+    });
+    const parsedFromSteps = parseBillModelJson(stepText);
+    assert.equal(parsedFromSteps.partyName, "Suresh");
+    assert.equal(parsedFromSteps.grandTotal, 50);
+
+    // Verify server payload limit, client timeout, and confirm warmup/retry UI wiring
+    const srvSrc = fs.readFileSync(path.resolve("server/server.js"), "utf8");
+    assert.ok(srvSrc.includes('limit: "6mb"'), "server.js must allow 6mb JSON payloads for compressed bills");
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    assert.ok(apiClientSrc.includes("timeoutMs: 65_000"), "apiClient.scanBill must allow 65s budget");
+    const confirmSrc = fs.readFileSync(path.resolve("client/app/confirm/page.js"), "utf8");
+    assert.ok(confirmSrc.includes("if (scanOpen)") && confirmSrc.includes("runImageBillScan") && confirmSrc.includes("lastBillImage"));
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("12-language i18n parity, zero-Hinglish UI, and /customers layout regression", () => {
+  const i18nSrc = fs.readFileSync(path.resolve("client/lib/i18n.js"), "utf8");
+  const startMarker = "export const UI_TRANSLATIONS = ";
+  const endMarker = "\nexport function useT()";
+  const startIdx = i18nSrc.indexOf(startMarker);
+  const endIdx = i18nSrc.indexOf(endMarker);
+  assert.ok(startIdx !== -1 && endIdx !== -1 && endIdx > startIdx, "Could not locate UI_TRANSLATIONS block");
+
+  const objLiteral = i18nSrc.slice(startIdx + startMarker.length, endIdx).trim().replace(/;\s*$/, "");
+  const UI_TRANSLATIONS = new Function(`return (${objLiteral});`)();
+
+  const SUPPORTED_12 = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  assert.deepEqual(Object.keys(UI_TRANSLATIONS).sort(), [...SUPPORTED_12].sort(), "Must support exact 12 Indian languages + English");
+
+  const enKeys = Object.keys(UI_TRANSLATIONS.en).sort();
+  assert.ok(enKeys.length >= 450, `Expected comprehensive dictionary (>=450 keys), got ${enKeys.length}`);
+
+  for (const lang of SUPPORTED_12) {
+    const langKeys = Object.keys(UI_TRANSLATIONS[lang]).sort();
+    assert.deepEqual(langKeys, enKeys, `Language pack '${lang}' must have identical key parity with 'en'`);
+    for (const key of enKeys) {
+      assert.equal(typeof UI_TRANSLATIONS[lang][key], "string", `Key ${lang}.${key} must be a string`);
+      assert.ok(UI_TRANSLATIONS[lang][key].trim().length > 0, `Key ${lang}.${key} must be non-empty`);
+    }
+  }
+
+  // Shortened /customers card label and separated filter rows
+  assert.equal(UI_TRANSLATIONS.en.toCollectShort, "To collect");
+  assert.equal(UI_TRANSLATIONS.hi.toCollectShort, "लेना है");
+  const custSrc = fs.readFileSync(path.resolve("client/app/customers/page.js"), "utf8");
+  assert.ok(custSrc.includes('t("toCollectShort"') && custSrc.includes('t("filterGiven"'), "/customers must use useT() for badges and filters");
+
+  const uiIdxSrc = fs.readFileSync(path.resolve("client/components/ui/index.jsx"), "utf8");
+  assert.ok(uiIdxSrc.includes("useT") && uiIdxSrc.includes('t("riskFollowUp"'), "RiskBadge in shared UI must be localized");
+
+  // All screen routes and shared drawers/modals use useT() or full 12-language maps with zero leftover Hinglish
+  const localizedPages = [
+    "client/app/page.js",
+    "client/app/login/page.js",
+    "client/app/dashboard/page.js",
+    "client/app/customers/page.js",
+    "client/app/customers/[id]/page.js",
+    "client/app/suppliers/page.js",
+    "client/app/confirm/page.js",
+    "client/app/success/page.js",
+    "client/app/voice/page.js",
+    "client/app/galla/page.js",
+    "client/app/history/page.js",
+    "client/app/reminders/page.js",
+    "client/app/catalog/page.js",
+    "client/app/insights/page.js",
+    "client/app/settings/page.js",
+    "client/app/ai/page.js",
+    "client/app/passbook/[token]/page.js",
+    "client/app/not-found.js",
+    "client/app/terms/page.js",
+    "client/app/privacy/page.js",
+    "client/components/voice/SrutikAssistant.jsx",
+    "client/components/customers/StatementModal.jsx",
+    "client/components/catalog/BarcodeScannerModal.jsx",
+    "client/components/security/OwnerLockGate.jsx",
+    "client/components/layout/BranchSwitcher.jsx",
+    "client/components/layout/CommandPalette.jsx",
+    "client/components/layout/BottomNavigation.jsx",
+  ];
+
+  const bannedHinglish = [
+    "Aane Wale 7 Din",
+    "Dhyaan Dene Wale Hisab",
+    "Subah ka Galla",
+    "Galle Mein Hona Chahiye",
+    "Maal Aaya",
+    "Payment Diya",
+    "Bolke Rakho Dukaan",
+  ];
+
+  for (const relPath of localizedPages) {
+    const src = fs.readFileSync(path.resolve(relPath), "utf8");
+    const hasI18n = src.includes("useT(") || src.includes("useT") || (src.includes("or:") && src.includes("bho:"));
+    assert.ok(hasI18n, `${relPath} must use useT() or 12-language localization`);
+    for (const bad of bannedHinglish) {
+      assert.ok(!src.includes(bad), `${relPath} must not contain leftover Hinglish phrase: ${bad}`);
+    }
+  }
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });

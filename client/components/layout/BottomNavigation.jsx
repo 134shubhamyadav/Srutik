@@ -241,7 +241,7 @@ export default function BottomNavigation() {
               onClick={lockOwnerDesk}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
             >
-              <Lock size={13} /> Lock Owner Desk
+              <Lock size={13} /> {t("lockOwnerDesk", "Lock Owner Desk")}
             </button>
           )}
           <PWAInstallButton compact />

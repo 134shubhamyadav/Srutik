@@ -4,9 +4,11 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Store, ChevronDown, Check, Layers, Plus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { useT } from "@/lib/i18n";
 
 export default function BranchSwitcher({ compact = false, className = "" }) {
   const router = useRouter();
+  const { t } = useT();
   const { branches, activeBranchId, activeBranch, switchBranch, combinedBranchStats } = useAuth();
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
@@ -25,7 +27,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
   if (!branches || branches.length === 0) return null;
 
   const isMulti = branches.length > 1;
-  const label = activeBranchId === "all" ? (isMulti ? "All Shops" : branches[0]?.name || "Main Shop") : activeBranch?.name || "Main Shop";
+  const label = activeBranchId === "all" ? (isMulti ? t("allShops", "All Shops") : branches[0]?.name || t("mainShop", "Main Shop")) : activeBranch?.name || t("mainShop", "Main Shop");
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -62,11 +64,11 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
             >
               <div className="min-w-0">
                 <p className="font-bold flex items-center gap-1.5">
-                  <Layers size={13} /> All Shops (Combined)
+                  <Layers size={13} /> {t("allShopsCombined", "All Shops (Combined)")}
                 </p>
                 {combinedBranchStats && (
                   <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                    Due: ₹{Number(combinedBranchStats.receivable || 0).toLocaleString("en-IN")} · Today: ₹
+                    {t("dueShort", "Due")}: ₹{Number(combinedBranchStats.receivable || 0).toLocaleString("en-IN")} · {t("todayShort", "Today")}: ₹
                     {Number((combinedBranchStats.todayCashIn || 0) + (combinedBranchStats.todayDigitalIn || 0)).toLocaleString("en-IN")}
                   </p>
                 )}
@@ -92,8 +94,8 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
                 <div className="min-w-0">
                   <p className="font-bold truncate">{b.name}</p>
                   <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                    Due: ₹{Number(b.stats?.receivable || 0).toLocaleString("en-IN")}
-                    {b.stats?.gallaClosed ? " · Galla closed" : ""}
+                    {t("dueShort", "Due")}: ₹{Number(b.stats?.receivable || 0).toLocaleString("en-IN")}
+                    {b.stats?.gallaClosed ? ` · ${t("gallaClosedTag", "Galla closed")}` : ""}
                   </p>
                 </div>
                 {selected && <Check size={14} className="shrink-0" />}
@@ -110,7 +112,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
               }}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-[#1D4ED8] cursor-pointer"
             >
-              <Plus size={13} /> Manage Shops & Branches
+              <Plus size={13} /> {t("manageBranches", "Manage Shops & Branches")}
             </button>
           </div>
         </div>

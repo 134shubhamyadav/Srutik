@@ -13,13 +13,14 @@ import { getMultilingualReminder, normalizeLangCode } from "@/lib/languages";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { useT } from "@/lib/i18n";
 
-function RiskMeter({ level, label = "Payment Habit" }) {
+function RiskMeter({ level, label }) {
+  const { t } = useT();
   const pct = level === "high" ? 80 : level === "medium" ? 50 : 20;
   const color = level === "high" ? "from-rose-400 to-rose-600" : level === "medium" ? "from-amber-400 to-amber-500" : "from-emerald-400 to-emerald-500";
   return (
     <div>
       <div className="flex justify-between items-center mb-2.5">
-        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-normal">{label}</span>
+        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-normal">{label || t("custPaymentHabit", "Payment Habit")}</span>
         <RiskBadge level={level} />
       </div>
       <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -27,17 +28,19 @@ function RiskMeter({ level, label = "Payment Habit" }) {
           className={`h-full bg-gradient-to-r ${color} rounded-full`} />
       </div>
       <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-1.5">
-        <span>Regular</span><span>Watch</span><span>Follow Up</span>
+        <span>{t("riskRegular", "Regular")}</span><span>{t("riskWatch", "Watch")}</span><span>{t("riskFollowUp", "Follow up")}</span>
       </div>
     </div>
   );
 }
 
 function TxRow({ tx, onReceipt, onEdit, onDelete }) {
+  const { t } = useT();
   const [showHistory, setShowHistory] = useState(false);
   const isCredit = tx.type === "credit";
   const statusIcons = { pending: Clock, paid: CheckCircle, overdue: AlertCircle, disputed: AlertCircle };
   const StatusIcon = statusIcons[tx.status] || Clock;
+  const statusLabel = tx.status === "paid" ? t("txPaid", "paid") : tx.status === "overdue" ? t("txOverdue", "overdue") : tx.status === "pending" ? t("txPending", "pending") : tx.status;
   const hasHistory = Array.isArray(tx.history) && tx.history.length > 0;
   const formattedDue =
     isCredit && tx.status !== "paid" && tx.dueDate
@@ -63,7 +66,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
             )}
             {formattedDue && (
               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 whitespace-nowrap">
-                Due {formattedDue}
+                {t("dueShort", "Due")} {formattedDue}
               </span>
             )}
             {tx.proofUrl && (
@@ -73,12 +76,12 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400"
               >
-                <ImageIcon size={9} /> Bill Photo
+                <ImageIcon size={9} /> {t("billPhotoBtn", "Bill Photo")}
               </a>
             )}
           </div>
           <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-            {tx.date}{tx.recordedBy ? ` · by ${tx.recordedBy}` : ""}
+            {tx.date}{tx.recordedBy ? ` · ${t("byActor", "by")} ${tx.recordedBy}` : ""}
           </p>
           <div className="flex items-center flex-wrap gap-3 mt-2">
             <button
@@ -86,21 +89,21 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
               onClick={() => onReceipt?.(tx)}
               className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
             >
-              <FileText size={11} /> Receipt
+              <FileText size={11} /> {t("stmtReceiptTitle", "Receipt")}
             </button>
             <button
               type="button"
               onClick={() => onEdit?.(tx)}
               className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
             >
-              <Pencil size={11} /> Edit
+              <Pencil size={11} /> {t("edit", "Edit")}
             </button>
             <button
               type="button"
               onClick={() => onDelete?.(tx)}
               className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-rose-500 cursor-pointer"
             >
-              <Trash2 size={11} /> Trash
+              <Trash2 size={11} /> {t("delete", "Delete")}
             </button>
             {hasHistory && (
               <button
@@ -108,7 +111,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
                 onClick={() => setShowHistory((v) => !v)}
                 className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-slate-700 cursor-pointer"
               >
-                <History size={11} /> Edited ({tx.history.length})
+                <History size={11} /> {t("editedTag", "Edited")} ({tx.history.length})
               </button>
             )}
           </div>
@@ -120,7 +123,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
           <div className="flex items-center justify-end gap-1 mt-0.5">
             <StatusIcon size={9} className={tx.status === "paid" ? "text-emerald-500" : tx.status === "overdue" ? "text-rose-500" : "text-amber-600"} />
             <span className={`text-[9px] font-bold uppercase tracking-wide ${tx.status === "paid" ? "text-emerald-600" : tx.status === "overdue" ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}`}>
-              {tx.status}
+              {statusLabel}
             </span>
           </div>
         </div>
@@ -133,11 +136,11 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
               <span className="font-bold text-slate-800">
                 {new Date(h.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
               </span>{" "}
-              (changed from{" "}
+              (
               <span className="font-semibold">
                 ₹{Number(h.before?.amount || 0).toLocaleString("en-IN")} ({h.before?.note || h.before?.type})
               </span>{" "}
-              to{" "}
+              →{" "}
               <span className="font-semibold">
                 ₹{Number(h.after?.amount || 0).toLocaleString("en-IN")} ({h.after?.note || h.after?.type})
               </span>)
@@ -229,13 +232,13 @@ export default function CustomerDetail() {
 
   const handleSaveEdit = async () => {
     if (!editName.trim()) {
-      setEditError("Name is required");
+      setEditError(t("nameRequiredErr", "Customer name is required."));
       return;
     }
     
     const cleanPhone = editPhone.replace(/\D/g, "").slice(0, 10);
     if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) {
-      setEditError("Phone must be a valid 10-digit Indian mobile number");
+      setEditError(t("phoneMustBe10", "Please enter a valid 10-digit mobile number."));
       return;
     }
 
@@ -781,7 +784,7 @@ export default function CustomerDetail() {
             { label: t("collected", "Collected"), val: `₹${customer.totalPaid.toLocaleString("en-IN")}`, color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/30" },
             { label: t("custTotalCredit", "Total Credit"), val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
             ...(customer.advanceBalance > 0
-              ? [{ label: "Advance", val: `₹${customer.advanceBalance.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-300", bg: "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40" }]
+              ? [{ label: t("advanceLabel", "Advance"), val: `₹${customer.advanceBalance.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-300", bg: "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40" }]
               : []),
           ].map(({ label, val, color, bg }) => (
             <div key={label} className={`rounded-2xl px-2 py-3 sm:p-3 border text-center min-w-0 ${bg}`}>
@@ -802,7 +805,7 @@ export default function CustomerDetail() {
           {customer.daysOverdue > 0 && (
             <div className="mt-3 flex items-center gap-2 bg-rose-50 dark:bg-rose-950/20 rounded-xl p-2.5 border border-rose-200 dark:border-rose-900/30">
               <AlertCircle size={13} className="text-rose-500" />
-              <span className="text-[11px] text-rose-600 font-bold">{customer.daysOverdue} days overdue</span>
+              <span className="text-[11px] text-rose-600 font-bold">{customer.daysOverdue} {t("daysOverdue", "days overdue")}</span>
             </div>
           )}
         </motion.div>
@@ -879,7 +882,7 @@ export default function CustomerDetail() {
             onClick={handleCopyPassbook}
             className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-emerald-50/40 transition-colors whitespace-nowrap"
           >
-            <Share2 size={13} /> {passbookCopied ? "Link Copied" : t("custShareKhata", "Share Khata")}
+            <Share2 size={13} /> {passbookCopied ? t("linkCopiedStatus", "Link Copied ✓") : t("custShareKhata", "Share Khata")}
           </button>
         </motion.div>
 
@@ -920,7 +923,7 @@ export default function CustomerDetail() {
                 <ShieldCheck size={13} className="text-emerald-700 shrink-0" /> {t("custMaxUdhaarLimit", "Max Udhaar Limit")}
               </span>
               <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200 shrink-0">
-                {customer.creditLimit > 0 ? Math.min(100, Math.round((customer.pending / customer.creditLimit) * 100)) : 0}% used
+                {customer.creditLimit > 0 ? Math.min(100, Math.round((customer.pending / customer.creditLimit) * 100)) : 0}% {t("usedPercentLabel", "used")}
               </span>
             </div>
             <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -996,7 +999,7 @@ export default function CustomerDetail() {
                 className="px-2.5 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
               >
                 {[2, 3, 4, 6].map((p) => (
-                  <option key={p} value={p}>{p} Parts</option>
+                  <option key={p} value={p}>{p} {t("partsLabel", "Parts")}</option>
                 ))}
               </select>
               <button
@@ -1004,7 +1007,7 @@ export default function CustomerDetail() {
                 disabled={creatingEmi}
                 className="py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
               >
-                {creatingEmi ? "..." : "Create Split"}
+                {creatingEmi ? "..." : t("createSplitBtn", "Create Split")}
               </button>
             </form>
           )}
@@ -1026,14 +1029,14 @@ export default function CustomerDetail() {
                           #{idx + 1} · ₹{Number(pt.amount || 0).toLocaleString("en-IN")} ({pt.dueDate})
                         </span>
                         {pt.status === "paid" ? (
-                          <span className="font-bold text-emerald-700">Paid</span>
+                          <span className="font-bold text-emerald-700">{t("paidStatus", "Paid")}</span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handlePayEmiPart(plan._id, idx)}
                             className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
                           >
-                            Collect
+                            {t("collectBtn", "Collect")}
                           </button>
                         )}
                       </div>
@@ -1056,7 +1059,7 @@ export default function CustomerDetail() {
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
               <CalendarClock size={13} className="text-[#1D4ED8]" /> {t("custPromiseTitle", "Payment Vaada (Promise Date)")}
             </span>
-            {promiseSaved && <span className="text-[11px] font-bold text-emerald-700">Saved</span>}
+            {promiseSaved && <span className="text-[11px] font-bold text-emerald-700">{t("savedStatus", "Saved ✓")}</span>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
             <input
@@ -1123,7 +1126,7 @@ export default function CustomerDetail() {
         {/* Reminder timeline list */}
         {customer.reminders && customer.reminders.length > 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.18 }}>
-            <h2 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest font-display mb-3 px-0.5">Reminder History</h2>
+            <h2 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest font-display mb-3 px-0.5">{t("reminderHistoryTitle", "Reminder History")}</h2>
             <div className="space-y-3">
               {customer.reminders.map(r => (
                 <div key={r.id} className="bg-white dark:bg-slate-900 rounded-xl p-3.5 border border-slate-100 dark:border-slate-800/80 shadow-[0_1px_2px_rgba(0,0,0,0.01)]">
@@ -1163,8 +1166,8 @@ export default function CustomerDetail() {
               className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-100 dark:border-slate-800/80 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">Edit Customer Details</h3>
-              <p className="text-xs text-slate-500 mb-5">Update customer name and mobile number.</p>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">{t("editCustTitle", "Edit Customer Details")}</h3>
+              <p className="text-xs text-slate-500 mb-5">{t("editCustSub", "Update customer name and mobile number.")}</p>
 
               {editError && (
                 <div className="bg-rose-500/10 border border-rose-500/20 text-rose-600 text-xs font-semibold p-3 rounded-xl mb-4">
@@ -1174,7 +1177,7 @@ export default function CustomerDetail() {
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label htmlFor="edit-customer-name" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Full Name</label>
+                  <label htmlFor="edit-customer-name" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">{t("fullNameLabel", "Full Name")}</label>
                   <input
                     id="edit-customer-name"
                     type="text"
@@ -1183,12 +1186,12 @@ export default function CustomerDetail() {
                       setEditError("");
                       setEditName(e.target.value);
                     }}
-                    placeholder="Enter full name"
+                    placeholder={t("enterFullName", "Enter full name")}
                     className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
                   />
                 </div>
                 <div>
-                  <label htmlFor="edit-customer-phone" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">Phone Number</label>
+                  <label htmlFor="edit-customer-phone" className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">{t("phoneNumberLabel", "Phone Number")}</label>
                   <input
                     id="edit-customer-phone"
                     type="tel"
@@ -1201,7 +1204,7 @@ export default function CustomerDetail() {
                       setEditError("");
                       setEditPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
                     }}
-                    placeholder="Enter 10-digit mobile number"
+                    placeholder={t("enter10DigitPhone", "Enter 10-digit mobile number")}
                     className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
                   />
                 </div>
@@ -1212,14 +1215,14 @@ export default function CustomerDetail() {
                   onClick={() => setIsEditing(false)}
                   className="flex-1 py-2.5 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold text-xs rounded-xl cursor-pointer"
                 >
-                  Cancel
+                  {t("cancel", "Cancel")}
                 </button>
                 <button
                   onClick={handleSaveEdit}
                   disabled={savingEdit}
                   className="flex-1 py-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center transition-colors"
                 >
-                  {savingEdit ? "Saving..." : "Save Changes ✓"}
+                  {savingEdit ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes ✓")}
                 </button>
               </div>
             </motion.div>
@@ -1248,10 +1251,10 @@ export default function CustomerDetail() {
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">
-                {entryType === 'payment' ? 'Record Cash Payment' : 'Give Credit (Udhaar)'}
+                {entryType === 'payment' ? t("recordPaymentTitle", "Record Payment") : t("giveCreditTitle", "Give Credit")}
               </h3>
               <p className="text-xs text-slate-500 mb-5">
-                {entryType === 'payment' ? 'Record cash received from this customer.' : 'Record new credit/udhaar given to this customer.'}
+                {customer.name}
               </p>
 
               {paymentError && (
@@ -1262,7 +1265,7 @@ export default function CustomerDetail() {
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Customer</label>
+                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("voiceCustomer", "Customer")}</label>
                   <input
                     type="text"
                     value={customer.name}
@@ -1271,7 +1274,7 @@ export default function CustomerDetail() {
                   />
                 </div>
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Amount (₹)</label>
+                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("amountLabel", "Amount (₹)")}</label>
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
                     <input
@@ -1285,12 +1288,12 @@ export default function CustomerDetail() {
                 </div>
                 {entryType === 'payment' && (
                   <div>
-                    <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Payment Mode</label>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("paymentModeLabel", "Payment Mode")}</label>
                     <div className="grid grid-cols-3 gap-2">
                       {[
-                        { id: "cash", label: "Cash" },
-                        { id: "upi", label: "UPI" },
-                        { id: "bank", label: "Bank" },
+                        { id: "cash", label: t("modeCash", "Cash") },
+                        { id: "upi", label: t("modeUpi", "UPI") },
+                        { id: "bank", label: t("modeBank", "Bank") },
                       ].map((m) => (
                         <button
                           key={m.id}
@@ -1309,12 +1312,12 @@ export default function CustomerDetail() {
                   </div>
                 )}
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Notes (Optional)</label>
+                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("noteLabel", "Notes")}</label>
                   <input
                     type="text"
                     value={paymentNotes}
                     onChange={(e) => setPaymentNotes(e.target.value)}
-                    placeholder={`${customer.name} ne 500 ${paymentMode} diye`}
+                    placeholder={t("noteLabel", "Note")}
                     className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-all"
                   />
                 </div>
@@ -1325,7 +1328,7 @@ export default function CustomerDetail() {
                   onClick={() => setIsRecordingPayment(false)}
                   className="flex-1 py-2.5 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold text-xs rounded-xl cursor-pointer outline-none focus:outline-none"
                 >
-                  Cancel
+                  {t("cancel", "Cancel")}
                 </button>
                 <button
                   onClick={handleSavePayment}
@@ -1334,7 +1337,7 @@ export default function CustomerDetail() {
                     entryType === 'payment' ? 'bg-[#1D4ED8] hover:bg-[#1E40AF]' : 'bg-red-600 hover:bg-red-700'
                   }`}
                 >
-                  {savingPayment ? "Saving..." : entryType === 'payment' ? "Save Payment ✓" : "Save Credit ✓"}
+                  {savingPayment ? t("savingText", "Saving...") : t("saveEntryBtn", "Save Entry")}
                 </button>
               </div>
             </motion.div>
@@ -1362,31 +1365,35 @@ export default function CustomerDetail() {
               className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">Verify Reminder Message</h3>
-              <p className="text-xs text-slate-500 mb-5">Review, select tone and verify the message before sending on WhatsApp.</p>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight font-display mb-0.5">{t("verifyReminderTitle", "Verify Reminder Message")}</h3>
+              <p className="text-xs text-slate-500 mb-5">{customer.name}</p>
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Select Message Tone</label>
+                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("reminderMsgStyle", "Message Style")}</label>
                   <div className="flex gap-2">
-                    {["friendly", "firm", "urgent"].map(tone => (
+                    {[
+                      { id: "friendly", label: t("toneFriendly", "Friendly") },
+                      { id: "firm", label: t("toneFirm", "Firm") },
+                      { id: "urgent", label: t("toneUrgent", "Urgent") },
+                    ].map(tone => (
                       <button
-                        key={tone}
-                        onClick={() => handleToneChange(tone)}
-                        className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer capitalize outline-none focus:outline-none ${
-                          reminderTone === tone
+                        key={tone.id}
+                        onClick={() => handleToneChange(tone.id)}
+                        className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer outline-none focus:outline-none ${
+                          reminderTone === tone.id
                             ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
                             : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                         }`}
                       >
-                        {tone}
+                        {tone.label}
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Reminder Text (Editable)</label>
+                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("noteLabel", "Message")}</label>
                   <textarea
                     rows={6}
                     value={reminderMsg}
@@ -1401,13 +1408,13 @@ export default function CustomerDetail() {
                   onClick={() => setIsReminderOpen(false)}
                   className="flex-1 py-2.5 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold text-xs rounded-xl cursor-pointer outline-none"
                 >
-                  Cancel
+                  {t("cancel", "Cancel")}
                 </button>
                 <button
                   onClick={handleSendReminder}
                   className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 outline-none transition-colors border-0"
                 >
-                  <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> Confirm & Send
+                  <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain" /> {t("sendReminder", "Send Reminder")}
                 </button>
               </div>
             </motion.div>
@@ -1455,10 +1462,10 @@ export default function CustomerDetail() {
                 className="w-full max-w-xs bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl text-center"
               >
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">Scan to Pay</h3>
+                  <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">{t("scanToPayTitle", "Scan to Pay")}</h3>
                   <button
                     onClick={() => setIsQrOpen(false)}
-                    aria-label="Close QR modal"
+                    aria-label={t("close", "Close")}
                     className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <X size={16} />
@@ -1472,7 +1479,7 @@ export default function CustomerDetail() {
                     </div>
 
                     <p className="text-2xl font-bold font-display tabular-nums text-slate-900 dark:text-white">
-                      {amount ? `₹${Number(amount).toLocaleString("en-IN")}` : "Any Amount"}
+                      {amount ? `₹${Number(amount).toLocaleString("en-IN")}` : t("upiCollectPrompt", "UPI")}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
                       {shopName} · {upiId}
@@ -1483,13 +1490,13 @@ export default function CustomerDetail() {
                       className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       {copiedUpi ? <CheckCircle size={14} /> : <Copy size={14} />}
-                      {copiedUpi ? "UPI Link Copied" : "Copy UPI Link"}
+                      {copiedUpi ? t("linkCopiedStatus", "Link Copied ✓") : t("copyUpiId", "Copy UPI ID")}
                     </button>
                   </>
                 ) : (
                   <div className="space-y-4 py-2">
                     <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      No UPI ID is configured yet. Add your real shop UPI ID in Settings to generate payment QRs.
+                      {t("stmtNoUpiHint", "Add your shop UPI ID in Settings to generate payment QRs.")}
                     </p>
                     <button
                       onClick={() => {
@@ -1498,7 +1505,7 @@ export default function CustomerDetail() {
                       }}
                       className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer transition-colors"
                     >
-                      Open Settings
+                      {t("navSettings", "Settings")}
                     </button>
                   </div>
                 )}
@@ -1528,7 +1535,7 @@ export default function CustomerDetail() {
               className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Transaction</h3>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">{t("editTxTitle", "Edit Transaction")}</h3>
                 <button
                   onClick={() => setEditingEntry(null)}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -1538,7 +1545,7 @@ export default function CustomerDetail() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Amount (₹)</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">{t("amountLabel", "Amount (₹)")}</label>
                   <input
                     type="number"
                     value={editEntryAmount}
@@ -1547,40 +1554,44 @@ export default function CustomerDetail() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Type</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">{t("entryTypeCredit", "Type")}</label>
                   <select
                     value={editEntryType}
                     onChange={(e) => setEditEntryType(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
                   >
-                    <option value="credit">Credit</option>
-                    <option value="payment">Payment</option>
+                    <option value="credit">{t("assistantShortCredit", "Credit")}</option>
+                    <option value="payment">{t("assistantShortPayment", "Payment")}</option>
                   </select>
                 </div>
               </div>
               {editEntryType === "payment" && (
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Payment Mode</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">{t("paymentModeLabel", "Payment Mode")}</label>
                   <div className="grid grid-cols-3 gap-1.5">
-                    {["cash", "upi", "bank"].map((m) => (
+                    {[
+                      { id: "cash", label: t("modeCash", "Cash") },
+                      { id: "upi", label: t("modeUpi", "UPI") },
+                      { id: "bank", label: t("modeBank", "Bank") },
+                    ].map((m) => (
                       <button
-                        key={m}
+                        key={m.id}
                         type="button"
-                        onClick={() => setEditEntryMode(m)}
+                        onClick={() => setEditEntryMode(m.id)}
                         className={`py-1.5 rounded-lg text-xs font-bold uppercase border cursor-pointer ${
-                          editEntryMode === m
+                          editEntryMode === m.id
                             ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
                             : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                         }`}
                       >
-                        {m}
+                        {m.label}
                       </button>
                     ))}
                   </div>
                 </div>
               )}
               <div>
-                <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Note</label>
+                <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">{t("noteLabel", "Note")}</label>
                 <input
                   type="text"
                   value={editEntryNote}
@@ -1593,14 +1604,14 @@ export default function CustomerDetail() {
                   onClick={() => setEditingEntry(null)}
                   className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500 cursor-pointer"
                 >
-                  Cancel
+                  {t("cancel", "Cancel")}
                 </button>
                 <button
                   onClick={handleSaveEntryEdit}
                   disabled={savingEntryEdit}
                   className="flex-1 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {savingEntryEdit ? "Saving..." : "Save Edit"}
+                  {savingEntryEdit ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes ✓")}
                 </button>
               </div>
             </motion.div>
@@ -1630,18 +1641,18 @@ export default function CustomerDetail() {
             className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 text-white shadow-xl border border-slate-700"
           >
             <span className="text-xs font-semibold">
-              Moved ₹{Number(deletedTx.amount).toLocaleString("en-IN")} entry to Trash
+              {t("deletedEntryMsg", "Deleted entry")} · ₹{Number(deletedTx.amount).toLocaleString("en-IN")}
             </span>
             <button
               onClick={handleUndoDelete}
               className="inline-flex items-center gap-1 text-xs font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
             >
-              <RotateCcw size={12} /> Undo
+              <RotateCcw size={12} /> {t("undoBtn", "Undo")}
             </button>
             <button
               onClick={() => setDeletedTx(null)}
               className="text-slate-400 hover:text-white cursor-pointer"
-              aria-label="Dismiss"
+              aria-label={t("close", "Close")}
             >
               <X size={13} />
             </button>

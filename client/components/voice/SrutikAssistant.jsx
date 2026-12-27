@@ -232,24 +232,162 @@ export default function SrutikAssistant({
         if (txt) {
           handleQuery(txt);
         } else {
-          setSpokenBanner("No speech detected. Please try again or type below.");
+          setSpokenBanner(
+            {
+              en: "No speech detected. Please try again or type below.",
+              hi: "आवाज़ सुनाई नहीं दी। दोबारा बोलें या नीचे लिखें।",
+              mr: "आवाज ऐकू आला नाही. पुन्हा प्रयत्न करा किंवा खाली लिहा.",
+              gu: "અવાજ સંભળાયો નહીં. ફરી પ્રયાસ કરો અથવા નીચે લખો.",
+              bn: "কোনো কথা শোনা যায়নি। আবার বলুন বা নিচে লিখুন।",
+              te: "మాట వినిపించలేదు. మళ్ళీ ప్రయత్నించండి లేదా క్రింద టైప్ చేయండి.",
+              ta: "குரல் கேட்கவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+              kn: "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+              pa: "ਆਵਾਜ਼ ਸੁਣਾਈ ਨਹੀਂ ਦਿੱਤੀ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+              ml: "ശബ്ദം കേട്ടില്ല. വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+              bho: "आवाज ना सुनाइल। फेर बोलीं चाहे नीचे लिखीं।",
+              or: "କଥା ଶୁଣାଗଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+            }[activeLang] || "No speech detected. Please try again or type below."
+          );
         }
       }
     };
+    const errMap = {
+      en: {
+        denied: "Microphone permission denied. Allow mic access in browser settings or type below.",
+        noSpeech: "No speech detected. Tap the mic and speak again.",
+        busy: "Microphone is unavailable or busy. Close other apps using the mic or type below.",
+        network: "Network error during voice recognition. Check your connection or type below.",
+        unavailable: "Voice recognition service is unavailable right now. Please type below.",
+        startFail: "Could not start microphone. Please wait a second and try again, or type below.",
+        badAmt: "Please use a valid positive amount.",
+        badName: "Please enter a valid customer name before saving.",
+      },
+      hi: {
+        denied: "माइक की अनुमति नहीं है। ब्राउज़र सेटिंग में माइक चालू करें या नीचे लिखें।",
+        noSpeech: "आवाज़ सुनाई नहीं दी। माइक दबाएँ और फिर बोलें।",
+        busy: "माइक उपलब्ध नहीं है या व्यस्त है। अन्य ऐप बंद करें या नीचे लिखें।",
+        network: "वॉइस पहचान में नेटवर्क त्रुटि। इंटरनेट जांचें या नीचे लिखें।",
+        unavailable: "वॉइस पहचान अभी उपलब्ध नहीं है। कृपया नीचे लिखें।",
+        startFail: "माइक शुरू नहीं हो सका। एक सेकंड बाद फिर प्रयास करें या नीचे लिखें।",
+        badAmt: "कृपया सही सकारात्मक राशि दर्ज करें।",
+        badName: "सेव करने से पहले कृपया सही ग्राहक नाम दर्ज करें।",
+      },
+      mr: {
+        denied: "माइक परवानगी नाकारली. ब्राउझर सेटिंगमध्ये माइक सुरू करा किंवा खाली लिहा.",
+        noSpeech: "आवाज ऐकू आला नाही. माइक दाबून पुन्हा बोला.",
+        busy: "माइक व्यस्त किंवा अनुपलब्ध आहे. इतर ॲप बंद करा किंवा खाली लिहा.",
+        network: "व्हॉइस ओळखण्यात नेटवर्क त्रुटी. कनेक्शन तपासा किंवा खाली लिहा.",
+        unavailable: "व्हॉइस ओळख सेवा सध्या उपलब्ध नाही. कृपया खाली लिहा.",
+        startFail: "माइक सुरू करता आला नाही. थोड्या वेळाने पुन्हा प्रयत्न करा किंवा खाली लिहा.",
+        badAmt: "कृपया वैध सकारात्मक रक्कम टाका.",
+        badName: "जतन करण्यापूर्वी कृपया ग्राहकाचे वैध नाव टाका.",
+      },
+      gu: {
+        denied: "માઇક પરવાનગી નથી. બ્રાઉઝર સેટિંગમાં માઇક ચાલુ કરો અથવા નીચે લખો.",
+        noSpeech: "અવાજ સંભળાયો નહીં. માઇક દબાવીને ફરી બોલો.",
+        busy: "માઇક વ્યસ્ત કે ઉપલબ્ધ નથી. બીજી એપ બંધ કરો અથવા નીચે લખો.",
+        network: "વોઇસ ઓળખમાં નેટવર્ક ખામી. કનેક્શન તપાસો અથવા નીચે લખો.",
+        unavailable: "વોઇસ ઓળખ સેવા હાલમાં ઉપલબ્ધ નથી. નીચે લખો.",
+        startFail: "માઇક શરૂ થઈ શક્યું નહીં. એક સેકન્ડ પછી ફરી પ્રયાસ કરો અથવા નીચે લખો.",
+        badAmt: "કૃપા કરીને સાચી હકારાત્મક રકમ દાખલ કરો.",
+        badName: "સેવ કરતા પહેલા ગ્રાહકનું સાચું નામ દાખલ કરો.",
+      },
+      bn: {
+        denied: "মাইক অনুমতি নেই। ব্রাউজার সেটিংস থেকে চালু করুন বা নিচে লিখুন।",
+        noSpeech: "কোনো কথা শোনা যায়নি। মাইক চেপে আবার বলুন।",
+        busy: "মাইক এখন ব্যস্ত বা পাওয়া যাচ্ছে না। অন্য অ্যাপ বন্ধ করুন বা নিচে লিখুন।",
+        network: "ভয়েস চিনতে নেটওয়ার্ক সমস্যা। সংযোগ দেখুন বা নিচে লিখুন।",
+        unavailable: "ভয়েস সেবা এখন পাওয়া যাচ্ছে না। অনুগ্রহ করে নিচে লিখুন।",
+        startFail: "মাইক চালু করা যায়নি। একটু পরে আবার চেষ্টা করুন বা নিচে লিখুন।",
+        badAmt: "অনুগ্রহ করে সঠিক পরিমাণ লিখুন।",
+        badName: "সেভ করার আগে সঠিক গ্রাহকের নাম লিখুন।",
+      },
+      te: {
+        denied: "మైక్ అనుమతి లేదు. బ్రౌజర్ సెట్టింగ్స్‌లో మైక్ అనుమతించండి లేదా క్రింద టైప్ చేయండి.",
+        noSpeech: "మాట వినిపించలేదు. మైక్ నొక్కి మళ్ళీ మాట్లాడండి.",
+        busy: "మైక్ బిజీగా ఉంది లేదా అందుబాటులో లేదు. ఇతర యాప్స్ మూసివేయండి లేదా క్రింద టైప్ చేయండి.",
+        network: "వాయిస్ గుర్తింపులో నెట్‌వర్క్ లోపం. కనెక్షన్ తనిఖీ చేయండి లేదా క్రింద టైప్ చేయండి.",
+        unavailable: "వాయిస్ సేవ ఇప్పుడు అందుబాటులో లేదు. క్రింద టైప్ చేయండి.",
+        startFail: "మైక్ ప్రారంభం కాలేదు. ఒక్క సెకను తర్వాత ప్రయత్నించండి లేదా క్రింద టైప్ చేయండి.",
+        badAmt: "దయచేసి సరైన ధనాత్మక మొత్తం నమోదు చేయండి.",
+        badName: "సేవ్ చేసే ముందు సరైన కస్టమర్ పేరు నమోదు చేయండి.",
+      },
+      ta: {
+        denied: "மைக் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்பில் அனுமதிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+        noSpeech: "குரல் கேட்கவில்லை. மைக்கை அழுத்தி மீண்டும் பேசவும்.",
+        busy: "மைக் கிடைக்கவில்லை அல்லது பயன்பாட்டில் உள்ளது. பிற செயலிகளை மூடவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+        network: "குரல் அறிதலில் இணையப் பிழை. இணைப்பைச் சரிபார்க்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+        unavailable: "குரல் சேவை இப்போது கிடைக்கவில்லை. கீழே தட்டச்சு செய்யவும்.",
+        startFail: "மைக்கைத் தொடங்க முடியவில்லை. ஒரு நொடி கழித்து மீண்டும் முயற்சிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+        badAmt: "சரியான நேர்மறைத் தொகையை உள்ளிடவும்.",
+        badName: "சேமிக்கும் முன் சரியான வாடிக்கையாளர் பெயரை உள்ளிடவும்.",
+      },
+      kn: {
+        denied: "ಮೈಕ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್‌ನಲ್ಲಿ ಅನುಮತಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        noSpeech: "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ಮೈಕ್ ಒತ್ತಿ ಮತ್ತೆ ಮಾತನಾಡಿ.",
+        busy: "ಮೈಕ್ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ ಕಾರ್ಯನಿರತವಾಗಿದೆ. ಇತರ ಆ್ಯಪ್ ಮುಚ್ಚಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        network: "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆಯಲ್ಲಿ ನೆಟ್‌ವರ್ಕ್ ದೋಷ. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        unavailable: "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಸೇವೆ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        startFail: "ಮೈಕ್ ಪ್ರಾರಂಭಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಒಂದು ಕ್ಷಣ ಕಾಯಿರಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        badAmt: "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಧನಾತ್ಮಕ ಮೊತ್ತ ನಮೂದಿಸಿ.",
+        badName: "ಉಳಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ಮಾನ್ಯ ಗ್ರಾಹಕರ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.",
+      },
+      pa: {
+        denied: "ਮਾਈਕ ਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ। ਬ੍ਰਾਊਜ਼ਰ ਸੈਟਿੰਗ ਵਿੱਚ ਮਾਈਕ ਚਾਲੂ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+        noSpeech: "ਆਵਾਜ਼ ਸੁਣਾਈ ਨਹੀਂ ਦਿੱਤੀ। ਮਾਈਕ ਦਬਾ ਕੇ ਮੁੜ ਬੋਲੋ।",
+        busy: "ਮਾਈਕ ਵਿਅਸਤ ਜਾਂ ਉਪਲਬਧ ਨਹੀਂ। ਹੋਰ ਐਪਾਂ ਬੰਦ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+        network: "ਆਵਾਜ਼ ਪਛਾਣ ਵਿੱਚ ਨੈੱਟਵਰਕ ਗਲਤੀ। ਇੰਟਰਨੈੱਟ ਜਾਂਚੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+        unavailable: "ਆਵਾਜ਼ ਸੇਵਾ ਇਸ ਵੇਲੇ ਉਪਲਬਧ ਨਹੀਂ। ਕਿਰਪਾ ਕਰਕੇ ਹੇਠਾਂ ਲਿਖੋ।",
+        startFail: "ਮਾਈਕ ਸ਼ੁਰੂ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਇੱਕ ਪਲ ਰੁਕ ਕੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+        badAmt: "ਕਿਰਪਾ ਕਰਕੇ ਸਹੀ ਰਕਮ ਲਿਖੋ।",
+        badName: "ਸੇਵ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਹੀ ਗਾਹਕ ਦਾ ਨਾਮ ਲਿਖੋ।",
+      },
+      ml: {
+        denied: "മൈക്ക് അനുമതി നിഷേധിച്ചു. ബ്രൗസർ ക്രമീകരണത്തിൽ അനുവദിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+        noSpeech: "ശബ്ദം കേട്ടില്ല. മൈക്ക് അമർത്തി വീണ്ടും സംസാരിക്കുക.",
+        busy: "മൈക്ക് തിരക്കിലോ ലഭ്യമല്ലാത്തതോ ആണ്. മറ്റ് ആപ്പുകൾ അടയ്ക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+        network: "വോയ്സ് തിരിച്ചറിയലിൽ നെറ്റ്‌വർക്ക് പിശക്. കണക്ഷൻ പരിശോധിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+        unavailable: "വോയ്സ് സേവനം ഇപ്പോൾ ലഭ്യമല്ല. ദയവായി താഴെ ടൈപ്പ് ചെയ്യുക.",
+        startFail: "മൈക്ക് തുടങ്ങാനായില്ല. ഒരു നിമിഷം കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+        badAmt: "ശരിയായ തുക നൽകുക.",
+        badName: "സേവ് ചെയ്യുന്നതിന് മുമ്പ് ശരിയായ ഉപഭോക്തൃ പേര് നൽകുക.",
+      },
+      bho: {
+        denied: "माइक के अनुमति नइखे। ब्राउज़र सेटिंग से चालू करीं चाहे नीचे लिखीं।",
+        noSpeech: "आवाज ना सुनाइल। माइक दबा के फेर बोलीं।",
+        busy: "माइक अभी व्यस्त बा। दोसर ऐप बंद करीं चाहे नीचे लिखीं।",
+        network: "आवाज पहचाने में नेटवर्क दिक्कत। कनेक्शन जांचीं चाहे नीचे लिखीं।",
+        unavailable: "आवाज सेवा अभी उपलब्ध नइखे। कृपया नीचे लिखीं।",
+        startFail: "माइक शुरू ना हो सकल। एक सेकंड बाद फिर कोशिश करीं चाहे नीचे लिखीं।",
+        badAmt: "कृपया सही पइसा लिखीं।",
+        badName: "सेव करे से पहिले सही ग्राहक के नाम लिखीं।",
+      },
+      or: {
+        denied: "ମାଇକ୍ ଅନୁମତି ନାହିଁ। ବ୍ରାଉଜର୍ ସେଟିଂରେ ଚାଲୁ କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+        noSpeech: "କଥା ଶୁଣାଗଲା ନାହିଁ। ମାଇକ୍ ଦବାଇ ପୁଣି କୁହନ୍ତୁ।",
+        busy: "ମାଇକ୍ ବ୍ୟସ୍ତ ଅଛି। ଅନ୍ୟ ଆପ୍ ବନ୍ଦ କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+        network: "ଭଏସ୍ ଚିହ୍ନଟରେ ନେଟୱାର୍କ ତ୍ରୁଟି। ସଂଯୋଗ ଯାଞ୍ଚ କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+        unavailable: "ଭଏସ୍ ସେବା ଏବେ ଉପଲବ୍ଧ ନାହିଁ। ଦୟାକରି ତଳେ ଲେଖନ୍ତୁ।",
+        startFail: "ମାଇକ୍ ଆରମ୍ଭ ହୋଇପାରିଲା ନାହିଁ। କିଛି କ୍ଷଣ ପରେ ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+        badAmt: "ଦୟାକରି ସଠିକ୍ ଟଙ୍କା ଲେଖନ୍ତୁ।",
+        badName: "ସେଭ୍ କରିବା ପୂର୍ବରୁ ସଠିକ୍ ଗ୍ରାହକଙ୍କ ନାମ ଲେଖନ୍ତୁ।",
+      },
+    };
+    const eCopy = errMap[activeLang] || errMap.en;
     rec.onerror = (evt) => {
       setListening(false);
       const code = evt?.error;
       if (code === "aborted") return;
       if (code === "not-allowed" || code === "service-not-allowed") {
-        setSpokenBanner("Microphone permission denied. Allow mic access in browser settings or type below.");
+        setSpokenBanner(eCopy.denied);
       } else if (code === "no-speech") {
-        setSpokenBanner("No speech detected. Tap the mic and speak again.");
+        setSpokenBanner(eCopy.noSpeech);
       } else if (code === "audio-capture") {
-        setSpokenBanner("Microphone is unavailable or busy. Close other apps using the mic or type below.");
+        setSpokenBanner(eCopy.busy);
       } else if (code === "network") {
-        setSpokenBanner("Network error during voice recognition. Check your connection or type below.");
+        setSpokenBanner(eCopy.network);
       } else {
-        setSpokenBanner("Voice recognition service is unavailable right now. Please type below.");
+        setSpokenBanner(eCopy.unavailable);
       }
     };
     rec.onend = () => setListening(false);
@@ -259,7 +397,7 @@ export default function SrutikAssistant({
     } catch {
       setListening(false);
       recRef.current = null;
-      setSpokenBanner("Could not start microphone. Please wait a second and try again, or type below.");
+      setSpokenBanner(eCopy.startFail);
     }
   };
   startListeningRef.current = startListening;
@@ -268,16 +406,46 @@ export default function SrutikAssistant({
     const draft = draftOverride || receipt;
     if (!draft || draft.stage !== "preview" || receiptSaving) return;
     const copy = getReceiptCopy(activeLang);
+    const errText = {
+      badAmt: {
+        en: "Please use a valid positive amount.",
+        hi: "कृपया सही सकारात्मक राशि दर्ज करें।",
+        mr: "कृपया वैध सकारात्मक रक्कम टाका.",
+        gu: "કૃપા કરીને સાચી હકારાત્મક રકમ દાખલ કરો.",
+        bn: "অনুগ্রহ করে সঠিক পরিমাণ লিখুন।",
+        te: "దయచేసి సరైన ధనాత్మక మొత్తం నమోదు చేయండి.",
+        ta: "சரியான நேர்மறைத் தொகையை உள்ளிடவும்.",
+        kn: "ದಯವಿಟ್ಟು ಮಾನ್ಯ ಧನಾತ್ಮಕ ಮೊತ್ತ ನಮೂದಿಸಿ.",
+        pa: "ਕਿਰਪਾ ਕਰਕੇ ਸਹੀ ਰਕਮ ਲਿਖੋ।",
+        ml: "ശരിയായ തുക നൽകുക.",
+        bho: "कृपया सही पइसा लिखीं।",
+        or: "ଦୟାକରି ସଠିକ୍ ଟଙ୍କା ଲେଖନ୍ତୁ।",
+      }[activeLang] || "Please use a valid positive amount.",
+      badName: {
+        en: "Please enter a valid customer name before saving.",
+        hi: "सेव करने से पहले कृपया सही ग्राहक नाम दर्ज करें।",
+        mr: "जतन करण्यापूर्वी कृपया ग्राहकाचे वैध नाव टाका.",
+        gu: "સેવ કરતા પહેલા ગ્રાહકનું સાચું નામ દાખલ કરો.",
+        bn: "সেভ করার আগে সঠিক গ্রাহকের নাম লিখুন।",
+        te: "సేవ్ చేసే ముందు సరైన కస్టమర్ పేరు నమోదు చేయండి.",
+        ta: "சேமிக்கும் முன் சரியான வாடிக்கையாளர் பெயரை உள்ளிடவும்.",
+        kn: "ಉಳಿಸುವ ಮೊದಲು ಮಾನ್ಯ ಗ್ರಾಹಕರ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.",
+        pa: "ਸੇਵ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਹੀ ਗਾਹਕ ਦਾ ਨਾਮ ਲਿਖੋ।",
+        ml: "സേവ് ചെയ്യുന്നതിന് മുമ്പ് ശരിയായ ഉപഭോക്തൃ പേര് നൽകുക.",
+        bho: "सेव करे से पहिले सही ग्राहक के नाम लिखीं।",
+        or: "ସେଭ୍ କରିବା ପୂର୍ବରୁ ସଠିକ୍ ଗ୍ରାହକଙ୍କ ନାମ ଲେଖନ୍ତୁ।",
+      }[activeLang] || "Please enter a valid customer name before saving.",
+    };
     const parsedAmount = Number(draft.amount);
     if (!parsedAmount || parsedAmount <= 0) {
-      setReceiptError("Please use a valid positive amount.");
+      setReceiptError(errText.badAmt);
       return;
     }
 
     const isCashbook = draft.type === "cashbook_in" || draft.type === "cashbook_out";
     const trimmedName = (draft.customerName || "").trim();
     if (!isCashbook && !trimmedName) {
-      setReceiptError("Please enter a valid customer name before saving.");
+      setReceiptError(errText.badName);
       return;
     }
     const partyName = isCashbook ? trimmedName || "Cash Entry" : trimmedName;

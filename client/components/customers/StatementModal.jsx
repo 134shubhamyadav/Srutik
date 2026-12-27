@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Printer, Share2, CheckCircle2, FileText } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { useT } from "@/lib/i18n";
 
 function getMonthKey(tx) {
   if (tx.createdAt) {
@@ -19,12 +20,12 @@ function getMonthKey(tx) {
   return "other";
 }
 
-function formatMonthLabel(key) {
-  if (key === "all") return "All Time";
-  if (key === "other") return "Earlier";
+function formatMonthLabel(key, t, lang) {
+  if (key === "all") return t ? t("stmtAllTime", "All Time") : "All Time";
+  if (key === "other") return t ? t("stmtEarlier", "Earlier") : "Earlier";
   const [y, m] = key.split("-").map(Number);
   const d = new Date(y, m - 1, 1);
-  return d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  return d.toLocaleDateString(lang && lang !== "en" ? `${lang}-IN` : "en-IN", { month: "long", year: "numeric" });
 }
 
 export default function StatementModal({
@@ -36,6 +37,7 @@ export default function StatementModal({
   mode = "statement",
   entry = null,
 }) {
+  const { t, lang } = useT();
   const [monthFilter, setMonthFilter] = useState("all");
 
   const monthOptions = useMemo(() => {
@@ -115,7 +117,7 @@ export default function StatementModal({
         `Current Balance Due: ₹${Number(customer.pending || 0).toLocaleString("en-IN")}\n\n` +
         `Thank you for your business!`;
     } else {
-      const periodLabel = formatMonthLabel(monthFilter);
+      const periodLabel = formatMonthLabel(monthFilter, t, lang);
       const lines = statementRows.slice(-8).map(
         (r) =>
           `• ${r.date}: ${r.type === "credit" ? "Dr" : "Cr"} ₹${Number(r.amount).toLocaleString("en-IN")} (${r.note || "-"})`
@@ -163,7 +165,7 @@ export default function StatementModal({
               <div className="flex items-center gap-2 min-w-0">
                 <FileText size={16} className="text-[#4285F4] shrink-0" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {isReceipt ? "Transaction Receipt" : "Customer Statement"}
+                  {isReceipt ? t("stmtReceiptTitle", "Transaction Receipt") : t("stmtTitle", "Customer Statement")}
                 </h3>
               </div>
 
@@ -174,17 +176,17 @@ export default function StatementModal({
                     onChange={(e) => setMonthFilter(e.target.value)}
                     className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none"
                   >
-                    <option value="all">All Time</option>
+                    <option value="all">{t("stmtAllTime", "All Time")}</option>
                     {monthOptions.map((m) => (
                       <option key={m} value={m}>
-                        {formatMonthLabel(m)}
+                        {formatMonthLabel(m, t, lang)}
                       </option>
                     ))}
                   </select>
                 )}
                 <button
                   onClick={onClose}
-                  aria-label="Close modal"
+                  aria-label={t("close", "Close")}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <X size={16} />
@@ -198,22 +200,22 @@ export default function StatementModal({
               <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
                   <p className="text-xs font-bold tracking-normal text-[#4285F4]">
-                    {isReceipt ? "Payment / Credit Receipt" : "Account Ledger Statement"}
+                    {isReceipt ? t("stmtCreditReceiptSub", "Payment / Credit Receipt") : t("stmtLedgerSub", "Account Ledger Statement")}
                   </p>
                   <h2 className="text-xl font-bold font-display text-slate-900 mt-1">
                     {shopName}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Generated {new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    {new Date().toLocaleDateString(lang && lang !== "en" ? `${lang}-IN` : "en-IN", { day: "numeric", month: "short", year: "numeric" })}
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs font-bold tracking-normal text-slate-400">Customer</p>
+                  <p className="text-xs font-bold tracking-normal text-slate-400">{t("voiceCustomer", "Customer")}</p>
                   <p className="text-sm font-bold text-slate-900 mt-0.5">{customer.name}</p>
-                  <p className="text-xs text-slate-500">{customer.phone || "No phone"}</p>
+                  <p className="text-xs text-slate-500">{customer.phone || t("cmdNoPhone", "No phone")}</p>
                   {!isReceipt && (
                     <p className="text-[11px] text-slate-500 mt-1 font-medium">
-                      Period: {formatMonthLabel(monthFilter)}
+                      {t("stmtPeriod", "Period")}: {formatMonthLabel(monthFilter, t, lang)}
                     </p>
                   )}
                 </div>
@@ -224,7 +226,7 @@ export default function StatementModal({
                   <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200">
                     <div>
                       <p className="text-xs font-semibold text-slate-500 tracking-normal">
-                        {entry.type === "payment" ? "Amount Received" : "Credit Issued"}
+                        {entry.type === "payment" ? t("entryTypePayment", "Payment Received") : t("entryTypeCredit", "Credit Given")}
                       </p>
                       <p
                         className={`text-3xl font-bold tabular-nums mt-1 ${
@@ -236,31 +238,31 @@ export default function StatementModal({
                     </div>
                     <div className="text-right">
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                        <CheckCircle2 size={12} /> Recorded
+                        <CheckCircle2 size={12} /> {t("stmtRecorded", "Recorded")}
                       </span>
                       <p className="text-[11px] text-slate-500 mt-2">
-                        Ref #{String(entry.id || "ENTRY").slice(-6).toUpperCase()}
+                        #{String(entry.id || "ENTRY").slice(-6).toUpperCase()}
                       </p>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4 text-xs">
                     <div className="p-3 rounded-xl border border-slate-200">
-                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">Date</p>
+                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">{t("stmtDate", "Date")}</p>
                       <p className="font-bold text-slate-800 mt-1">{entry.date}</p>
                     </div>
                     <div className="p-3 rounded-xl border border-slate-200">
-                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">Mode / Status</p>
+                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">{t("stmtModeStatus", "Mode / Status")}</p>
                       <p className="font-bold text-slate-800 mt-1 uppercase">
-                        {(entry.paymentMethod || entry.paymentMode) || (entry.type === "payment" ? "CASH" : "UDHAAR")} · {entry.status}
+                        {(entry.paymentMethod || entry.paymentMode) || (entry.type === "payment" ? t("modeCash", "CASH") : t("assistantShortCredit", "UDHAAR"))} · {entry.status}
                       </p>
                     </div>
                     <div className="col-span-2 p-3 rounded-xl border border-slate-200">
-                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">Note</p>
+                      <p className="text-slate-400 font-semibold tracking-normal text-[10px]">{t("noteLabel", "Note")}</p>
                       <p className="font-semibold text-slate-800 mt-1">{entry.note || "-"}</p>
                     </div>
                     <div className="col-span-2 p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                      <span className="text-slate-600 font-semibold">Current Balance Due</span>
+                      <span className="text-slate-600 font-semibold">{t("remainingBalance", "Remaining Balance")}</span>
                       <span className="text-sm font-bold tabular-nums text-slate-900">
                         ₹{Number(customer.pending || 0).toLocaleString("en-IN")}
                       </span>
@@ -272,19 +274,19 @@ export default function StatementModal({
                   {/* Summary Tiles */}
                   <div className="grid grid-cols-3 gap-3 my-5">
                     <div className="p-3 rounded-xl bg-red-50/70 border border-red-200/70">
-                      <p className="text-[10px] font-bold tracking-normal text-red-600">Credit Given</p>
+                      <p className="text-[10px] font-bold tracking-normal text-red-600">{t("entryTypeCredit", "Credit Given")}</p>
                       <p className="text-base font-bold tabular-nums text-slate-700 mt-0.5">
                         ₹{totals.totalDebit.toLocaleString("en-IN")}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
-                      <p className="text-[10px] font-bold tracking-normal text-emerald-700">Paid Received</p>
+                      <p className="text-[10px] font-bold tracking-normal text-emerald-700">{t("entryTypePayment", "Payment Received")}</p>
                       <p className="text-base font-bold tabular-nums text-emerald-700 mt-0.5">
                         ₹{totals.totalCredit.toLocaleString("en-IN")}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/70">
-                      <p className="text-[10px] font-bold tracking-normal text-[#4285F4]">Balance Due</p>
+                      <p className="text-[10px] font-bold tracking-normal text-[#4285F4]">{t("remainingBalance", "Balance Due")}</p>
                       <p className="text-base font-bold tabular-nums text-slate-900 mt-0.5">
                         ₹{totals.closing.toLocaleString("en-IN")}
                       </p>
@@ -296,18 +298,18 @@ export default function StatementModal({
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold tracking-normal text-slate-500">
-                          <th className="py-2.5 px-3">Date</th>
-                          <th className="py-2.5 px-3">Particulars</th>
-                          <th className="py-2.5 px-3 text-right">Credit (Dr)</th>
-                          <th className="py-2.5 px-3 text-right">Paid (Cr)</th>
-                          <th className="py-2.5 px-3 text-right">Balance</th>
+                          <th className="py-2.5 px-3">{t("stmtDate", "Date")}</th>
+                          <th className="py-2.5 px-3">{t("stmtParticulars", "Particulars")}</th>
+                          <th className="py-2.5 px-3 text-right">{t("stmtCreditCol", "Credit (Dr)")}</th>
+                          <th className="py-2.5 px-3 text-right">{t("stmtPaidCol", "Paid (Cr)")}</th>
+                          <th className="py-2.5 px-3 text-right">{t("stmtBalanceCol", "Balance")}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {statementRows.length === 0 ? (
                           <tr>
                             <td colSpan={5} className="py-8 text-center text-slate-400">
-                              No transactions for this period.
+                              {t("stmtNoTx", "No transactions for this period.")}
                             </td>
                           </tr>
                         ) : (
@@ -315,7 +317,7 @@ export default function StatementModal({
                             <tr key={row.id} className="border-b border-slate-100 last:border-0">
                               <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">{row.date}</td>
                               <td className="py-2.5 px-3 text-slate-800 font-medium">
-                                {row.note || (row.type === "credit" ? "Credit" : "Payment")}
+                                {row.note || (row.type === "credit" ? t("assistantShortCredit", "Credit") : t("assistantShortPayment", "Payment"))}
                                 {(row.paymentMethod || row.paymentMode) && row.type === "payment" && (
                                   <span className="ml-1.5 text-[10px] uppercase font-bold text-slate-400">
                                     ({row.paymentMethod || row.paymentMode})
@@ -344,13 +346,13 @@ export default function StatementModal({
               <div className="mt-6 pt-5 border-t border-slate-200 flex items-center justify-between gap-4">
                 <div>
                   <p className="text-xs font-bold text-slate-900">
-                    {hasValidUpi ? "Scan to pay via UPI" : "UPI ID not configured"}
+                    {hasValidUpi ? t("stmtScanUpi", "Scan to pay via UPI") : t("stmtNoUpi", "UPI ID not configured")}
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {hasValidUpi ? cleanUpiId : "Add your shop UPI ID in Settings to print a payment QR."}
+                    {hasValidUpi ? cleanUpiId : t("stmtNoUpiHint", "Add your shop UPI ID in Settings to print a payment QR.")}
                   </p>
                   <p className="text-[10px] text-slate-400 mt-2">
-                    Powered by Srutik Digital Ledger
+                    {t("appName", "Srutik")} · {t("digitalKhataTag", "Digital Shop Ledger")}
                   </p>
                 </div>
                 {hasValidUpi && (
@@ -367,13 +369,13 @@ export default function StatementModal({
                 onClick={handlePrint}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity"
               >
-                <Printer size={14} /> Print / Save PDF
+                <Printer size={14} /> {t("stmtPrintPdf", "Print / Save PDF")}
               </button>
               <button
                 onClick={handleShareWhatsApp}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Share2 size={14} /> Share on WhatsApp
+                <Share2 size={14} /> {t("stmtShareWhatsApp", "Share on WhatsApp")}
               </button>
             </div>
           </motion.div>

@@ -455,5 +455,7 @@ export const apiClient = {
     request("/bills/scan", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: 65_000,
+      maxAttempts: 2,
     }),
 };

@@ -3,16 +3,18 @@
 import { useState } from "react";
 import { Download, Smartphone, X, Share } from "lucide-react";
 import { usePWAInstall } from "@/hooks/usePWAInstall";
+import { useT } from "@/lib/i18n";
 
 export default function PWAInstallButton({ compact = false, showAlways = false }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { t } = useT();
   const [showGuide, setShowGuide] = useState(false);
 
   if (isInstalled) {
     if (!showAlways) return null;
     return (
       <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-        <Smartphone size={14} /> Installed on this device
+        <Smartphone size={14} /> {t("pwaInstalled", "Installed on this device")}
       </div>
     );
   }
@@ -36,7 +38,7 @@ export default function PWAInstallButton({ compact = false, showAlways = false }
         }
       >
         <Download size={14} />
-        {isIOS ? "Install on iPhone / iPad" : "Install Srutik App"}
+        {isIOS ? t("pwaInstallIOS", "Install on iPhone / iPad") : t("pwaInstallApp", "Install Srutik App")}
       </button>
 
       {showGuide && (
@@ -50,11 +52,11 @@ export default function PWAInstallButton({ compact = false, showAlways = false }
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-base font-bold font-display text-slate-900 dark:text-white">
-                {isIOS ? "Install on iPhone / iPad" : "Add to Home Screen"}
+                {isIOS ? t("pwaInstallIOS", "Install on iPhone / iPad") : t("pwaAddHome", "Add to Home Screen")}
               </h3>
               <button
                 onClick={() => setShowGuide(false)}
-                aria-label="Close install instructions"
+                aria-label={t("close", "Close")}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X size={16} />
@@ -78,7 +80,7 @@ export default function PWAInstallButton({ compact = false, showAlways = false }
               onClick={() => setShowGuide(false)}
               className="mt-5 w-full rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-2.5 text-sm font-bold cursor-pointer"
             >
-              Got it
+              {t("pwaGotIt", "Got it")}
             </button>
           </div>
         </div>

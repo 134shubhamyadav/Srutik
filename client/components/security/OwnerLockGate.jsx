@@ -5,10 +5,14 @@ import { Lock, Fingerprint, Delete, ShieldCheck, ArrowLeft } from "lucide-react"
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getOwnerUnlockToken } from "@/lib/apiClient";
+import { useT } from "@/lib/i18n";
 
-export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = "Enter your Owner PIN or use Fingerprint / Face ID to view private shop numbers.", children }) {
+export default function OwnerLockGate({ title, subtitle, children }) {
   const router = useRouter();
+  const { t } = useT();
   const { ownerLock, ownerUnlocked, unlockOwnerWithPin, unlockOwnerWithBiometric, activeStaff } = useAuth();
+  const resolvedTitle = title || t("ownerDeskLocked", "Owner Desk Locked");
+  const resolvedSubtitle = subtitle || t("ownerDeskLockSub", "Enter your Owner PIN or use Fingerprint / Face ID to view private shop numbers.");
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,7 +34,7 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
       await unlockOwnerWithPin(value);
       setPin("");
     } catch (err) {
-      setError(err?.message || "Incorrect Owner PIN.");
+      setError(err?.message || t("incorrectPin", "Incorrect Owner PIN."));
       setPin("");
     } finally {
       setBusy(false);
@@ -51,10 +55,10 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
     try {
       await unlockOwnerWithBiometric();
       if (ownerLock?.enabled && !getOwnerUnlockToken()) {
-        setError("Device biometric confirmed — enter your Owner PIN once to verify your session.");
+        setError(t("biometricPinPrompt", "Device biometric confirmed — enter your Owner PIN once to verify your session."));
       }
     } catch (err) {
-      setError(err?.message || "Biometric check failed. Use your PIN instead.");
+      setError(err?.message || t("biometricFailed", "Biometric check failed. Use your PIN instead."));
     } finally {
       setBusy(false);
     }
@@ -70,12 +74,12 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
             type="button"
             onClick={() => router.push("/dashboard")}
             className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
-            aria-label="Back to Home"
+            aria-label={t("backToHome", "Back to Home")}
           >
             <ArrowLeft size={16} />
           </button>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1D4ED8] bg-blue-50 px-2.5 py-1 rounded-full">
-            <ShieldCheck size={13} /> Owner Desk
+            <ShieldCheck size={13} /> {t("ownerModeBadge", "Owner Desk")}
           </span>
         </div>
 
@@ -83,8 +87,8 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
           <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1D4ED8]/10 text-[#1D4ED8] flex items-center justify-center">
             <Lock size={26} />
           </div>
-          <h1 className="text-lg font-bold text-slate-900 font-display">{title}</h1>
-          <p className="text-xs text-slate-500 leading-relaxed">{subtitle}</p>
+          <h1 className="text-lg font-bold text-slate-900 font-display">{resolvedTitle}</h1>
+          <p className="text-xs text-slate-500 leading-relaxed">{resolvedSubtitle}</p>
         </div>
 
         <div className="flex items-center justify-center gap-2.5 py-1">
@@ -150,7 +154,7 @@ export default function OwnerLockGate({ title = "Owner Desk Locked", subtitle = 
           onClick={() => submitPin(pin)}
           className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
         >
-          {busy ? "Checking…" : "Unlock Owner Desk"}
+          {busy ? t("checkingLabel", "Checking…") : t("unlockOwnerDesk", "Unlock Owner Desk")}
         </button>
       </div>
     </div>

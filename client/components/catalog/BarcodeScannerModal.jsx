@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Camera, X, Flashlight, Keyboard, ScanLine, AlertCircle } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
 const SUPPORTED_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"];
 
-export default function BarcodeScannerModal({ open, onClose, onDetected, title = "Scan Barcode / QR" }) {
+export default function BarcodeScannerModal({ open, onClose, onDetected, title }) {
+  const { t } = useT();
+  const resolvedTitle = title || t("scanBarcodeTitle", "Scan Barcode / QR");
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
@@ -158,7 +161,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-label={resolvedTitle}
       className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
@@ -171,8 +174,8 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
               <ScanLine size={17} />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-              <p className="text-[11px] text-slate-500">EAN-13, UPC, Code-128, or product QR</p>
+              <h3 className="text-sm font-bold text-slate-900">{resolvedTitle}</h3>
+              <p className="text-[11px] text-slate-500">{t("scanBarcodeSub", "EAN-13, UPC, Code-128, or product QR")}</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -191,7 +194,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close scanner"
+              aria-label={t("close", "Close")}
               className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
             >
               <X size={16} />
@@ -212,7 +215,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
             <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 px-6 text-center gap-2">
               <Camera size={28} className="text-slate-400" />
               <p className="text-xs font-medium">
-                {detectorSupported ? "Opening camera…" : "Use manual barcode entry below"}
+                {detectorSupported ? t("scanOpeningCam", "Opening camera…") : t("scanUseManual", "Use manual barcode entry below")}
               </p>
             </div>
           )}
@@ -233,7 +236,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
                 type="text"
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
-                placeholder="Type or paste barcode / SKU"
+                placeholder={t("scanTypePlaceholder", "Type or paste barcode / SKU")}
                 autoFocus={!cameraReady}
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
               />
@@ -243,7 +246,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title =
               disabled={!manualCode.trim()}
               className="px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
-              Find Item
+              {t("scanFindItem", "Find Item")}
             </button>
           </form>
         </div>

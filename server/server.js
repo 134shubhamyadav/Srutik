@@ -42,7 +42,7 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "6mb" }));
 app.use(morgan(appConfig.isProduction ? "combined" : "dev"));
 
 app.get("/api/health", (req, res) => {

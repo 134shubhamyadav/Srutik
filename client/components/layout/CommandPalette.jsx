@@ -30,18 +30,18 @@ import { useT } from "@/lib/i18n";
 import { useAuth } from "@/context/AuthContext";
 
 const QUICK_PAGES = [
-  { key: "navHome", label: "Home", subtitle: "Today's cash, credit & shop overview", path: "/dashboard", icon: LayoutGrid },
-  { key: "navCustomers", label: "Customers", subtitle: "Balances, payment plans & follow-ups", path: "/customers", icon: Users },
-  { key: "navSuppliers", label: "Suppliers", subtitle: "Wholesaler purchase bills & payments", path: "/suppliers", icon: Truck },
-  { key: "navCatalog", label: "Rate List", subtitle: "Item price list & daily delivery cards", path: "/catalog", icon: Package },
-  { key: "navAI", label: "Srutik AI", subtitle: "Ask anything in 12 Indian languages", path: "/ai", icon: Sparkles },
-  { key: "billPhoto", label: "Bill Attachment", subtitle: "Read customer or supplier bill photo", path: "/confirm?scan=1", icon: Camera },
-  { key: "navGalla", label: "Daily Cash", subtitle: "Count evening drawer cash, UPI & bank", path: "/galla", icon: Calculator },
-  { key: "navVoice", label: "Voice Entry", subtitle: "Speak entries in 12 Indian languages", path: "/voice", icon: Mic },
-  { key: "navInsights", label: "Reports", subtitle: "Weekly expected cash & payment checks", path: "/insights", icon: BarChart2 },
-  { key: "navReminders", label: "Reminders", subtitle: "Send WhatsApp reminders in local language", path: "/reminders", icon: Bell },
-  { key: "navHistory", label: "Bill History", subtitle: "Restore deleted bills & view edits", path: "/history", icon: History },
-  { key: "navSettings", label: "Settings", subtitle: "Shop language, counter access & UPI ID", path: "/settings", icon: Settings },
+  { key: "navHome", subKey: "cmdSubHome", label: "Home", subtitle: "Today's cash, credit & shop overview", path: "/dashboard", icon: LayoutGrid },
+  { key: "navCustomers", subKey: "cmdSubCustomers", label: "Customers", subtitle: "Balances, payment plans & follow-ups", path: "/customers", icon: Users },
+  { key: "navSuppliers", subKey: "cmdSubSuppliers", label: "Suppliers", subtitle: "Wholesaler purchase bills & payments", path: "/suppliers", icon: Truck },
+  { key: "navCatalog", subKey: "cmdSubCatalog", label: "Rate List", subtitle: "Item price list & daily delivery cards", path: "/catalog", icon: Package },
+  { key: "navAI", subKey: "cmdSubAI", label: "Srutik AI", subtitle: "Ask anything in 12 Indian languages", path: "/ai", icon: Sparkles },
+  { key: "billPhoto", subKey: "cmdSubBill", label: "Bill Attachment", subtitle: "Read customer or supplier bill photo", path: "/confirm?scan=1", icon: Camera },
+  { key: "navGalla", subKey: "cmdSubGalla", label: "Daily Cash", subtitle: "Count evening drawer cash, UPI & bank", path: "/galla", icon: Calculator },
+  { key: "navVoice", subKey: "cmdSubVoice", label: "Voice Entry", subtitle: "Speak entries in 12 Indian languages", path: "/voice", icon: Mic },
+  { key: "navInsights", subKey: "cmdSubInsights", label: "Reports", subtitle: "Weekly expected cash & payment checks", path: "/insights", icon: BarChart2 },
+  { key: "navReminders", subKey: "cmdSubReminders", label: "Reminders", subtitle: "Send WhatsApp reminders in local language", path: "/reminders", icon: Bell },
+  { key: "navHistory", subKey: "cmdSubHistory", label: "Bill History", subtitle: "Restore deleted bills & view edits", path: "/history", icon: History },
+  { key: "navSettings", subKey: "cmdSubSettings", label: "Settings", subtitle: "Shop language, counter access & UPI ID", path: "/settings", icon: Settings },
 ];
 
 export default function CommandPalette({ open, onClose }) {
@@ -81,10 +81,17 @@ export default function CommandPalette({ open, onClose }) {
   const filteredPages = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return QUICK_PAGES;
-    return QUICK_PAGES.filter(
-      (p) => p.label.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q)
-    );
-  }, [query]);
+    return QUICK_PAGES.filter((p) => {
+      const locLabel = t(p.key, p.label).toLowerCase();
+      const locSub = t(p.subKey, p.subtitle).toLowerCase();
+      return (
+        locLabel.includes(q) ||
+        locSub.includes(q) ||
+        p.label.toLowerCase().includes(q) ||
+        p.subtitle.toLowerCase().includes(q)
+      );
+    });
+  }, [query, t]);
 
   const filteredCustomers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -201,7 +208,7 @@ export default function CommandPalette({ open, onClose }) {
                           <p className="text-sm font-semibold text-slate-800">
                             {t(p.key, p.label)}
                           </p>
-                          <p className="text-xs text-slate-400 truncate">{p.subtitle}</p>
+                          <p className="text-xs text-slate-400 truncate">{t(p.subKey, p.subtitle)}</p>
                         </div>
                         <ArrowRight size={14} className="text-slate-300 shrink-0" />
                       </button>

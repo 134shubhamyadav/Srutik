@@ -328,6 +328,7 @@ export default function VoicePage() {
   const speechLangCode = normalizeLangCode(appLang || user?.language || "en");
 
   const t = voiceTranslations[speechLangCode] || voiceTranslations.en;
+  const { t: uiT } = useT();
   const speechLang = getSpeechLocale(speechLangCode);
   const activeLangObj =
     SUPPORTED_LANGUAGES.find((l) => l.code === speechLangCode) || SUPPORTED_LANGUAGES[0];
@@ -946,27 +947,27 @@ export default function VoicePage() {
                   {batchItems.length > 0
                     ? isBatchReady
                       ? t.extracted
-                      : "Needs Clarification"
+                      : uiT("voiceNeedsClarification", "Needs Clarification")
                     : isParsedReady
                     ? t.extracted
                     : parsed.isQuery
-                    ? "Not a Ledger Entry"
+                    ? uiT("voiceNotLedger", "Not a Ledger Entry")
                     : parsed.isMultiEntry
-                    ? "Multiple Entries Detected"
-                    : "Needs Clarification"}
+                    ? uiT("voiceMultipleDetected", "Multiple Entries Detected")
+                    : uiT("voiceNeedsClarification", "Needs Clarification")}
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
                   {batchItems.length > 0
                     ? isBatchReady
                       ? t.subExtracted
-                      : "One or more entries have missing customer, amount, or type. Resolve highlighted cards before saving."
+                      : uiT("voiceEditBeforeSave", "Edit before saving")
                     : isParsedReady
                     ? t.subExtracted
                     : parsed.isQuery
-                    ? "This sounds like a question, not a credit or payment entry. Speak a ledger entry instead."
+                    ? uiT("voiceNotLedger", "Not a Ledger Entry")
                     : parsed.isMultiEntry
-                    ? "Please record one transaction at a time or separate them clearly."
-                    : "Please select the entry type and fill in the missing customer or amount before saving."}
+                    ? uiT("voiceMultipleDetected", "Multiple Entries Detected")
+                    : uiT("voiceEditBeforeSave", "Edit before saving")}
                 </p>
               </>
             )}
@@ -999,9 +1000,9 @@ export default function VoicePage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
                 <Layers size={14} className="text-[#1D4ED8]" />
-                <span>Multiple Entries ({batchItems.length})</span>
+                <span>{uiT("voiceMultipleHeader", "Multiple Entries")} ({batchItems.length})</span>
               </div>
-              <span className="text-[11px] font-semibold text-slate-500">Edit before saving</span>
+              <span className="text-[11px] font-semibold text-slate-500">{uiT("voiceEditBeforeSave", "Edit before saving")}</span>
             </div>
 
             {batchError && (
@@ -1025,11 +1026,11 @@ export default function VoicePage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        Entry #{idx + 1}
+                        {uiT("voiceEntryNum", "Entry #")}{idx + 1}
                       </span>
                       {!itemReady && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
-                          Needs Clarification
+                          {uiT("voiceNeedsClarification", "Needs Clarification")}
                         </span>
                       )}
                     </div>
@@ -1048,7 +1049,7 @@ export default function VoicePage() {
                       aria-label={`Entry ${idx + 1} customer or label`}
                       value={item.customerName}
                       onChange={(e) => updateBatchItem(item.id, { customerName: e.target.value })}
-                      placeholder={item.type?.startsWith("cashbook") ? "Category / Label" : "Customer"}
+                      placeholder={item.type?.startsWith("cashbook") ? uiT("voiceCatLabel", "Category / Label") : uiT("voiceCustomer", "Customer")}
                       className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
                     />
                     <input
@@ -1056,7 +1057,7 @@ export default function VoicePage() {
                       aria-label={`Entry ${idx + 1} amount`}
                       value={item.amount}
                       onChange={(e) => updateBatchItem(item.id, { amount: e.target.value })}
-                      placeholder="₹ Amount"
+                      placeholder={uiT("voiceAmtPlaceholder", "₹ Amount")}
                       className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
@@ -1069,11 +1070,11 @@ export default function VoicePage() {
                         item.type ? "border-slate-200 dark:border-slate-800" : "border-amber-400"
                       }`}
                     >
-                      <option value="" disabled>Select type...</option>
-                      <option value="credit">Udhaar (Credit)</option>
-                      <option value="payment">Jama (Payment)</option>
-                      <option value="cashbook_in">Cash Sale (In)</option>
-                      <option value="cashbook_out">Kharch (Expense)</option>
+                      <option value="" disabled>{uiT("voiceSelectType", "Select type...")}</option>
+                      <option value="credit">{uiT("entryTypeCredit", "Credit")}</option>
+                      <option value="payment">{uiT("entryTypePayment", "Payment")}</option>
+                      <option value="cashbook_in">{uiT("entryTypeCashIn", "Cash In")}</option>
+                      <option value="cashbook_out">{uiT("entryTypeCashOut", "Cash Out")}</option>
                     </select>
                     {item.type !== "credit" ? (
                       <select
@@ -1082,9 +1083,9 @@ export default function VoicePage() {
                         onChange={(e) => updateBatchItem(item.id, { paymentMode: e.target.value })}
                         className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none"
                       >
-                        <option value="cash">Cash</option>
-                        <option value="upi">UPI</option>
-                        <option value="bank">Bank</option>
+                        <option value="cash">{uiT("modeCash", "Cash")}</option>
+                        <option value="upi">{uiT("modeUpi", "UPI")}</option>
+                        <option value="bank">{uiT("modeBank", "Bank")}</option>
                       </select>
                     ) : (
                       <input
@@ -1092,7 +1093,7 @@ export default function VoicePage() {
                         aria-label={`Entry ${idx + 1} note`}
                         value={item.note}
                         onChange={(e) => updateBatchItem(item.id, { note: e.target.value })}
-                        placeholder="Note"
+                        placeholder={uiT("noteLabel", "Note")}
                         className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
                       />
                     )}
@@ -1100,7 +1101,7 @@ export default function VoicePage() {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        {item.type === "payment" ? "Payment Date" : "Entry Date"}
+                        {item.type === "payment" ? uiT("paymentDateLabel", "Payment Date") : uiT("entryDateLabel", "Entry Date")}
                       </label>
                       <input
                         type="date"
@@ -1112,7 +1113,7 @@ export default function VoicePage() {
                     </div>
                     {item.type === "credit" && (
                       <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Due Date</label>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">{uiT("dueDateLabel", "Due Date")}</label>
                         <input
                           type="date"
                           aria-label={`Entry ${idx + 1} due date`}
@@ -1130,7 +1131,7 @@ export default function VoicePage() {
 
             {!isBatchReady && (
               <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                Resolve all highlighted entries (select type, customer name, and amount) to enable saving.
+                {uiT("voiceNeedsClarification", "Needs Clarification")} · {uiT("voiceEditBeforeSave", "Edit before saving")}
               </p>
             )}
 
@@ -1143,7 +1144,7 @@ export default function VoicePage() {
                 }}
                 className="px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
               >
-                <RotateCcw size={15} /> Reset
+                <RotateCcw size={15} /> {uiT("voiceReset", "Reset")}
               </button>
               <button
                 onClick={handleSaveBatch}
@@ -1151,7 +1152,7 @@ export default function VoicePage() {
                 className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Check size={16} />
-                {savingBatch ? "Saving..." : `Save All ${batchItems.length} Entries`}
+                {savingBatch ? uiT("savingText", "Saving...") : `${uiT("voiceSaveAll", "Save All Entries")} (${batchItems.length})`}
               </button>
             </div>
           </motion.div>
@@ -1165,7 +1166,7 @@ export default function VoicePage() {
             className="w-full p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 mb-4"
           >
             <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-bold">Entry Details</span>
+              <span className="font-bold">{uiT("voiceEntryDetails", "Entry Details")}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -1178,7 +1179,7 @@ export default function VoicePage() {
                 }}
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
               >
-                <Volume2 size={14} /> Listen ({activeLangObj.nativeLabel})
+                <Volume2 size={14} /> {uiT("voiceListen", "Listen")} ({activeLangObj.nativeLabel})
               </button>
             </div>
 
@@ -1186,25 +1187,13 @@ export default function VoicePage() {
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-medium text-amber-800 dark:text-amber-200 space-y-1">
                 <p className="font-bold">
                   {parsed.isQuery
-                    ? "Could not save this as a ledger entry."
+                    ? uiT("voiceNotLedger", "Not a Ledger Entry")
                     : parsed.isMultiEntry
-                    ? "Multiple transactions detected in one phrase."
-                    : "Missing or unclear details:"}
+                    ? uiT("voiceMultipleDetected", "Multiple Entries Detected")
+                    : uiT("voiceNeedsClarification", "Needs Clarification")}
                 </p>
-                {!parsed.isQuery && !parsed.isMultiEntry && (
-                  <p>
-                    {[
-                      !parsed.type ? "choose entry type (Udhaar / Jama / Bikri / Kharch)" : null,
-                      !(Number(parsed.amount) > 0) ? "enter a positive amount" : null,
-                      parsed.type && !parsed.type.startsWith("cashbook") && !String(parsed.customer || "").trim()
-                        ? "enter the customer name"
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ") ||
-                      parsed.clarificationMessage ||
-                      "Please double-check all fields before saving."}
-                  </p>
+                {!parsed.isQuery && !parsed.isMultiEntry && parsed.clarificationMessage && (
+                  <p>{parsed.clarificationMessage}</p>
                 )}
               </div>
             )}
@@ -1214,7 +1203,7 @@ export default function VoicePage() {
                 <div className="flex items-center gap-2 min-w-0">
                   <Truck size={15} className="text-red-600 shrink-0" />
                   <span className="text-xs font-semibold text-slate-800 truncate">
-                    Looks like a wholesaler / supplier entry
+                    {uiT("voiceSupplierWarn", "Looks like a wholesaler / supplier entry")}
                   </span>
                 </div>
                 <button
@@ -1222,24 +1211,24 @@ export default function VoicePage() {
                   onClick={() => router.push("/suppliers")}
                   className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
                 >
-                  Open Supplier Khata
+                  {uiT("voiceOpenSupplier", "Open Supplier Ledger")}
                 </button>
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Customer</label>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">{uiT("voiceCustomer", "Customer")}</label>
                 <input
                   type="text"
                   value={parsed.customer}
                   onChange={(e) => setParsed((p) => ({ ...p, customer: e.target.value }))}
-                  placeholder="Name"
+                  placeholder={uiT("enterFullName", "Name")}
                   className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Amount (₹)</label>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">{uiT("amountLabel", "Amount (₹)")}</label>
                 <input
                   type="number"
                   value={parsed.amount}
@@ -1251,19 +1240,19 @@ export default function VoicePage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Entry Type</label>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">{uiT("entryTypeCredit", "Entry Type")}</label>
               <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 {[
-                  { id: "credit", label: "Udhaar" },
-                  { id: "payment", label: "Jama" },
-                  { id: "cashbook_in", label: "Bikri" },
-                  { id: "cashbook_out", label: "Kharch" },
+                  { id: "credit", label: uiT("assistantShortCredit", "Credit") },
+                  { id: "payment", label: uiT("assistantShortPayment", "Payment") },
+                  { id: "cashbook_in", label: uiT("assistantShortCashIn", "Cash In") },
+                  { id: "cashbook_out", label: uiT("assistantShortCashOut", "Expense") },
                 ].map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setParsed((p) => ({ ...p, type: opt.id }))}
-                    className={`py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    className={`py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer truncate px-1 ${
                       parsed.type === opt.id
                         ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
                         : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -1277,12 +1266,12 @@ export default function VoicePage() {
 
             {parsed.type !== "credit" && (
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Payment Mode</label>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">{uiT("paymentModeLabel", "Payment Mode")}</label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: "cash", label: "Cash" },
-                    { id: "upi", label: "UPI" },
-                    { id: "bank", label: "Bank" },
+                    { id: "cash", label: uiT("modeCash", "Cash") },
+                    { id: "upi", label: uiT("modeUpi", "UPI") },
+                    { id: "bank", label: uiT("modeBank", "Bank") },
                   ].map((m) => (
                     <button
                       key={m.id}
@@ -1304,7 +1293,7 @@ export default function VoicePage() {
             <div className={parsed.type === "credit" ? "grid grid-cols-2 gap-3" : ""}>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {parsed.type === "payment" ? "Payment Date" : "Entry Date"}
+                  {parsed.type === "payment" ? uiT("paymentDateLabel", "Payment Date") : uiT("entryDateLabel", "Entry Date")}
                 </label>
                 <input
                   type="date"
@@ -1315,7 +1304,7 @@ export default function VoicePage() {
               </div>
               {parsed.type === "credit" && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Due Date</label>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">{uiT("dueDateLabel", "Due Date")}</label>
                   <input
                     type="date"
                     value={parsed.dueDate}
@@ -1376,7 +1365,7 @@ export default function VoicePage() {
                 onClick={() => parseAndPresent(activeLangObj.samplePhrase)}
                 className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
               >
-                Try {activeLangObj.nativeLabel} example
+                {uiT("voiceTryExample", "Try example")} ({activeLangObj.nativeLabel})
               </button>
               <span className="text-slate-300 dark:text-slate-700">•</span>
               <button
@@ -1384,7 +1373,7 @@ export default function VoicePage() {
                 onClick={() => parseAndPresent(BATCH_EXAMPLE)}
                 className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <Layers size={13} /> Two entries together
+                <Layers size={13} /> {uiT("voiceTwoEntries", "Two entries together")}
               </button>
             </div>
             <button

@@ -11,6 +11,7 @@ import { parseBillTextOCR, verifyBillArithmetic } from "./mlEngine";
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const BILL_SCAN_TIMEOUT_MS = 28_000;
 const DEPRECATED_GEMINI_MODELS = new Set([
   "gemini-1.5-flash",
   "gemini-1.5-pro",
@@ -36,6 +37,53 @@ function getGeminiClient() {
 function resolveGeminiModel() {
   const raw = (process.env.GEMINI_MODEL || "").trim();
   return !raw || DEPRECATED_GEMINI_MODELS.has(raw) ? "gemini-helium" : raw;
+}
+
+export function extractInteractionText(interaction) {
+  if (!interaction || typeof interaction !== "object") return "";
+  if (typeof interaction.output_text === "string" && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const chunks = [];
+  if (Array.isArray(interaction.steps)) {
+    for (const step of interaction.steps) {
+      if (step?.type === "model_output" && Array.isArray(step.content)) {
+        for (const part of step.content) {
+          if (part?.type === "text" && typeof part.text === "string" && part.text.trim()) {
+            chunks.push(part.text);
+          }
+        }
+      }
+    }
+  }
+  if (chunks.length === 0 && Array.isArray(interaction.outputs)) {
+    for (const out of interaction.outputs) {
+      if (out?.type === "text" && typeof out.text === "string" && out.text.trim()) {
+        chunks.push(out.text);
+      }
+    }
+  }
+  return chunks.join("\n").trim();
+}
+
+export function parseBillModelJson(raw) {
+  const cleaned = String(raw || "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  const objMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (!objMatch) {
+    const err = new Error("Could not read clear bill details from this photo. Please try a clearer image.");
+    err.status = 422;
+    throw err;
+  }
+  try {
+    return JSON.parse(objMatch[0]);
+  } catch {
+    const err = new Error("Could not read clear bill details from this photo. Please try a clearer image.");
+    err.status = 422;
+    throw err;
+  }
 }
 
 const BILL_JSON_SCHEMA = {
@@ -84,7 +132,8 @@ export async function scanBillWithAI({ imageBase64 = null, mimeType = "image/jpe
   const cleanText = String(rawText || "").trim();
 
   if (imageBase64) {
-    const cleanMime = String(mimeType || "").toLowerCase().trim();
+    let cleanMime = String(mimeType || "").toLowerCase().trim();
+    if (cleanMime === "image/jpg" || cleanMime === "image/pjpeg") cleanMime = "image/jpeg";
     if (!ALLOWED_IMAGE_MIME.has(cleanMime)) {
       const err = new Error("Only JPG, PNG, or WebP bill images are allowed.");
       err.status = 400;
@@ -112,67 +161,83 @@ export async function scanBillWithAI({ imageBase64 = null, mimeType = "image/jpe
 
     const modelName = resolveGeminiModel();
     const isHelium = modelName.includes("helium");
-    const interaction = await Promise.race([
-      ai.interactions.create({
-        model: modelName,
-        system_instruction: BILL_SYSTEM_INSTRUCTION,
-        input: [
-          {
-            type: "image",
-            mime_type: cleanMime,
-            data: stripped,
-          },
-          {
+    let timeoutHandle = null;
+    try {
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: modelName,
+          system_instruction: BILL_SYSTEM_INSTRUCTION,
+          input: [
+            {
+              type: "image",
+              mime_type: cleanMime,
+              data: stripped,
+            },
+            {
+              type: "text",
+              text:
+                "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present." +
+                (cleanText ? `\nMerchant hint text:\n${cleanText}` : ""),
+            },
+          ],
+          store: false,
+          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+          response_format: {
             type: "text",
-            text:
-              "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present." +
-              (cleanText ? `\nMerchant hint text:\n${cleanText}` : ""),
+            mime_type: "application/json",
+            schema: BILL_JSON_SCHEMA,
           },
-        ],
-        store: false,
-        ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: BILL_JSON_SCHEMA,
-        },
-      }),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Bill scan timed out. Please try a clearer photo.")), 18000)
-      ),
-    ]);
+        }),
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeout(() => {
+            const timeoutErr = new Error("Bill scan timed out. Please try a clearer photo.");
+            timeoutErr.status = 504;
+            reject(timeoutErr);
+          }, BILL_SCAN_TIMEOUT_MS);
+        }),
+      ]);
 
-    const raw = (interaction.output_text || "").trim();
-    const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-    const parsed = JSON.parse(jsonStr);
+      const raw = extractInteractionText(interaction);
+      const parsed = parseBillModelJson(raw);
 
-    const verified = verifyBillArithmetic({
-      items: parsed.items,
-      subtotal: parsed.subtotal,
-      discount: parsed.discount,
-      tax: parsed.tax,
-      grandTotal: parsed.grandTotal,
-    });
+      const verified = verifyBillArithmetic({
+        items: parsed.items,
+        subtotal: parsed.subtotal,
+        discount: parsed.discount,
+        tax: parsed.tax,
+        grandTotal: parsed.grandTotal,
+      });
 
-    const summaryNote = verified.items.length
-      ? `${verified.items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${verified.items.length > 3 ? ` +${verified.items.length - 3} more` : ""}`
-      : (parsed.notes || "").trim();
+      const summaryNote = verified.items.length
+        ? `${verified.items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${verified.items.length > 3 ? ` +${verified.items.length - 3} more` : ""}`
+        : (parsed.notes || "").trim();
 
-    return {
-      partyName: parsed.partyName ? String(parsed.partyName).trim() : null,
-      billNumber: parsed.billNumber ? String(parsed.billNumber).trim() : null,
-      billDate: parsed.billDate ? String(parsed.billDate).trim() : null,
-      gstin: parsed.gstin ? String(parsed.gstin).trim().toUpperCase() : null,
-      detectedLanguages: Array.isArray(parsed.detectedLanguages) && parsed.detectedLanguages.length
-        ? parsed.detectedLanguages
-        : ["Auto"],
-      rawTranscript: parsed.rawTranscript ? String(parsed.rawTranscript).trim() : cleanText,
-      suggestedEntryType: parsed.isSupplierBill ? "cashbook_out" : "credit",
-      source: "gemini-vision",
-      confidence: typeof parsed.confidence === "number" ? Math.min(1, Math.max(0, parsed.confidence)) : 0.9,
-      summaryNote,
-      ...verified,
-    };
+      return {
+        partyName: parsed.partyName ? String(parsed.partyName).trim() : null,
+        billNumber: parsed.billNumber ? String(parsed.billNumber).trim() : null,
+        billDate: parsed.billDate ? String(parsed.billDate).trim() : null,
+        gstin: parsed.gstin ? String(parsed.gstin).trim().toUpperCase() : null,
+        detectedLanguages: Array.isArray(parsed.detectedLanguages) && parsed.detectedLanguages.length
+          ? parsed.detectedLanguages
+          : ["Auto"],
+        rawTranscript: parsed.rawTranscript ? String(parsed.rawTranscript).trim() : cleanText,
+        suggestedEntryType: parsed.isSupplierBill ? "cashbook_out" : "credit",
+        source: "gemini-vision",
+        confidence: typeof parsed.confidence === "number" ? Math.min(1, Math.max(0, parsed.confidence)) : 0.9,
+        summaryNote,
+        ...verified,
+      };
+    } catch (err) {
+      if (cleanText && (!err?.status || err.status >= 500)) {
+        return parseBillTextOCR(cleanText);
+      }
+      if (!err?.status) {
+        err.status = 502;
+      }
+      throw err;
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
   }
 
   if (cleanText) {
