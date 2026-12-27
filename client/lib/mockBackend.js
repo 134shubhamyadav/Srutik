@@ -1,4 +1,4 @@
-// In-memory backend store for AI Studio runtime (when MongoDB is offline).
+// In-memory fallback backend store when MongoDB is offline.
 // Preserves Srutik's exact API shapes, FIFO balance self-healing,
 // multilingual voice parser, risk calculation, receipts, and WhatsApp links.
 
