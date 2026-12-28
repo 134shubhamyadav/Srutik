@@ -4,7 +4,7 @@ const AUTH_ERROR_MESSAGES = {
   en: {
     popupBlocked: "Popup was blocked by your browser. Switching to Google sign-in...",
     popupCancelled: "Google sign-in was cancelled.",
-    unauthorizedDomain: "This app domain is not yet authorized in Firebase Auth settings. Please try again shortly or use Mobile Login.",
+    unauthorizedDomain: "This app domain is not authorized in Firebase Auth settings yet. Add it under Authentication > Settings > Authorized domains.",
     envUnsupported: "This browser does not allow sign-in popups. Trying another sign-in method...",
     operationNotAllowed: "This sign-in method is not enabled in Firebase Authentication yet.",
     invalidApiKey: "Sign-in configuration error. Please check Firebase settings.",
@@ -23,7 +23,7 @@ const AUTH_ERROR_MESSAGES = {
   hi: {
     popupBlocked: "ब्राउज़र ने पॉपअप ब्लॉक कर दिया। गूगल साइन-इन पेज खोला जा रहा है...",
     popupCancelled: "गूगल साइन-इन रद्द कर दिया गया।",
-    unauthorizedDomain: "यह डोमेन अभी Firebase Auth में अधिकृत नहीं है। कृपया मोबाइल लॉगिन आज़माएँ।",
+    unauthorizedDomain: "यह डोमेन अभी Firebase Auth में अधिकृत नहीं है। कृपया इसे Firebase Console के Authorized domains में जोड़ें।",
     envUnsupported: "यह ब्राउज़र पॉपअप की अनुमति नहीं देता। दूसरा तरीका आज़माया जा रहा है...",
     operationNotAllowed: "यह साइन-इन विकल्प अभी Firebase में चालू नहीं है।",
     invalidApiKey: "साइन-इन सेटिंग्स में समस्या है। कृपया कॉन्फ़िगरेशन जांचें।",
@@ -42,7 +42,7 @@ const AUTH_ERROR_MESSAGES = {
   mr: {
     popupBlocked: "ब्राउझरने पॉपअप ब्लॉक केले. गुगल साइन-इन उघडत आहे...",
     popupCancelled: "गुगल साइन-इन रद्द केले.",
-    unauthorizedDomain: "हे डोमेन Firebase Auth मध्ये अधिकृत नाही. कृपया मोबाईल लॉगिन वापरा.",
+    unauthorizedDomain: "हे डोमेन Firebase Auth मध्ये अधिकृत नाही. कृपया ते Authorized domains मध्ये जोडा.",
     envUnsupported: "या ब्राउझरमध्ये पॉपअप चालत नाही. दुसरी पद्धत वापरत आहे...",
     operationNotAllowed: "हा साइन-इन पर्याय Firebase मध्ये अद्याप सुरू नाही.",
     invalidApiKey: "साइन-इन सेटिंग्जमध्ये त्रुटी आहे.",
@@ -61,7 +61,7 @@ const AUTH_ERROR_MESSAGES = {
   gu: {
     popupBlocked: "બ્રાઉઝરે પોપઅપ બ્લોક કર્યું છે. ગૂગલ સાઇન-ઇન ખોલી રહ્યા છીએ...",
     popupCancelled: "ગૂગલ સાઇન-ઇન રદ કરવામાં આવ્યું.",
-    unauthorizedDomain: "આ ડોમેન હજુ Firebase Auth માં અધિકૃત નથી. મોબાઇલ લોગિન અજમાવો.",
+    unauthorizedDomain: "આ ડોમેન હજુ Firebase Auth માં અધિકૃત નથી. કૃપા કરીને તેને Authorized domains માં ઉમેરો.",
     envUnsupported: "આ બ્રાઉઝરમાં પોપઅપ સમર્થિત નથી. બીજી રીત અજમાવી રહ્યા છીએ...",
     operationNotAllowed: "આ સાઇન-ઇન પદ્ધતિ Firebase માં હજુ ચાલુ નથી.",
     invalidApiKey: "સાઇન-ઇન સેટિંગ્સમાં ભૂલ છે.",
@@ -80,7 +80,7 @@ const AUTH_ERROR_MESSAGES = {
   bn: {
     popupBlocked: "ব্রাউজার পপআপ ব্লক করেছে। গুগল সাইন-ইন পেজ খোলা হচ্ছে...",
     popupCancelled: "গুগল সাইন-ইন বাতিল করা হয়েছে।",
-    unauthorizedDomain: "এই ডোমেইনটি এখনও Firebase Auth-এ অনুমোদিত নয়। মোবাইল লগইন ব্যবহার করুন।",
+    unauthorizedDomain: "এই ডোমেইনটি এখনও Firebase Auth-এ অনুমোদিত নয়। অনুগ্রহ করে এটি Authorized domains-এ যোগ করুন।",
     envUnsupported: "এই ব্রাউজারে পপআপ অনুমোদিত নয়। অন্য পদ্ধতি চেষ্টা করা হচ্ছে...",
     operationNotAllowed: "এই সাইন-ইন পদ্ধতি এখনও Firebase-এ চালু করা হয়নি।",
     invalidApiKey: "সাইন-ইন কনফিগারেশনে সমস্যা রয়েছে।",
@@ -99,7 +99,7 @@ const AUTH_ERROR_MESSAGES = {
   te: {
     popupBlocked: "బ్రౌజర్ పాప్-అప్‌ను బ్లాక్ చేసింది. గూగుల్ సైన్-ఇన్ తెరుస్తున్నాము...",
     popupCancelled: "గూగుల్ సైన్-ఇన్ రద్దు చేయబడింది.",
-    unauthorizedDomain: "ఈ డొమైన్ ఇంకా Firebase Auth లో అనుమతించబడలేదు. మొబైల్ లాగిన్ ప్రయత్నించండి.",
+    unauthorizedDomain: "ఈ డొమైన్ ఇంకా Firebase Auth లో అనుమతించబడలేదు. దయచేసి దీన్ని Authorized domains లో జోడించండి.",
     envUnsupported: "ఈ బ్రౌజర్ పాప్-అప్‌లను అనుమతించదు. మరొక విధానం ప్రయత్నిస్తున్నాము...",
     operationNotAllowed: "ఈ సైన్-ఇన్ విధానం Firebase లో ఇంకా ఆన్ చేయబడలేదు.",
     invalidApiKey: "సైన్-ఇన్ సెట్టింగ్స్‌లో లోపం ఉంది.",
@@ -194,7 +194,7 @@ const AUTH_ERROR_MESSAGES = {
   bho: {
     popupBlocked: "ब्राउज़र पॉपअप रोक दिहलस। गूगल साइन-इन खुल रहल बा...",
     popupCancelled: "गूगल साइन-इन रद्द कर दिहल गइल।",
-    unauthorizedDomain: "ई डोमेन अभी Firebase Auth में चालू नइखे। मोबाइल लॉगिन करीं।",
+    unauthorizedDomain: "ई डोमेन अभी Firebase Auth में अधिकृत नइखे। कृपया एकरा के Authorized domains में जोड़ीं।",
     envUnsupported: "एह ब्राउज़र में पॉपअप नइखे चलत। दोसर तरीका से कोशिश होत बा...",
     operationNotAllowed: "ई लॉगिन तरीका अभी Firebase में चालू नइखे।",
     invalidApiKey: "साइन-इन सेटिंग में दिक्कत बा।",
@@ -258,7 +258,10 @@ export function getFirebaseAuthErrorMessage(err, langCode = "en") {
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
     return pack.popupCancelled;
   }
-  if (code === "auth/unauthorized-domain") return pack.unauthorizedDomain;
+  if (code === "auth/unauthorized-domain") {
+    const host = typeof window !== "undefined" && window.location?.hostname ? window.location.hostname : "";
+    return host ? `${pack.unauthorizedDomain} (${host})` : pack.unauthorizedDomain;
+  }
   if (code === "auth/operation-not-supported-in-this-environment") return pack.envUnsupported;
   if (code === "auth/operation-not-allowed") return pack.operationNotAllowed;
   if (code === "auth/invalid-api-key" || code === "auth/app-not-authorized") return pack.invalidApiKey;
@@ -292,15 +295,22 @@ export function getFirebaseAuthErrorMessage(err, langCode = "en") {
     code === "UPSTREAM_WAKING" ||
     code === "UPSTREAM_UNREACHABLE" ||
     err?.isTimeout ||
-    [502, 503, 504].includes(err?.status)
+    [502, 503, 504].includes(err?.status) ||
+    /request failed \(http 50\d\)/i.test(msg)
   ) {
     return pack.serverWaking;
   }
-  if (code === "LOGIN_ERROR" || /unable to complete login right now/i.test(msg)) {
+  if (code === "LOGIN_ERROR") {
+    return `${pack.genericLogin} (${code})`;
+  }
+  if (/unable to complete login right now/i.test(msg)) {
     return pack.genericLogin;
   }
   if (msg && !/^Firebase:\s*Error\s*\(auth\//i.test(msg)) {
     return msg;
+  }
+  if (code && code.startsWith("auth/")) {
+    return `${pack.genericLogin} (${code})`;
   }
   return pack.genericLogin;
 }

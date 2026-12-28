@@ -1,4 +1,5 @@
 import withPWAInit from "@ducanh2912/next-pwa";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -64,4 +65,9 @@ const withPWA = withPWAInit({
   },
 });
 
-export default withPWA(nextConfig);
+export default function config(phase) {
+  return withPWA({
+    ...nextConfig,
+    distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
+  });
+}

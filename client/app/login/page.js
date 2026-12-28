@@ -197,14 +197,20 @@ export default function LoginPage() {
         try {
           await completeGoogleToken(redirectResult.user);
         } catch (err) {
-          if (!cancelled) setError(getFirebaseAuthErrorMessage(err, selectedLang));
+          if (!cancelled) {
+            const activeLang =
+              (typeof window !== "undefined" && localStorage.getItem("srutik_lang")) || selectedLang;
+            setError(getFirebaseAuthErrorMessage(err, activeLang));
+          }
         } finally {
           if (!cancelled) setBusy(false);
         }
       })
       .catch((err) => {
         if (!cancelled && err?.code) {
-          setError(getFirebaseAuthErrorMessage(err, selectedLang));
+          const activeLang =
+            (typeof window !== "undefined" && localStorage.getItem("srutik_lang")) || selectedLang;
+          setError(getFirebaseAuthErrorMessage(err, activeLang));
         }
       });
     return () => {
