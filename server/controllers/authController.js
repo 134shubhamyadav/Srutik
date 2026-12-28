@@ -68,25 +68,28 @@ const signJwt = (user, actor = {}) =>
     { algorithm: "HS256", expiresIn: "30d" }
   );
 
-function setSessionCookie(res, token) {
-  res.cookie("srutik_session", token, {
+function buildSessionCookieOptions(includeMaxAge = false) {
+  const options = {
     httpOnly: true,
     secure: appConfig.isProduction,
     sameSite: appConfig.isProduction ? "none" : "lax",
-    partitioned: appConfig.isProduction ? true : undefined,
-    maxAge: 30 * 24 * 60 * 60 * 1000,
     path: "/",
-  });
+  };
+  if (appConfig.isProduction) {
+    options.partitioned = true;
+  }
+  if (includeMaxAge) {
+    options.maxAge = 30 * 24 * 60 * 60 * 1000;
+  }
+  return options;
+}
+
+function setSessionCookie(res, token) {
+  res.cookie("srutik_session", token, buildSessionCookieOptions(true));
 }
 
 function clearSessionCookie(res) {
-  res.clearCookie("srutik_session", {
-    httpOnly: true,
-    secure: appConfig.isProduction,
-    sameSite: appConfig.isProduction ? "none" : "lax",
-    partitioned: appConfig.isProduction ? true : undefined,
-    path: "/",
-  });
+  res.clearCookie("srutik_session", buildSessionCookieOptions(false));
 }
 
 const userPayload = (user, reqUser = null) => ({
@@ -250,6 +253,8 @@ const verifyToken = async (req, res) => {
                 if (updated) user = updated;
               }
             }
+          } else if (linkErr?.name === "ValidationError" || linkErr?.name === "CastError") {
+            console.warn("[Auth] Skipping optional identity patch:", linkErr?.name);
           } else {
             throw linkErr;
           }
@@ -273,8 +278,8 @@ const verifyToken = async (req, res) => {
           { upsert: true, new: true, setDefaultsOnInsert: true }
         );
       } catch (upsertErr) {
-        if (upsertErr?.code === 11000) {
-          // Concurrent login or pre-existing email/phone/uid index collision — re-fetch the winning user doc
+        if (upsertErr?.code === 11000 || upsertErr?.code === 40) {
+          // Concurrent login, pre-existing index collision, or conflicting update operator — recover cleanly
           const recovered = await findExistingUser();
           if (recovered) {
             user = recovered;
@@ -286,6 +291,8 @@ const verifyToken = async (req, res) => {
                 })
                 .catch(() => null);
             }
+          } else if (upsertErr?.code === 40) {
+            user = await User.create({ firebaseUid: cleanUid, ...onInsertData });
           } else {
             throw upsertErr;
           }
@@ -295,8 +302,19 @@ const verifyToken = async (req, res) => {
       }
     }
 
+    if (!user || !user._id) {
+      user = await findExistingUser();
+    }
+    if (!user || !user._id) {
+      throw new Error("User record could not be loaded after sign-in.");
+    }
+
     const token = signJwt(user, { role: "owner", actorName: user.name || "Owner Desk" });
-    setSessionCookie(res, token);
+    try {
+      setSessionCookie(res, token);
+    } catch (cookieErr) {
+      console.warn("[Auth] Session cookie could not be set:", cookieErr?.message || cookieErr);
+    }
 
     return res.status(200).json({
       success: true,
@@ -313,6 +331,7 @@ const verifyToken = async (req, res) => {
     console.error("[Auth] Verify-token DB step failed:", {
       name: errName,
       code: errCode,
+      codeName: err?.codeName || null,
       keyPattern: err?.keyPattern || null,
       message: errMsg,
     });
@@ -342,9 +361,21 @@ const verifyToken = async (req, res) => {
         message: "An account already exists with this email or mobile number.",
       });
     }
+    let loginErrCode = "LOGIN_ERROR";
+    if (typeof errCode === "number" && Number.isFinite(errCode)) {
+      loginErrCode = `LOGIN_ERROR_DB_${errCode}`;
+    } else if (errName === "ValidationError") {
+      loginErrCode = "LOGIN_ERROR_VALIDATION";
+    } else if (errName === "CastError") {
+      loginErrCode = "LOGIN_ERROR_CAST";
+    } else if (errName === "JsonWebTokenError") {
+      loginErrCode = "LOGIN_ERROR_JWT";
+    } else if (errName === "TypeError") {
+      loginErrCode = "LOGIN_ERROR_TYPE";
+    }
     return res.status(500).json({
       success: false,
-      code: "LOGIN_ERROR",
+      code: loginErrCode,
       message: "Unable to complete login right now. Please try again.",
     });
   }

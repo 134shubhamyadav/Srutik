@@ -204,6 +204,7 @@ async function request(endpoint, options = {}) {
       if (!response.ok) {
         const err = new Error(result.message || `Request failed (HTTP ${response.status})`);
         err.status = response.status;
+        err.code = result.code || null;
         err.isNetworkError = false;
         err.data = result;
         if (response.status === 401) {
@@ -219,7 +220,8 @@ async function request(endpoint, options = {}) {
             window.dispatchEvent(new CustomEvent("srutik:owner-locked"));
           }
         } else if (!silent) {
-          console.error(`[API ${response.status}] ${endpoint} →`, err.message);
+          const codeTag = err.code ? ` (${err.code})` : "";
+          console.error(`[API ${response.status}${codeTag}] ${endpoint} →`, err.message);
         }
         throw err;
       }

@@ -300,7 +300,7 @@ export function getFirebaseAuthErrorMessage(err, langCode = "en") {
   ) {
     return pack.serverWaking;
   }
-  if (code === "LOGIN_ERROR") {
+  if (code === "LOGIN_ERROR" || code.startsWith("LOGIN_ERROR_")) {
     return `${pack.genericLogin} (${code})`;
   }
   if (/unable to complete login right now/i.test(msg)) {
