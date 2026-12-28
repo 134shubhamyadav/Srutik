@@ -55,6 +55,18 @@ const userSchema = new mongoose.Schema(
       maxlength: 60,
       default: null,
     },
+    businessCategory: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: null,
+    },
+    businessSubcategory: {
+      type: String,
+      trim: true,
+      maxlength: 80,
+      default: null,
+    },
     language: {
       type: String,
       enum: SUPPORTED_LANGUAGES,

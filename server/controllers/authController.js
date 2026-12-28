@@ -99,6 +99,8 @@ const userPayload = (user, reqUser = null) => ({
   email: user.email || null,
   shopName: user.shopName || null,
   businessType: user.businessType || null,
+  businessCategory: user.businessCategory || null,
+  businessSubcategory: user.businessSubcategory || null,
   language: user.language || "en",
   profilePhoto: user.profilePhoto || null,
   upiId: user.upiId || null,
@@ -463,7 +465,18 @@ const logout = async (req, res) => {
  * POST /api/auth/complete-onboarding
  */
 const completeOnboarding = async (req, res) => {
-  const { name, shopName, language, businessType, phone, email, profilePhoto, upiId } = req.body || {};
+  const {
+    name,
+    shopName,
+    language,
+    businessType,
+    businessCategory,
+    businessSubcategory,
+    phone,
+    email,
+    profilePhoto,
+    upiId,
+  } = req.body || {};
 
   try {
     const user = await User.findById(req.user.id);
@@ -473,6 +486,8 @@ const completeOnboarding = async (req, res) => {
     const touchingIdentity =
       shopName !== undefined ||
       businessType !== undefined ||
+      businessCategory !== undefined ||
+      businessSubcategory !== undefined ||
       phone !== undefined ||
       email !== undefined ||
       upiId !== undefined ||
@@ -494,6 +509,12 @@ const completeOnboarding = async (req, res) => {
       user.language = normalized;
     }
     if (businessType !== undefined) user.businessType = businessType ? String(businessType).trim().slice(0, 60) : null;
+    if (businessCategory !== undefined) {
+      user.businessCategory = businessCategory ? String(businessCategory).trim().slice(0, 60) : null;
+    }
+    if (businessSubcategory !== undefined) {
+      user.businessSubcategory = businessSubcategory ? String(businessSubcategory).trim().slice(0, 80) : null;
+    }
     if (phone !== undefined) {
       if (phone) {
         const normalizedPhone = normalizeIndianPhoneE164(phone);

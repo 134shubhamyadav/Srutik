@@ -37,6 +37,8 @@ function decodeJwtClaims(jwtToken) {
       phone: decoded.phone || null,
       shopName: decoded.shopName || "Srutik Store",
       businessType: decoded.businessType || null,
+      businessCategory: decoded.businessCategory || null,
+      businessSubcategory: decoded.businessSubcategory || null,
       language: decoded.language || "en",
       upiId: decoded.upiId || null,
       role: decoded.role || "owner",

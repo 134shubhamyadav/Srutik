@@ -340,7 +340,7 @@ router.get("/branches", asyncHandler(async (req, res) => {
   const dateKey = req.query.date || toISTDateKey();
   const { start, end } = getISTDayBounds(dateKey);
   const [owner, savedBranches, customers, dayEntries, gallaDocs] = await Promise.all([
-    User.findById(req.user.id).select("shopName phone upiId").lean(),
+    User.findById(req.user.id).select("shopName phone upiId businessType businessCategory businessSubcategory").lean(),
     ShopBranch.find({ userId: req.user.id, isActive: true }).sort({ isDefault: -1, createdAt: 1 }).lean(),
     Customer.find({ userId: req.user.id, isActive: true }).select("branchId totalOwed").lean(),
     Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } })
@@ -379,6 +379,9 @@ router.get("/branches", asyncHandler(async (req, res) => {
     address: null,
     phone: owner?.phone || null,
     upiId: owner?.upiId || null,
+    businessType: owner?.businessType || null,
+    businessCategory: owner?.businessCategory || null,
+    businessSubcategory: owner?.businessSubcategory || null,
     isDefault: true,
     stats: computeBranchStats("main"),
   };
@@ -409,7 +412,15 @@ router.get("/branches", asyncHandler(async (req, res) => {
 }));
 
 router.post("/branches", requireRole("owner"), asyncHandler(async (req, res) => {
-  const { name, address = null, phone = null, upiId = null } = req.body || {};
+  const {
+    name,
+    address = null,
+    phone = null,
+    upiId = null,
+    businessType = null,
+    businessCategory = null,
+    businessSubcategory = null,
+  } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ success: false, message: "Branch name is required." });
   const normalizedPhone = phone ? normalizeIndianPhone10(phone) : null;
   if (phone && !normalizedPhone) return res.status(400).json({ success: false, message: "Enter a valid 10-digit Indian mobile number." });
@@ -421,6 +432,9 @@ router.post("/branches", requireRole("owner"), asyncHandler(async (req, res) => 
     address: address ? String(address).trim().slice(0, 240) : null,
     phone: normalizedPhone,
     upiId: cleanUpi,
+    businessType: businessType ? String(businessType).trim().slice(0, 60) : null,
+    businessCategory: businessCategory ? String(businessCategory).trim().slice(0, 60) : null,
+    businessSubcategory: businessSubcategory ? String(businessSubcategory).trim().slice(0, 80) : null,
     isDefault: false,
   });
   res.status(201).json({ success: true, data: branch });
@@ -432,7 +446,7 @@ router.patch("/branches/:id", requireRole("owner"), asyncHandler(async (req, res
   }
   const branch = await ShopBranch.findOne({ _id: req.params.id, userId: req.user.id, isActive: true });
   if (!branch) return res.status(404).json({ success: false, message: "Branch not found." });
-  const { name, address, phone, upiId } = req.body || {};
+  const { name, address, phone, upiId, businessType, businessCategory, businessSubcategory } = req.body || {};
   if (name !== undefined && String(name).trim()) branch.name = String(name).trim().slice(0, 120);
   if (address !== undefined) branch.address = address ? String(address).trim().slice(0, 240) : null;
   if (phone !== undefined) branch.phone = phone ? normalizeIndianPhone10(phone) : null;
@@ -440,6 +454,13 @@ router.patch("/branches/:id", requireRole("owner"), asyncHandler(async (req, res
     const clean = upiId ? String(upiId).trim() : null;
     if (clean && !isValidUpiId(clean)) return res.status(400).json({ success: false, message: "Enter a valid UPI ID." });
     branch.upiId = clean;
+  }
+  if (businessType !== undefined) branch.businessType = businessType ? String(businessType).trim().slice(0, 60) : null;
+  if (businessCategory !== undefined) {
+    branch.businessCategory = businessCategory ? String(businessCategory).trim().slice(0, 60) : null;
+  }
+  if (businessSubcategory !== undefined) {
+    branch.businessSubcategory = businessSubcategory ? String(businessSubcategory).trim().slice(0, 80) : null;
   }
   await branch.save();
   res.json({ success: true, data: branch });

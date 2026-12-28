@@ -434,6 +434,8 @@ function buildTokenForUser(user, actorOverrides = {}) {
     phone: user.phone || null,
     shopName: user.shopName || null,
     businessType: user.businessType || null,
+    businessCategory: user.businessCategory || null,
+    businessSubcategory: user.businessSubcategory || null,
     language: user.language || "en",
     upiId: user.upiId || null,
     role: actorOverrides.role || "owner",
@@ -460,6 +462,8 @@ function getAuthContext(request) {
       phone: decoded.phone || null,
       shopName: decoded.shopName || null,
       businessType: decoded.businessType || null,
+      businessCategory: decoded.businessCategory || null,
+      businessSubcategory: decoded.businessSubcategory || null,
       language: decoded.language || "en",
       profilePhoto: null,
       upiId: decoded.upiId || null,
@@ -823,6 +827,8 @@ async function handle(request, { params }) {
           phone,
           shopName: isDemo ? "Srutik Store" : null,
           businessType: "Kirana",
+          businessCategory: "grocery_food",
+          businessSubcategory: "kirana",
           language: "en",
           profilePhoto,
           upiId: null,
@@ -911,6 +917,8 @@ async function handle(request, { params }) {
       const touchingIdentity =
         body.shopName !== undefined ||
         body.businessType !== undefined ||
+        body.businessCategory !== undefined ||
+        body.businessSubcategory !== undefined ||
         body.phone !== undefined ||
         body.email !== undefined ||
         body.upiId !== undefined ||
@@ -925,7 +933,13 @@ async function handle(request, { params }) {
         const validLangs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
         if (validLangs.includes(body.language)) user.language = body.language;
       }
-      if (body.businessType !== undefined) user.businessType = body.businessType;
+      if (body.businessType !== undefined) user.businessType = body.businessType ? String(body.businessType).trim().slice(0, 60) : null;
+      if (body.businessCategory !== undefined) {
+        user.businessCategory = body.businessCategory ? String(body.businessCategory).trim().slice(0, 60) : null;
+      }
+      if (body.businessSubcategory !== undefined) {
+        user.businessSubcategory = body.businessSubcategory ? String(body.businessSubcategory).trim().slice(0, 80) : null;
+      }
       if (body.phone !== undefined) user.phone = body.phone ? normalizeIndianPhone10(body.phone) || String(body.phone).trim() : null;
       if (body.email !== undefined && !user.email && body.email) {
         const cleanEmail = String(body.email).toLowerCase().trim();
@@ -2767,6 +2781,9 @@ async function handle(request, { params }) {
           address: null,
           phone: user.phone || null,
           upiId: user.upiId || null,
+          businessType: user.businessType || null,
+          businessCategory: user.businessCategory || null,
+          businessSubcategory: user.businessSubcategory || null,
           isDefault: true,
           stats: computeStats("main"),
         },
@@ -2793,7 +2810,15 @@ async function handle(request, { params }) {
       if (actor.role !== "owner") {
         return json({ success: false, message: "Only the shop owner can add branches." }, 403);
       }
-      const { name, address = null, phone = null, upiId = null } = await readBody(request);
+      const {
+        name,
+        address = null,
+        phone = null,
+        upiId = null,
+        businessType = null,
+        businessCategory = null,
+        businessSubcategory = null,
+      } = await readBody(request);
       if (!name || !String(name).trim()) return json({ success: false, message: "Branch name is required." }, 400);
       const branch = {
         _id: makeId(),
@@ -2802,6 +2827,9 @@ async function handle(request, { params }) {
         address: address ? String(address).trim().slice(0, 240) : null,
         phone: phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null,
         upiId: upiId && String(upiId).trim() ? String(upiId).trim() : null,
+        businessType: businessType ? String(businessType).trim().slice(0, 60) : null,
+        businessCategory: businessCategory ? String(businessCategory).trim().slice(0, 60) : null,
+        businessSubcategory: businessSubcategory ? String(businessSubcategory).trim().slice(0, 80) : null,
         isDefault: false,
         isActive: true,
         createdAt: new Date().toISOString(),
@@ -2816,11 +2844,18 @@ async function handle(request, { params }) {
 
     if (segments.length === 2 && method === "PATCH") {
       if (actor.role !== "owner") return json({ success: false, message: "Only the shop owner can edit branches." }, 403);
-      const { name, address, phone, upiId } = await readBody(request);
+      const { name, address, phone, upiId, businessType, businessCategory, businessSubcategory } = await readBody(request);
       if (name !== undefined && String(name).trim()) branch.name = String(name).trim().slice(0, 120);
       if (address !== undefined) branch.address = address ? String(address).trim().slice(0, 240) : null;
       if (phone !== undefined) branch.phone = phone ? normalizeIndianPhone10(phone) || String(phone).trim() : null;
       if (upiId !== undefined) branch.upiId = upiId && String(upiId).trim() ? String(upiId).trim() : null;
+      if (businessType !== undefined) branch.businessType = businessType ? String(businessType).trim().slice(0, 60) : null;
+      if (businessCategory !== undefined) {
+        branch.businessCategory = businessCategory ? String(businessCategory).trim().slice(0, 60) : null;
+      }
+      if (businessSubcategory !== undefined) {
+        branch.businessSubcategory = businessSubcategory ? String(businessSubcategory).trim().slice(0, 80) : null;
+      }
       return json({ success: true, data: branch });
     }
 

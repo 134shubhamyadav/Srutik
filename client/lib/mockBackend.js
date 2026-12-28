@@ -215,6 +215,8 @@ export function userPayload(user) {
     email: user.email || null,
     shopName: user.shopName || null,
     businessType: user.businessType || null,
+    businessCategory: user.businessCategory || null,
+    businessSubcategory: user.businessSubcategory || null,
     language: user.language || "en",
     profilePhoto: user.profilePhoto || null,
     upiId: user.upiId || null,

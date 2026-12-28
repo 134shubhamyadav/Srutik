@@ -18,7 +18,9 @@ import { getFirebaseAuthErrorMessage, isIframeContext, shouldFallbackToRedirect 
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import HeroGraphic from "@/components/HeroGraphic";
+import ShopCategoryPicker from "@/components/ShopCategoryPicker";
 import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
+import { getLegacyBusinessType, resolveInitialCategory } from "@/lib/shopCategories";
 
 const ONBOARD_COPY = {
   en: {
@@ -797,6 +799,8 @@ export default function OnboardingPage() {
   const [ownerName, setOwnerName] = useState("");
   const [setupPhone, setSetupPhone] = useState("");
   const [businessType, setBusinessType] = useState("Kirana");
+  const [businessCategory, setBusinessCategory] = useState("grocery_food");
+  const [businessSubcategory, setBusinessSubcategory] = useState("kirana");
   const [language, setLanguage] = useState(() => normalizeLangCode(authLanguage || "en"));
   const [demoAllowedMode, setDemoAllowedMode] = useState(false);
   const O = ONBOARD_COPY[language] || ONBOARD_COPY.en;
@@ -861,7 +865,13 @@ export default function OnboardingPage() {
       if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
         setOwnerName(profile.name || O.defaultOwner);
         setShopName(profile.shopName || "");
-        setBusinessType(profile.businessType || "Kirana");
+        const resolvedCat = resolveInitialCategory(profile);
+        setBusinessCategory(resolvedCat.category || "grocery_food");
+        setBusinessSubcategory(resolvedCat.subcategory || (resolvedCat.category ? "" : "kirana"));
+        setBusinessType(
+          profile.businessType ||
+            getLegacyBusinessType(resolvedCat.category || "grocery_food", resolvedCat.subcategory || "kirana")
+        );
         setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
         if (!hasPickedLanguageRef.current && profile.language) {
           setLanguage(normalizeLangCode(profile.language));
@@ -952,7 +962,13 @@ export default function OnboardingPage() {
         setStep("merchant-setup");
         setOwnerName(user.name || "");
         setShopName(user.shopName || "");
-        setBusinessType(user.businessType || "Kirana");
+        const resolvedCat = resolveInitialCategory(user);
+        setBusinessCategory(resolvedCat.category || "grocery_food");
+        setBusinessSubcategory(resolvedCat.subcategory || (resolvedCat.category ? "" : "kirana"));
+        setBusinessType(
+          user.businessType ||
+            getLegacyBusinessType(resolvedCat.category || "grocery_food", resolvedCat.subcategory || "kirana")
+        );
         setSetupPhone(user.phone ? String(user.phone).replace(/\D/g, "").slice(-10) : "");
         if (!hasPickedLanguageRef.current && user.language) {
           setLanguage(normalizeLangCode(user.language));
@@ -1206,7 +1222,9 @@ export default function OnboardingPage() {
         name: ownerName.trim() || O.defaultOwner,
         shopName: shopName.trim(),
         language: resolvedLanguage,
-        businessType,
+        businessType: getLegacyBusinessType(businessCategory, businessSubcategory) || businessType,
+        businessCategory: businessCategory || null,
+        businessSubcategory: businessSubcategory || null,
         ...(!user?.phone ? { phone: setupPhone } : {}),
       });
       router.replace("/dashboard");
@@ -1601,25 +1619,20 @@ export default function OnboardingPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-2">{O.shopType}</label>
-                  <div className="flex flex-wrap gap-2">
-                    {["Kirana", "Medical", "Tea / Hotel", "Garments", "Dairy", "Other"].map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setBusinessType(type)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                          businessType === type
-                            ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
-                            : "bg-white border-slate-200 text-slate-600"
-                        }`}
-                      >
-                        {O.shopTypes?.[type] || type}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <ShopCategoryPicker
+                  category={businessCategory}
+                  subcategory={businessSubcategory}
+                  lang={language}
+                  required
+                  idPrefix="onboard-shop"
+                  onChange={({ category: nextCat, subcategory: nextSub }) => {
+                    setBusinessCategory(nextCat);
+                    setBusinessSubcategory(nextSub);
+                    if (nextCat) {
+                      setBusinessType(getLegacyBusinessType(nextCat, nextSub));
+                    }
+                  }}
+                />
 
                 <div>
                   <label htmlFor="setup-language-select" className="block text-xs font-bold text-slate-600 mb-1.5">
@@ -1648,7 +1661,12 @@ export default function OnboardingPage() {
 
               <button
                 onClick={completeOnboarding}
-                disabled={!shopName.trim() || (!user?.phone && setupPhone.length !== 10)}
+                disabled={
+                  !shopName.trim() ||
+                  !businessCategory ||
+                  !businessSubcategory ||
+                  (!user?.phone && setupPhone.length !== 10)
+                }
                 className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {O.openMyKhata} <ChevronRight size={16} />

@@ -12,6 +12,13 @@ import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
 import { toISTDateKey } from "@/lib/istDate";
 import { useT } from "@/lib/i18n";
 import { isPlatformBiometricAvailable, registerOwnerBiometric } from "@/lib/ownerLock";
+import ShopCategoryPicker from "@/components/ShopCategoryPicker";
+import {
+  formatShopCategoryLabel,
+  getLegacyBusinessType,
+  getShopCategoryCopy,
+  resolveInitialCategory,
+} from "@/lib/shopCategories";
 
 const SETTINGS_COPY = {
   en: {
@@ -806,6 +813,8 @@ export default function SettingsPage() {
   const [branchName, setBranchName] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
   const [branchUpi, setBranchUpi] = useState("");
+  const [branchCategory, setBranchCategory] = useState("");
+  const [branchSubcategory, setBranchSubcategory] = useState("");
   const [branchError, setBranchError] = useState("");
   const [branchBusy, setBranchBusy] = useState(false);
 
@@ -824,7 +833,10 @@ export default function SettingsPage() {
     phone: "",
     email: "",
     profilePhoto: "",
-    upiId: ""
+    upiId: "",
+    businessType: "",
+    businessCategory: "",
+    businessSubcategory: "",
   });
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -833,6 +845,8 @@ export default function SettingsPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editUpiId, setEditUpiId] = useState("");
   const [editProfilePhoto, setEditProfilePhoto] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editSubcategory, setEditSubcategory] = useState("");
 
   // Sunlight Mode State (light mode is default)
   const [sunlightMode, setSunlightMode] = useState(false);
@@ -841,13 +855,17 @@ export default function SettingsPage() {
   // Sync settings states with authenticated user profile from backend
   useEffect(() => {
     if (user) {
+      const resolvedCat = resolveInitialCategory(user);
       setProfile({
         shopName: user.shopName || "",
         ownerName: user.name || "",
         phone: user.phone || "",
         email: user.email || "",
         profilePhoto: user.profilePhoto || "",
-        upiId: user.upiId || localStorage.getItem("srutik_upi_id") || ""
+        upiId: user.upiId || localStorage.getItem("srutik_upi_id") || "",
+        businessType: user.businessType || "",
+        businessCategory: resolvedCat.category || "",
+        businessSubcategory: resolvedCat.subcategory || "",
       });
     }
   }, [user]);
@@ -920,11 +938,16 @@ export default function SettingsPage() {
         name: branchName.trim(),
         address: branchAddress.trim() || null,
         upiId: branchUpi.trim() || null,
+        businessCategory: branchCategory || null,
+        businessSubcategory: branchSubcategory || null,
+        businessType: branchCategory ? getLegacyBusinessType(branchCategory, branchSubcategory) : null,
       });
       if (res?.success) {
         setBranchName("");
         setBranchAddress("");
         setBranchUpi("");
+        setBranchCategory("");
+        setBranchSubcategory("");
         await refreshBranches?.();
       }
     } catch (err) {
@@ -1045,7 +1068,9 @@ export default function SettingsPage() {
           name: profile.ownerName || user.name || t("shopOwnerRole", "Shop Owner"),
           shopName: profile.shopName || S.myStore,
           language: resolvedLanguage,
-          businessType: user.businessType || "Kirana"
+          businessType: user.businessType || "Kirana",
+          businessCategory: user.businessCategory || profile.businessCategory || null,
+          businessSubcategory: user.businessSubcategory || profile.businessSubcategory || null,
         });
       } catch (err) {
         console.error("Failed to update language on backend:", err.message);
@@ -1056,6 +1081,9 @@ export default function SettingsPage() {
   const handleSaveProfile = async () => {
     if (!editShopName.trim() || !editOwnerName.trim()) return;
     const resolvedLanguage = normalizeLangCode(langCode);
+    const derivedBusinessType = editCategory
+      ? getLegacyBusinessType(editCategory, editSubcategory)
+      : user?.businessType || "Kirana";
 
     const updated = {
       ...profile,
@@ -1063,7 +1091,10 @@ export default function SettingsPage() {
       ownerName: editOwnerName.trim(),
       phone: editPhone.replace(/\D/g, "").slice(0, 10),
       upiId: editUpiId.trim(),
-      profilePhoto: editProfilePhoto
+      profilePhoto: editProfilePhoto,
+      businessType: derivedBusinessType,
+      businessCategory: editCategory || "",
+      businessSubcategory: editSubcategory || "",
     };
 
     setProfile(updated);
@@ -1084,7 +1115,9 @@ export default function SettingsPage() {
           email: user.email || undefined,
           profilePhoto: updated.profilePhoto || undefined,
           upiId: updated.upiId || undefined,
-          businessType: user.businessType || "Kirana"
+          businessType: derivedBusinessType,
+          businessCategory: editCategory || null,
+          businessSubcategory: editSubcategory || null,
         });
       } catch (err) {
         console.error("Failed to update profile on backend:", err.message);
@@ -1092,6 +1125,18 @@ export default function SettingsPage() {
     }
   };
 
+  const catCopy = getShopCategoryCopy(langCode);
+  const openEditProfile = () => {
+    const resolvedCat = resolveInitialCategory(profile);
+    setEditShopName(profile.shopName);
+    setEditOwnerName(profile.ownerName);
+    setEditPhone(String(profile.phone || "").replace(/\D/g, "").slice(-10));
+    setEditUpiId(profile.upiId);
+    setEditProfilePhoto(profile.profilePhoto || "");
+    setEditCategory(resolvedCat.category || "");
+    setEditSubcategory(resolvedCat.subcategory || "");
+    setIsEditingProfile(true);
+  };
   const activeLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode) || SUPPORTED_LANGUAGES[0];
 
   return (
@@ -1124,14 +1169,7 @@ export default function SettingsPage() {
             </div>
             
             <button
-              onClick={() => {
-                setEditShopName(profile.shopName);
-                setEditOwnerName(profile.ownerName);
-                setEditPhone(String(profile.phone || "").replace(/\D/g, "").slice(-10));
-                setEditUpiId(profile.upiId);
-                setEditProfilePhoto(profile.profilePhoto || "");
-                setIsEditingProfile(true);
-              }}
+              onClick={openEditProfile}
               className="px-3.5 py-2 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
             >
               {t("edit", "Edit")}
@@ -1239,11 +1277,25 @@ export default function SettingsPage() {
 
         {/* Shop info */}
         <SettingSection title={t("profileSection", "Shop Profile")}>
-          <SettingRow icon={Store} label={t("shopNameLabel", "Shop Name")} value={profile.shopName || t("notSetLabel", "Not set")} action={() => setIsEditingProfile(true)} color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400" />
-          <SettingRow icon={User} label={t("ownerNameLabel", "Owner Name")} value={profile.ownerName || t("notSetLabel", "Not set")} action={() => setIsEditingProfile(true)} color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" />
+          <SettingRow icon={Store} label={t("shopNameLabel", "Shop Name")} value={profile.shopName || t("notSetLabel", "Not set")} action={openEditProfile} color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400" />
+          <SettingRow
+            icon={Layers}
+            label={catCopy.categoryLabel}
+            value={
+              formatShopCategoryLabel(
+                profile.businessCategory,
+                profile.businessSubcategory,
+                profile.businessType,
+                langCode
+              ) || t("notSetLabel", "Not set")
+            }
+            action={openEditProfile}
+            color="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
+          />
+          <SettingRow icon={User} label={t("ownerNameLabel", "Owner Name")} value={profile.ownerName || t("notSetLabel", "Not set")} action={openEditProfile} color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" />
           {profile.email && <SettingRow icon={Mail} label={t("emailLabel", "Email")} value={profile.email} action={null} color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" />}
-          <SettingRow icon={Phone} label={t("mobileNumberLabel", "Mobile Number")} value={profile.phone || t("notSetLabel", "Not set")} action={() => setIsEditingProfile(true)} color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" />
-          <SettingRow icon={CreditCard} label={t("upiIdLabel", "UPI ID")} value={profile.upiId || t("notSetLabel", "Not set")} action={() => setIsEditingProfile(true)} last color="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400" />
+          <SettingRow icon={Phone} label={t("mobileNumberLabel", "Mobile Number")} value={profile.phone || t("notSetLabel", "Not set")} action={openEditProfile} color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" />
+          <SettingRow icon={CreditCard} label={t("upiIdLabel", "UPI ID")} value={profile.upiId || t("notSetLabel", "Not set")} action={openEditProfile} last color="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400" />
         </SettingSection>
 
         {/* Language (12 Indian languages) */}
@@ -1411,6 +1463,11 @@ export default function SettingsPage() {
                           <Store size={13} className="text-[#1D4ED8] shrink-0" /> {b.name}
                           {b.isDefault && <span className="text-[10px] font-semibold text-slate-400">{S.mainTag}</span>}
                         </p>
+                        {formatShopCategoryLabel(b.businessCategory, b.businessSubcategory, b.businessType, langCode) && (
+                          <p className="text-[10px] font-semibold text-[#1D4ED8] mt-0.5 truncate">
+                            {formatShopCategoryLabel(b.businessCategory, b.businessSubcategory, b.businessType, langCode)}
+                          </p>
+                        )}
                         <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                           {S.duePrefix} ₹{Number(b.stats?.receivable || 0).toLocaleString("en-IN")} · {S.cashTodayPrefix} ₹
                           {Number(b.stats?.todayCashIn || 0).toLocaleString("en-IN")} · {S.upiPrefix} ₹
@@ -1433,7 +1490,7 @@ export default function SettingsPage() {
               </div>
 
               {activeStaff?.role !== "munim" && (
-                <form onSubmit={handleAddBranch} className="pt-2 border-t border-slate-100 space-y-2">
+                <form onSubmit={handleAddBranch} className="pt-2 border-t border-slate-100 space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1450,6 +1507,18 @@ export default function SettingsPage() {
                       className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
+                  <ShopCategoryPicker
+                    category={branchCategory}
+                    subcategory={branchSubcategory}
+                    lang={langCode}
+                    compact
+                    showSearch={false}
+                    idPrefix="new-branch"
+                    onChange={({ category: nextCat, subcategory: nextSub }) => {
+                      setBranchCategory(nextCat);
+                      setBranchSubcategory(nextSub);
+                    }}
+                  />
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
@@ -1645,6 +1714,16 @@ export default function SettingsPage() {
                     className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
                   />
                 </div>
+                <ShopCategoryPicker
+                  category={editCategory}
+                  subcategory={editSubcategory}
+                  lang={langCode}
+                  idPrefix="edit-shop"
+                  onChange={({ category: nextCat, subcategory: nextSub }) => {
+                    setEditCategory(nextCat);
+                    setEditSubcategory(nextSub);
+                  }}
+                />
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">{t("ownerNameLabel", "Owner Name")}</label>
                   <input

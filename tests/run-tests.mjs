@@ -2975,6 +2975,135 @@ test("Server error handling: errorMiddleware/handleError classify DB outages as 
   assert.ok(!serverSrc.includes('callback(new Error("Origin not allowed by CORS policy"))'));
 });
 
+test("Shop categories & subcategories: 12-language taxonomy, search, legacy mapping, and persistence across onboarding & branches", async () => {
+  const mod = await import("../client/lib/shopCategories.js");
+  const {
+    SHOP_CATEGORIES,
+    SHOP_CATEGORY_LABELS,
+    resolveInitialCategory,
+    formatShopCategoryLabel,
+    searchShopSubcategories,
+    isValidCategoryPair,
+  } = mod;
+
+  const SUPPORTED_12 = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  assert.equal(SHOP_CATEGORIES.length, 11, "Must define all 11 primary Indian shopkeeper categories");
+  for (const lang of SUPPORTED_12) {
+    assert.ok(SHOP_CATEGORY_LABELS[lang]?.categoryLabel, `Missing category label copy for ${lang}`);
+  }
+
+  const seenCats = new Set();
+  for (const cat of SHOP_CATEGORIES) {
+    assert.ok(!seenCats.has(cat.id), `Duplicate category id: ${cat.id}`);
+    seenCats.add(cat.id);
+    for (const lang of SUPPORTED_12) {
+      assert.ok(cat.labels[lang], `Missing ${lang} label for category ${cat.id}`);
+    }
+    const seenSubs = new Set();
+    assert.ok(cat.subcategories.length >= 4, `Category ${cat.id} should include multiple subcategories`);
+    for (const sub of cat.subcategories) {
+      assert.ok(!seenSubs.has(sub.id), `Duplicate subcategory id ${sub.id} in ${cat.id}`);
+      seenSubs.add(sub.id);
+    }
+  }
+
+  assert.deepEqual(resolveInitialCategory({ businessType: "Kirana" }), {
+    category: "grocery_food",
+    subcategory: "kirana",
+  });
+  assert.deepEqual(resolveInitialCategory({ businessType: "Stationary" }), {
+    category: "stationery_print",
+    subcategory: "stationery_art",
+  });
+  assert.equal(isValidCategoryPair("stationery_print", "xerox_print"), true);
+  assert.equal(isValidCategoryPair("stationery_print", "kirana"), false);
+
+  const statHits = searchShopSubcategories("stationary", "en");
+  assert.ok(statHits.some((h) => h.subcategoryId === "stationery_art"), "Search must match common 'stationary' spelling");
+  assert.ok(formatShopCategoryLabel("stationery_print", "stationery_art", "", "en").includes("Stationery"));
+
+  // Persist through onboarding & branches fallback routes
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+  let token;
+  let routeMod;
+  try {
+    const loaded = await loadFallbackRoute("shop-categories-persistence");
+    routeMod = loaded.routeMod;
+    const mockMod = loaded.mockMod;
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+    const ownerUser = {
+      _id: "u-cat-owner-1",
+      firebaseUid: "fb-cat-owner-1",
+      name: "Anita Verma",
+      phone: "9876543210",
+      shopName: "Verma Store",
+      businessType: "Kirana",
+      language: "en",
+      onboardingIncomplete: true,
+    };
+    store.users.push(ownerUser);
+    token = mockMod.signSessionToken({
+      id: ownerUser._id,
+      firebaseUid: ownerUser.firebaseUid,
+      role: "owner",
+      actorName: ownerUser.name,
+    });
+
+  const onboardRes = await callRoute(routeMod, "POST", "auth/complete-onboarding", {
+    token,
+    body: {
+      name: "Anita Verma",
+      shopName: "Verma Book Depot",
+      language: "en",
+      businessType: "Stationery & Art Supplies",
+      businessCategory: "stationery_print",
+      businessSubcategory: "stationery_art",
+    },
+  });
+  assert.equal(onboardRes.status, 200);
+  assert.equal(onboardRes.body.data.user.businessCategory, "stationery_print");
+  assert.equal(onboardRes.body.data.user.businessSubcategory, "stationery_art");
+
+  const createBranchRes = await callRoute(routeMod, "POST", "branches", {
+    token,
+    body: {
+      name: "Station Road Xerox",
+      businessType: "Xerox, Print & Cyber Cafe",
+      businessCategory: "stationery_print",
+      businessSubcategory: "xerox_print",
+    },
+  });
+  assert.equal(createBranchRes.status, 201);
+  assert.equal(createBranchRes.body.data.businessCategory, "stationery_print");
+  assert.equal(createBranchRes.body.data.businessSubcategory, "xerox_print");
+
+  const branchesRes = await callRoute(routeMod, "GET", "branches", {
+    token,
+  });
+  assert.equal(branchesRes.status, 200);
+  const main = branchesRes.body.data.branches.find((b) => b.isDefault);
+  const added = branchesRes.body.data.branches.find((b) => b.name === "Station Road Xerox");
+  assert.equal(main.businessCategory, "stationery_print");
+  assert.equal(main.businessSubcategory, "stationery_art");
+  assert.equal(added.businessCategory, "stationery_print");
+  assert.equal(added.businessSubcategory, "xerox_print");
+
+  // UI wiring checks
+  const pageSrc = fs.readFileSync(path.resolve("client/app/page.js"), "utf8");
+  const settingsSrc = fs.readFileSync(path.resolve("client/app/settings/page.js"), "utf8");
+  assert.ok(pageSrc.includes("ShopCategoryPicker") && pageSrc.includes("businessSubcategory"));
+  assert.ok(settingsSrc.includes("ShopCategoryPicker") && settingsSrc.includes("branchSubcategory"));
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });
