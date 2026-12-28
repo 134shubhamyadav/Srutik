@@ -4,8 +4,17 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { ChevronRight, ChevronDown, Globe, Phone, Store, Check, AlertCircle } from "lucide-react";
-import { signInWithPopup, signOut, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
+import {
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  GoogleAuthProvider,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+} from "firebase/auth";
 import { getFirebaseAuth, isDemoAuthAllowed } from "@/lib/firebase";
+import { getFirebaseAuthErrorMessage, isIframeContext, shouldFallbackToRedirect } from "@/lib/authErrors";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import HeroGraphic from "@/components/HeroGraphic";
@@ -816,6 +825,73 @@ export default function OnboardingPage() {
     }
   }, [authLanguage]);
 
+  const resetRecaptchaVerifier = () => {
+    if (typeof window === "undefined") return;
+    if (window.recaptchaVerifier) {
+      try {
+        window.recaptchaVerifier.clear();
+      } catch {
+        // ignore stale verifier cleanup error
+      }
+      window.recaptchaVerifier = null;
+    }
+    const container = document.getElementById("recaptcha-container");
+    if (container) {
+      container.innerHTML = "";
+    }
+  };
+
+  const createRecaptchaVerifier = async (firebaseAuth) => {
+    resetRecaptchaVerifier();
+    const verifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
+    window.recaptchaVerifier = verifier;
+    try {
+      await verifier.render();
+    } catch (renderErr) {
+      resetRecaptchaVerifier();
+      throw renderErr;
+    }
+    return verifier;
+  };
+
+  const finishFirebaseSignIn = async (idToken) => {
+    handlingAuthRef.current = true;
+    try {
+      const profile = await loginWithFirebaseToken(idToken);
+      if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
+        setOwnerName(profile.name || O.defaultOwner);
+        setShopName(profile.shopName || "");
+        setBusinessType(profile.businessType || "Kirana");
+        setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
+        if (!hasPickedLanguageRef.current && profile.language) {
+          setLanguage(normalizeLangCode(profile.language));
+        }
+        setStep("merchant-setup");
+      } else {
+        if (hasPickedLanguageRef.current) {
+          const resolvedLang = normalizeLangCode(language);
+          try {
+            const res = await apiClient.completeOnboarding({ language: resolvedLang });
+            if (typeof window !== "undefined") {
+              localStorage.setItem("srutik_lang", resolvedLang);
+              if (res?.success && res.data?.user) {
+                localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
+              }
+              if (res?.success && res.data?.token) {
+                localStorage.setItem("srutik_token", res.data.token);
+              }
+            }
+          } catch {
+            // Keep local preference if server sync fails
+          }
+        }
+        router.replace("/dashboard");
+      }
+    } finally {
+      handlingAuthRef.current = false;
+    }
+  };
+
   useEffect(() => {
     if (typeof apiClient.warmUpBackend === "function") {
       apiClient.warmUpBackend();
@@ -825,6 +901,35 @@ export default function OnboardingPage() {
     isDemoAuthAllowed()
       .then((allowed) => setDemoAllowedMode(Boolean(allowed)))
       .catch(() => setDemoAllowedMode(false));
+
+    let cancelled = false;
+    getFirebaseAuth()
+      .then(async (firebaseAuth) => {
+        if (!firebaseAuth || cancelled) return;
+        const redirectResult = await getRedirectResult(firebaseAuth);
+        if (!redirectResult?.user || cancelled) return;
+        setLoadingGoogle(true);
+        try {
+          const idToken = await redirectResult.user.getIdToken();
+          await finishFirebaseSignIn(idToken);
+        } catch (err) {
+          if (!cancelled) {
+            setOtpError(getFirebaseAuthErrorMessage(err, language));
+          }
+        } finally {
+          if (!cancelled) setLoadingGoogle(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err?.code) {
+          setOtpError(getFirebaseAuthErrorMessage(err, language));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      resetRecaptchaVerifier();
+    };
   }, []);
 
   useEffect(() => {
@@ -849,10 +954,10 @@ export default function OnboardingPage() {
           setLanguage(normalizeLangCode(user.language));
         }
       } else {
-        window.location.href = "/dashboard";
+        router.replace("/dashboard");
       }
     }
-  }, [user]);
+  }, [user, router]);
 
   useEffect(() => {
     if (step === "otp-verify" && resendTimer > 0) {
@@ -900,6 +1005,9 @@ export default function OnboardingPage() {
     try {
       setOtpError("");
       setLoadingGoogle(true);
+      if (typeof apiClient.warmUpBackend === "function") {
+        apiClient.warmUpBackend();
+      }
       const firebaseAuth = await getFirebaseAuth();
       if (!firebaseAuth) {
         const demoAllowed = await isDemoAuthAllowed();
@@ -908,45 +1016,20 @@ export default function OnboardingPage() {
       }
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      const result = await signInWithPopup(firebaseAuth, provider);
+      let result;
+      try {
+        result = await signInWithPopup(firebaseAuth, provider);
+      } catch (popupErr) {
+        if (shouldFallbackToRedirect(popupErr) && !isIframeContext()) {
+          await signInWithRedirect(firebaseAuth, provider);
+          return;
+        }
+        throw popupErr;
+      }
       const idToken = await result.user.getIdToken();
-      handlingAuthRef.current = true;
-      const profile = await loginWithFirebaseToken(idToken);
-      if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
-        setOwnerName(profile.name || O.defaultOwner);
-        setShopName(profile.shopName || "");
-        setBusinessType(profile.businessType || "Kirana");
-        setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
-        if (!hasPickedLanguageRef.current && profile.language) {
-          setLanguage(normalizeLangCode(profile.language));
-        }
-        setStep("merchant-setup");
-      } else {
-        if (hasPickedLanguageRef.current) {
-          const resolvedLang = normalizeLangCode(language);
-          try {
-            const res = await apiClient.completeOnboarding({ language: resolvedLang });
-            if (typeof window !== "undefined") {
-              localStorage.setItem("srutik_lang", resolvedLang);
-              if (res?.success && res.data?.user) {
-                localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
-              }
-              if (res?.success && res.data?.token) {
-                localStorage.setItem("srutik_token", res.data.token);
-              }
-            }
-          } catch {
-            // Keep local preference if server sync fails
-          }
-        }
-        window.location.href = "/dashboard";
-      }
+      await finishFirebaseSignIn(idToken);
     } catch (err) {
-      if (err?.code === "auth/popup-closed-by-user" || err?.code === "auth/cancelled-popup-request") {
-        setOtpError(O.errGoogleCancelled);
-      } else {
-        setOtpError(`${O.errLoginFailed} ${err?.message || O.errRetry}`);
-      }
+      setOtpError(getFirebaseAuthErrorMessage(err, language));
     } finally {
       handlingAuthRef.current = false;
       setLoadingGoogle(false);
@@ -967,6 +1050,9 @@ export default function OnboardingPage() {
     setOtpError("");
     setLoadingVerify(true);
     verifiedPhoneCredRef.current = null;
+    if (typeof apiClient.warmUpBackend === "function") {
+      apiClient.warmUpBackend();
+    }
 
     const demoAllowed = process.env.NODE_ENV !== "production" ? await isDemoAuthAllowed() : false;
     const DEMO_NUMBERS =
@@ -1011,22 +1097,15 @@ export default function OnboardingPage() {
         setLoadingVerify(false);
         return;
       }
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.clear();
-        } catch {
-          // ignore stale verifier cleanup error
-        }
-        window.recaptchaVerifier = null;
-      }
-      window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
-      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, window.recaptchaVerifier);
+      const verifier = await createRecaptchaVerifier(firebaseAuth);
+      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, verifier);
       window.confirmationResult = confirmationResult;
       setResendTimer(30);
       setOtp(["", "", "", "", "", ""]);
       setStep("otp-verify");
     } catch (err) {
-      setOtpError(`${O.errSendOtp} ${err?.message || O.errRetry}`);
+      resetRecaptchaVerifier();
+      setOtpError(getFirebaseAuthErrorMessage(err, language));
     } finally {
       setLoadingVerify(false);
     }
@@ -1051,37 +1130,7 @@ export default function OnboardingPage() {
         idToken = await credential.user.getIdToken();
       }
 
-      handlingAuthRef.current = true;
-      const profile = await loginWithFirebaseToken(idToken);
-      if (profile.onboardingIncomplete || (!profile.phone && profile.email)) {
-        setOwnerName(profile.name || "");
-        setShopName(profile.shopName || "");
-        setBusinessType(profile.businessType || "Kirana");
-        setSetupPhone(profile.phone ? String(profile.phone).replace(/\D/g, "").slice(-10) : "");
-        if (!hasPickedLanguageRef.current && profile.language) {
-          setLanguage(normalizeLangCode(profile.language));
-        }
-        setStep("merchant-setup");
-      } else {
-        if (hasPickedLanguageRef.current) {
-          const resolvedLang = normalizeLangCode(language);
-          try {
-            const res = await apiClient.completeOnboarding({ language: resolvedLang });
-            if (typeof window !== "undefined") {
-              localStorage.setItem("srutik_lang", resolvedLang);
-              if (res?.success && res.data?.user) {
-                localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
-              }
-              if (res?.success && res.data?.token) {
-                localStorage.setItem("srutik_token", res.data.token);
-              }
-            }
-          } catch {
-            // Keep local preference if server sync fails
-          }
-        }
-        window.location.href = "/dashboard";
-      }
+      await finishFirebaseSignIn(idToken);
     } catch (err) {
       const code = err?.code || "";
       if (code === "auth/invalid-verification-code" || err?.message === "Invalid test OTP") {
@@ -1098,7 +1147,7 @@ export default function OnboardingPage() {
       } else if (code === "auth/too-many-requests") {
         setOtpError(O.errTooMany);
       } else {
-        setOtpError(`${O.errLoginFailed} ${err?.message || O.errRetry}`);
+        setOtpError(getFirebaseAuthErrorMessage(err, language));
       }
     } finally {
       handlingAuthRef.current = false;
@@ -1131,19 +1180,12 @@ export default function OnboardingPage() {
         setOtpError(O.errOtpMissing);
         return;
       }
-      if (window.recaptchaVerifier) {
-        try {
-          window.recaptchaVerifier.clear();
-        } catch {
-          // ignore stale verifier cleanup error
-        }
-        window.recaptchaVerifier = null;
-      }
-      window.recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, "recaptcha-container", { size: "invisible" });
-      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, window.recaptchaVerifier);
+      const verifier = await createRecaptchaVerifier(firebaseAuth);
+      const confirmationResult = await signInWithPhoneNumber(firebaseAuth, `+91${mobileNumber}`, verifier);
       window.confirmationResult = confirmationResult;
     } catch (err) {
-      setOtpError(`${O.errResendOtp} ${err?.message || O.errRetry}`);
+      resetRecaptchaVerifier();
+      setOtpError(getFirebaseAuthErrorMessage(err, language));
     }
   };
 
@@ -1163,9 +1205,9 @@ export default function OnboardingPage() {
         businessType,
         ...(!user?.phone ? { phone: setupPhone } : {}),
       });
-      window.location.href = "/dashboard";
+      router.replace("/dashboard");
     } catch (err) {
-      setOtpError(`${O.errSaveShop} ${err.message}`);
+      setOtpError(`${O.errSaveShop} ${getFirebaseAuthErrorMessage(err, language)}`);
     }
   };
 

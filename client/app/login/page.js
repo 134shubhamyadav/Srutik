@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Globe } from "lucide-react";
-import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
+import { signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { getFirebaseAuthErrorMessage, isIframeContext, shouldFallbackToRedirect } from "@/lib/authErrors";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient } from "@/lib/apiClient";
 import { SUPPORTED_LANGUAGES, normalizeLangCode } from "@/lib/languages";
@@ -155,12 +156,60 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const L = LOGIN_COPY[selectedLang] || LOGIN_COPY.en;
 
+  const completeGoogleToken = async (fbUser) => {
+    const idToken = await fbUser.getIdToken();
+    const profile = await loginWithFirebaseToken(idToken);
+    if (hasPickedLangRef.current) {
+      const resolvedLang = normalizeLangCode(selectedLang);
+      try {
+        const res = await apiClient.completeOnboarding({ language: resolvedLang });
+        if (typeof window !== "undefined") {
+          localStorage.setItem("srutik_lang", resolvedLang);
+          if (res?.success && res.data?.user) {
+            localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
+          }
+          if (res?.success && res.data?.token) {
+            localStorage.setItem("srutik_token", res.data.token);
+          }
+        }
+        if (changeLanguage) await changeLanguage(resolvedLang);
+      } catch {
+        // Keep local preference if server sync fails
+      }
+    }
+    setStatus(`${L.welcomePrefix} ${fbUser.displayName || profile?.name || L.merchantDefault}`);
+    router.replace(profile?.onboardingIncomplete ? "/" : "/dashboard");
+  };
+
   useEffect(() => {
     if (typeof apiClient.warmUpBackend === "function") {
       apiClient.warmUpBackend();
     } else {
       apiClient.ping();
     }
+    let cancelled = false;
+    getFirebaseAuth()
+      .then(async (firebaseAuth) => {
+        if (!firebaseAuth || cancelled) return;
+        const redirectResult = await getRedirectResult(firebaseAuth);
+        if (!redirectResult?.user || cancelled) return;
+        setBusy(true);
+        try {
+          await completeGoogleToken(redirectResult.user);
+        } catch (err) {
+          if (!cancelled) setError(getFirebaseAuthErrorMessage(err, selectedLang));
+        } finally {
+          if (!cancelled) setBusy(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err?.code) {
+          setError(getFirebaseAuthErrorMessage(err, selectedLang));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -188,6 +237,9 @@ export default function LoginPage() {
     setStatus("");
     setBusy(true);
     try {
+      if (typeof apiClient.warmUpBackend === "function") {
+        apiClient.warmUpBackend();
+      }
       const firebaseAuth = await getFirebaseAuth();
       if (!firebaseAuth) {
         setError(L.googleNotConfigured);
@@ -196,31 +248,19 @@ export default function LoginPage() {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
-      const result = await signInWithPopup(firebaseAuth, provider);
-      const idToken = await result.user.getIdToken();
-      const profile = await loginWithFirebaseToken(idToken);
-      if (hasPickedLangRef.current) {
-        const resolvedLang = normalizeLangCode(selectedLang);
-        try {
-          const res = await apiClient.completeOnboarding({ language: resolvedLang });
-          if (typeof window !== "undefined") {
-            localStorage.setItem("srutik_lang", resolvedLang);
-            if (res?.success && res.data?.user) {
-              localStorage.setItem("merchant_profile", JSON.stringify(res.data.user));
-            }
-            if (res?.success && res.data?.token) {
-              localStorage.setItem("srutik_token", res.data.token);
-            }
-          }
-          if (changeLanguage) await changeLanguage(resolvedLang);
-        } catch {
-          // Keep local preference if server sync fails
+      let result;
+      try {
+        result = await signInWithPopup(firebaseAuth, provider);
+      } catch (popupErr) {
+        if (shouldFallbackToRedirect(popupErr) && !isIframeContext()) {
+          await signInWithRedirect(firebaseAuth, provider);
+          return;
         }
+        throw popupErr;
       }
-      setStatus(`${L.welcomePrefix} ${result.user.displayName || profile?.name || L.merchantDefault}`);
-      router.replace(profile?.onboardingIncomplete ? "/" : "/dashboard");
+      await completeGoogleToken(result.user);
     } catch (err) {
-      setError(err?.message || L.googleFailed);
+      setError(getFirebaseAuthErrorMessage(err, selectedLang));
     } finally {
       setBusy(false);
     }

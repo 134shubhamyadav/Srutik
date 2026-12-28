@@ -150,13 +150,29 @@ const verifyToken = async (req, res) => {
           message: "Authentication service is not configured on the server.",
         });
       }
-      decodedToken = await admin.auth().verifyIdToken(idToken, true);
+      decodedToken = await admin.auth().verifyIdToken(idToken);
     }
   } catch (err) {
-    console.error("[Auth] Token verification failed:", err.message);
+    const errCode = String(err?.code || "");
+    const errMsg = String(err?.message || "");
+    console.error("[Auth] Token verification failed:", errCode || errMsg);
+    if (
+      errCode === "auth/internal-error" ||
+      /ECONNRESET|ETIMEDOUT|ENOTFOUND|network|socket hang up|fetch failed/i.test(errMsg)
+    ) {
+      return res.status(503).json({
+        success: false,
+        code: "UPSTREAM_WAKING",
+        message: "Authentication service is temporarily unreachable. Please try again in a few seconds.",
+      });
+    }
     return res.status(401).json({
       success: false,
-      message: "Authentication failed. Please sign in again.",
+      code: errCode === "auth/id-token-expired" ? "TOKEN_EXPIRED" : "INVALID_TOKEN",
+      message:
+        errCode === "auth/id-token-expired"
+          ? "Sign-in session expired. Please sign in again."
+          : "Authentication failed. Please sign in again.",
     });
   }
 

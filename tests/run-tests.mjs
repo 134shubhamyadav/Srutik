@@ -1493,7 +1493,7 @@ test("Post-review #4: Production demo-token rejection & firebase-config fail-clo
     const fbSrc = fs
       .readFileSync(path.resolve("client/lib/firebase.js"), "utf8")
       .replace('import { initializeApp, getApps } from "firebase/app";', 'const initializeApp = () => ({}); const getApps = () => [];')
-      .replace('import { getAuth } from "firebase/auth";', 'const getAuth = () => ({});');
+      .replace(/import\s*\{[^}]*\}\s*from\s*"firebase\/auth";/, 'const getAuth = () => ({}); const browserLocalPersistence = {}; const setPersistence = () => Promise.resolve();');
     const fbMod = await import(`data:text/javascript;base64,${Buffer.from(fbSrc).toString("base64")}#prod`);
     assert.equal(await fbMod.isDemoAuthAllowed(), false);
   } finally {
@@ -2615,9 +2615,70 @@ test("12-language i18n parity, zero-Hinglish UI, and /customers layout regressio
   }
 });
 
+test("Sign-in resilience: authErrors translates all Firebase/backend codes across 12 languages and auth flows avoid popup/reCAPTCHA/session traps", async () => {
+  const { getFirebaseAuthErrorMessage, shouldFallbackToRedirect } = await import("../client/lib/authErrors.js");
+
+  assert.equal(shouldFallbackToRedirect({ code: "auth/popup-blocked" }), true);
+  assert.equal(shouldFallbackToRedirect({ code: "auth/operation-not-supported-in-this-environment" }), true);
+  assert.equal(shouldFallbackToRedirect({ code: "auth/popup-closed-by-user" }), false);
+
+  const langs = ["en", "hi", "mr", "gu", "bn", "te", "ta", "kn", "pa", "ml", "bho", "or"];
+  const codes = [
+    "auth/popup-blocked",
+    "auth/unauthorized-domain",
+    "auth/invalid-app-credential",
+    "auth/invalid-verification-code",
+    "auth/too-many-requests",
+    "UPSTREAM_WAKING",
+  ];
+  for (const lang of langs) {
+    for (const code of codes) {
+      const msg = getFirebaseAuthErrorMessage({ code }, lang);
+      assert.equal(typeof msg, "string");
+      assert.ok(msg.trim().length > 5 && !msg.includes("Firebase: Error"), `Missing localized message for ${lang}/${code}`);
+    }
+  }
+
+  const pageSrc = fs.readFileSync(path.resolve("client/app/page.js"), "utf8");
+  const loginSrc = fs.readFileSync(path.resolve("client/app/login/page.js"), "utf8");
+  const authCtxSrc = fs.readFileSync(path.resolve("client/context/AuthContext.js"), "utf8");
+  const fbSrc = fs.readFileSync(path.resolve("client/lib/firebase.js"), "utf8");
+  const ctrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
+  const routeSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
+
+  assert.ok(fbSrc.includes("browserLocalPersistence") && fbSrc.includes("setPersistence"), "Firebase client must configure browserLocalPersistence");
+  assert.ok(pageSrc.includes("getRedirectResult") && pageSrc.includes("signInWithRedirect") && pageSrc.includes("resetRecaptchaVerifier"), "Onboarding sign-in must handle redirect fallback and reCAPTCHA cleanup");
+  assert.ok(!pageSrc.includes('window.location.href = "/dashboard"'), "Onboarding must use router.replace('/dashboard') instead of full reload");
+  assert.ok(loginSrc.includes("getRedirectResult") && loginSrc.includes("signInWithRedirect") && loginSrc.includes("shouldFallbackToRedirect"), "Login page must support redirect fallback");
+  assert.ok(authCtxSrc.includes("err?.status === 401 || err?.status === 403"), "AuthContext must only clearSession on 401/403, not transient 502/503");
+  assert.ok(!ctrlSrc.includes("verifyIdToken(idToken, true)") && ctrlSrc.includes("verifyIdToken(idToken)"), "authController must avoid blocking checkRevoked round-trip during sign-in");
+  assert.ok(routeSrc.includes('crypto.createVerify("RSA-SHA256")') && routeSrc.includes("securetoken@system.gserviceaccount.com"), "Dev verify-token fallback must verify Firebase RS256 ID tokens cryptographically");
+});
+
+test("AI task parsing speed: SrutikAssistant routes ledger entries without blocking on askSrutikAI and AI services race providers via Promise.any", () => {
+  const asstSrc = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+  const voicePageSrc = fs.readFileSync(path.resolve("client/app/voice/page.js"), "utf8");
+  const voiceSvcSrc = fs.readFileSync(path.resolve("server/services/voiceService.js"), "utf8");
+  const aiSrvSrc = fs.readFileSync(path.resolve("client/lib/assistantAiServer.js"), "utf8");
+  const asstSvcSrc = fs.readFileSync(path.resolve("server/services/assistantService.js"), "utf8");
+  const extRoutesSrc = fs.readFileSync(path.resolve("server/routes/extendedRoutes.js"), "utf8");
+  const routeSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
+
+  assert.ok(!asstSrc.includes("Promise.all([\n        apiClient.askSrutikAI"), "SrutikAssistant must not block entry preview on parallel askSrutikAI call");
+  assert.ok(asstSrc.includes("apiClient.askSrutikAI(q, useLang, parsed)"), "SrutikAssistant must forward pre-parsed voice object to askSrutikAI");
+  assert.ok(voicePageSrc.includes("localUnambiguous") && voicePageSrc.includes("2_800"), "/voice page must fast-fallback unambiguous local entries within 2.8s");
+
+  // Single concurrent Promise.any wave across Gemini + OpenAI-compatible fallbacks
+  assert.ok(voiceSvcSrc.includes("llmTasks.push(parseWithGemini") && voiceSvcSrc.includes("Groq voice timeout"), "voiceService must race Gemini and Groq concurrently with bounded timeouts");
+  assert.ok(!aiSrvSrc.includes("if (ai) {\n    try {\n      const interaction"), "assistantAiServer must race Gemini and fallbacks in a single Promise.any instead of awaiting Gemini serially");
+  assert.ok(asstSvcSrc.includes("Groq timeout") && asstSvcSrc.includes("Promise.any(tasks)"), "assistantService must race Gemini and fallbacks concurrently with bounded Groq timeout");
+  assert.ok(extRoutesSrc.includes("safePreParsed") && routeSrc.includes("rawPreParsed"), "/ai/chat routes must reuse validated parsedVoice from client");
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });
+
 
 
 

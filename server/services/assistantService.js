@@ -373,25 +373,6 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
 
   const isHelium = String(appConfig.geminiModel || "gemini-helium").includes("helium");
 
-  if (geminiClient) {
-    try {
-      const interaction = await Promise.race([
-        geminiClient.interactions.create({
-          model: appConfig.geminiModel,
-          system_instruction: systemPrompt,
-          input: query,
-          store: false,
-          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini timeout")), 4500)),
-      ]);
-      const text = (interaction.output_text || "").trim();
-      if (text.length > 5) return { answer: text, aiProvider: "gemini" };
-    } catch (err) {
-      console.warn("[AssistantService] Gemini reply failed:", err.message);
-    }
-  }
-
   const openAiCompatible = async ({ apiKey, model, endpoint, source, headers = {} }) => {
     if (!apiKey) throw new Error(`${source} not configured`);
     const res = await fetch(endpoint, {
@@ -409,7 +390,7 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
           { role: "user", content: query },
         ],
       }),
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) throw new Error(`${source} HTTP ${res.status}`);
     const data = await res.json();
@@ -418,27 +399,46 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
     return { answer: text, aiProvider: source };
   };
 
-  const fallbackTasks = [];
+  const tasks = [];
+  if (geminiClient) {
+    tasks.push(
+      Promise.race([
+        geminiClient.interactions.create({
+          model: appConfig.geminiModel,
+          system_instruction: systemPrompt,
+          input: query,
+          store: false,
+          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini timeout")), 3500)),
+      ]).then((interaction) => {
+        const text = (interaction.output_text || "").trim();
+        if (text.length <= 5) throw new Error("gemini empty");
+        return { answer: text, aiProvider: "gemini" };
+      })
+    );
+  }
   if (groqClient) {
-    fallbackTasks.push(
-      groqClient.chat.completions
-        .create({
+    tasks.push(
+      Promise.race([
+        groqClient.chat.completions.create({
           model: appConfig.groqModel,
           temperature: 0.2,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: query },
           ],
-        })
-        .then((completion) => {
-          const text = (completion.choices?.[0]?.message?.content || "").trim();
-          if (text.length <= 5) throw new Error("groq empty");
-          return { answer: text, aiProvider: "groq" };
-        })
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Groq timeout")), 3500)),
+      ]).then((completion) => {
+        const text = (completion.choices?.[0]?.message?.content || "").trim();
+        if (text.length <= 5) throw new Error("groq empty");
+        return { answer: text, aiProvider: "groq" };
+      })
     );
   }
   if (appConfig.openrouterApiKey) {
-    fallbackTasks.push(
+    tasks.push(
       openAiCompatible({
         apiKey: appConfig.openrouterApiKey,
         model: appConfig.openrouterModel,
@@ -449,7 +449,7 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
     );
   }
   if (appConfig.mistralApiKey) {
-    fallbackTasks.push(
+    tasks.push(
       openAiCompatible({
         apiKey: appConfig.mistralApiKey,
         model: appConfig.mistralModel,
@@ -459,9 +459,9 @@ async function generateAiShopReply({ query, lang, baseReply, summary }) {
     );
   }
 
-  if (fallbackTasks.length > 0) {
+  if (tasks.length > 0) {
     try {
-      return await Promise.any(fallbackTasks);
+      return await Promise.any(tasks);
     } catch {
       return null;
     }

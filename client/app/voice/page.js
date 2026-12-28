@@ -441,8 +441,30 @@ export default function VoicePage() {
       };
       let multiItems = null;
 
+      const localBatch = parseVoiceBatchTranscript(trimmed);
+      const localUnambiguous =
+        Array.isArray(localBatch?.items) &&
+        localBatch.items.length > 0 &&
+        localBatch.items.every(
+          (item) =>
+            item &&
+            !item.needsClarification &&
+            !item.isQuery &&
+            Number(item.amount) > 0 &&
+            ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type) &&
+            (item.type.startsWith("cashbook") || Boolean(String(item.customerName || "").trim())) &&
+            Number(item.confidence || 0) >= 0.85
+        );
+
       try {
-        const res = await apiClient.parseVoiceBatch(trimmed, speechLangCode);
+        const res = await (localUnambiguous
+          ? Promise.race([
+              apiClient.parseVoiceBatch(trimmed, speechLangCode),
+              new Promise((resolve) =>
+                setTimeout(() => resolve({ success: true, data: localBatch, _localFastFallback: true }), 2_800)
+              ),
+            ])
+          : apiClient.parseVoiceBatch(trimmed, speechLangCode));
         if (res?.success && res?.data) {
           if (res.data.isBatch && Array.isArray(res.data.items) && res.data.items.length > 1) {
             multiItems = res.data.items;
@@ -451,7 +473,6 @@ export default function VoicePage() {
           }
         }
       } catch {
-        const localBatch = parseVoiceBatchTranscript(trimmed);
         if (localBatch.isBatch && Array.isArray(localBatch.items) && localBatch.items.length > 1) {
           multiItems = localBatch.items;
         } else if (Array.isArray(localBatch.items) && localBatch.items[0]) {

@@ -193,28 +193,6 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
   const modelName = resolveGeminiModel();
   const isHelium = modelName.includes("helium");
 
-  const ai = getGeminiClient();
-  if (ai) {
-    try {
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: modelName,
-          input: prompt,
-          store: false,
-          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
-          response_format: { type: "text", mime_type: "application/json" },
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4500)),
-      ]);
-      const raw = (interaction.output_text || "").trim();
-      const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-      const parsed = normalizeVoiceAiOutput(JSON.parse(jsonStr), cleanText, "gemini", userId);
-      if (parsed) return parsed;
-    } catch (err) {
-      console.warn("[AssistantAiServer] Gemini voice parse failed:", err?.message || err);
-    }
-  }
-
   const providers = [
     {
       source: "groq",
@@ -240,27 +218,55 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
     },
   ].filter((p) => Boolean(p.apiKey));
 
-  if (providers.length > 0) {
+  const tasks = [];
+  const ai = getGeminiClient();
+  if (ai) {
+    tasks.push(
+      (async () => {
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: modelName,
+            input: prompt,
+            store: false,
+            ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+            response_format: { type: "text", mime_type: "application/json" },
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 3000)),
+        ]);
+        const raw = (interaction.output_text || "").trim();
+        const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+        const parsed = normalizeVoiceAiOutput(JSON.parse(jsonStr), cleanText, "gemini", userId);
+        if (!parsed) throw new Error("gemini invalid");
+        return parsed;
+      })()
+    );
+  }
+
+  for (const p of providers) {
+    tasks.push(
+      (async () => {
+        const raw = await callOpenAiCompatibleChat({
+          endpoint: p.endpoint,
+          apiKey: p.apiKey,
+          model: p.model,
+          messages: [{ role: "system", content: prompt }],
+          jsonMode: true,
+          headers: p.headers,
+          timeoutMs: 3000,
+        });
+        if (!raw) throw new Error(`${p.source} empty`);
+        const match = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
+        if (!match) throw new Error(`${p.source} no json`);
+        const parsed = normalizeVoiceAiOutput(JSON.parse(match[0]), cleanText, p.source, userId);
+        if (!parsed) throw new Error(`${p.source} invalid`);
+        return parsed;
+      })()
+    );
+  }
+
+  if (tasks.length > 0) {
     try {
-      return await Promise.any(
-        providers.map(async (p) => {
-          const raw = await callOpenAiCompatibleChat({
-            endpoint: p.endpoint,
-            apiKey: p.apiKey,
-            model: p.model,
-            messages: [{ role: "system", content: prompt }],
-            jsonMode: true,
-            headers: p.headers,
-            timeoutMs: 4500,
-          });
-          if (!raw) throw new Error(`${p.source} empty`);
-          const match = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
-          if (!match) throw new Error(`${p.source} no json`);
-          const parsed = normalizeVoiceAiOutput(JSON.parse(match[0]), cleanText, p.source, userId);
-          if (!parsed) throw new Error(`${p.source} invalid`);
-          return parsed;
-        })
-      );
+      return await Promise.any(tasks);
     } catch {
       // Fall through to deterministic local parser
     }
@@ -301,28 +307,6 @@ export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = 
 
   const modelName = resolveGeminiModel();
   const isHelium = modelName.includes("helium");
-  const ai = getGeminiClient();
-  if (ai) {
-    try {
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: modelName,
-          system_instruction: systemInstruction,
-          input: query,
-          store: false,
-          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 4500)),
-      ]);
-      const text = (interaction.output_text || "").trim();
-      if (text.length > 5) {
-        return { ...baseReply, answer: text, aiProvider: "gemini" };
-      }
-    } catch (err) {
-      console.warn("[AssistantAiServer] Gemini chat reply failed:", err?.message || err);
-    }
-  }
-
   const providers = [
     {
       source: "groq",
@@ -344,24 +328,50 @@ export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = 
     },
   ].filter((p) => Boolean(p.apiKey));
 
-  if (providers.length > 0) {
+  const tasks = [];
+  const ai = getGeminiClient();
+  if (ai) {
+    tasks.push(
+      (async () => {
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: modelName,
+            system_instruction: systemInstruction,
+            input: query,
+            store: false,
+            ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 3500)),
+        ]);
+        const text = (interaction.output_text || "").trim();
+        if (text.length <= 5) throw new Error("gemini empty");
+        return { ...baseReply, answer: text, aiProvider: "gemini" };
+      })()
+    );
+  }
+
+  for (const p of providers) {
+    tasks.push(
+      (async () => {
+        const text = await callOpenAiCompatibleChat({
+          endpoint: p.endpoint,
+          apiKey: p.apiKey,
+          model: p.model,
+          messages: [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: query },
+          ],
+          timeoutMs: 3500,
+        });
+        if (!text || text.length <= 5) throw new Error(`${p.source} empty`);
+        return { ...baseReply, answer: text, aiProvider: p.source };
+      })()
+    );
+  }
+
+  if (tasks.length > 0) {
     try {
-      return await Promise.any(
-        providers.map(async (p) => {
-          const text = await callOpenAiCompatibleChat({
-            endpoint: p.endpoint,
-            apiKey: p.apiKey,
-            model: p.model,
-            messages: [
-              { role: "system", content: systemInstruction },
-              { role: "user", content: query },
-            ],
-            timeoutMs: 4500,
-          });
-          if (!text || text.length <= 5) throw new Error(`${p.source} empty`);
-          return { ...baseReply, answer: text, aiProvider: p.source };
-        })
-      );
+      return await Promise.any(tasks);
     } catch {
       return baseReply;
     }

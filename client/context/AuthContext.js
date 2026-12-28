@@ -533,7 +533,9 @@ export function AuthProvider({ children }) {
       }
       throw new Error(response.message || "Token verification rejected");
     } catch (err) {
-      clearSession();
+      if (err?.status === 401 || err?.status === 403) {
+        clearSession();
+      }
       throw err;
     }
   };

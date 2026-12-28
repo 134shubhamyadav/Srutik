@@ -136,12 +136,15 @@ const normalizeLlmOutput = (parsed, rawText, source) => {
 const parseWithGroq = async (text) => {
   if (!groqClient) return null;
   try {
-    const completion = await groqClient.chat.completions.create({
-      messages: [{ role: "system", content: buildLlmPrompt(text) }],
-      model: appConfig.groqModel,
-      temperature: 0,
-      response_format: { type: "json_object" },
-    });
+    const completion = await Promise.race([
+      groqClient.chat.completions.create({
+        messages: [{ role: "system", content: buildLlmPrompt(text) }],
+        model: appConfig.groqModel,
+        temperature: 0,
+        response_format: { type: "json_object" },
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Groq voice timeout")), 3000)),
+    ]);
     const raw = completion.choices?.[0]?.message?.content || "";
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
     return normalizeLlmOutput(JSON.parse(json), text, "groq");
@@ -164,7 +167,7 @@ const parseWithGemini = async (text) => {
         ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
         response_format: { type: "text", mime_type: "application/json" },
       }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4500)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 3000)),
     ]);
     const raw = (interaction.output_text || "").trim();
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
@@ -195,7 +198,7 @@ const parseWithOpenAICompatible = async ({ text, apiKey, model, endpoint, source
         ...extraHeaders,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(3000),
     });
   };
 
@@ -728,23 +731,24 @@ const processVoiceInput = async (text) => {
     return local;
   }
 
-  const geminiResult = await parseWithGemini(text);
-  if (geminiResult) return geminiResult;
-
-  const fallbackTasks = [];
+  // Single parallel race across all configured AI providers via Promise.any (no serial waterfall)
+  const llmTasks = [];
+  if (geminiClient) {
+    llmTasks.push(parseWithGemini(text).then((r) => (r ? r : Promise.reject(new Error("gemini null")))));
+  }
   if (groqClient) {
-    fallbackTasks.push(parseWithGroq(text).then((r) => (r ? r : Promise.reject(new Error("groq null")))));
+    llmTasks.push(parseWithGroq(text).then((r) => (r ? r : Promise.reject(new Error("groq null")))));
   }
   if (appConfig.openrouterApiKey) {
-    fallbackTasks.push(parseWithOpenRouter(text).then((r) => (r ? r : Promise.reject(new Error("openrouter null")))));
+    llmTasks.push(parseWithOpenRouter(text).then((r) => (r ? r : Promise.reject(new Error("openrouter null")))));
   }
   if (appConfig.mistralApiKey) {
-    fallbackTasks.push(parseWithMistral(text).then((r) => (r ? r : Promise.reject(new Error("mistral null")))));
+    llmTasks.push(parseWithMistral(text).then((r) => (r ? r : Promise.reject(new Error("mistral null")))));
   }
 
-  if (fallbackTasks.length > 0) {
+  if (llmTasks.length > 0) {
     try {
-      return await Promise.any(fallbackTasks);
+      return await Promise.any(llmTasks);
     } catch {
       return local;
     }

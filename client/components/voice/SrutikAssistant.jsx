@@ -652,20 +652,25 @@ export default function SrutikAssistant({
     setSpokenBanner("");
     setReceiptError("");
     try {
-      const [aiRes, voiceRes] = await Promise.all([
-        apiClient.askSrutikAI(q, useLang).catch(() => null),
-        apiClient.parseVoice(q, useLang).catch(() => null),
-      ]);
+      const quickQuery = isQuestionOrMathQuery(q);
+      if (quickQuery) {
+        const aiRes = await apiClient.askSrutikAI(q, useLang).catch(() => null);
+        setReceipt(null);
+        if (aiRes?.success && aiRes.data) {
+          setVoiceParsed(null);
+          setReply(aiRes.data);
+          say(aiRes.data.answer, aiRes.data.language || useLang);
+        }
+        return;
+      }
 
-      const isOffTopic = Boolean(aiRes?.data?.offTopic);
-      const aiIntent = aiRes?.data?.intent;
-      const isNonEntryIntent = Boolean(aiIntent && NON_ENTRY_INTENTS.has(aiIntent));
+      const voiceRes = await apiClient.parseVoice(q, useLang).catch(() => null);
       const parsed = voiceRes?.success ? voiceRes.data : null;
-      const looksLikeQuery = isQuestionOrMathQuery(q) || Boolean(parsed?.isQuery);
+      const looksLikeQuery = Boolean(parsed?.isQuery);
 
-      // Show Preview Receipt ONLY for genuine ledger entry intents (never for GST math, stats questions, or off-topic queries)
-      if (!isOffTopic && !isNonEntryIntent && !looksLikeQuery && parsed?.amount > 0 && !parsed?.isSupplierIntent) {
-        const replyLang = aiRes?.data?.language || useLang;
+      // Show Preview Receipt immediately from parseVoice without blocking on askSrutikAI
+      if (!looksLikeQuery && !parsed?.isMultiEntry && !parsed?.isSupplierIntent && parsed?.amount > 0) {
+        const replyLang = useLang;
         const copy = getReceiptCopy(replyLang);
         const type = parsed.type || "credit";
         const isCashbook = type === "cashbook_in" || type === "cashbook_out";
@@ -718,7 +723,11 @@ export default function SrutikAssistant({
         return;
       }
 
-      // Otherwise show standard Srutik AI reply (or off-topic refusal)
+      // Only invoke askSrutikAI (passing pre-parsed voice data) when utterance is a query, supplier intent, unclear, or missing amount
+      const aiRes = await apiClient.askSrutikAI(q, useLang, parsed).catch(() => null);
+      const isOffTopic = Boolean(aiRes?.data?.offTopic);
+
+      // Show standard Srutik AI reply (or off-topic refusal)
       setReceipt(null);
       if (aiRes?.success && aiRes.data) {
         setReply(aiRes.data);

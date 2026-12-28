@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, browserLocalPersistence, setPersistence } from "firebase/auth";
 
 const buildTimeConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -21,6 +21,9 @@ function initWithConfig(config) {
   try {
     app = getApps().length > 0 ? getApps()[0] : initializeApp(config);
     auth = getAuth(app);
+    if (typeof window !== "undefined" && typeof setPersistence === "function") {
+      Promise.resolve(setPersistence(auth, browserLocalPersistence)).catch(() => {});
+    }
     return auth;
   } catch (err) {
     console.warn("[Firebase] Initialization skipped:", err.message);
@@ -36,25 +39,38 @@ export async function getFirebaseAuth() {
 
   if (!runtimeInitPromise) {
     runtimeInitPromise = (async () => {
-      try {
-        const res = await fetch("/api/firebase-config", { cache: "no-store" });
-        if (!res.ok) return null;
-        const payload = await res.json();
-        if (typeof payload?.data?.demoEnabled === "boolean") {
-          runtimeDemoEnabled = payload.data.demoEnabled;
-        }
-        if (payload?.data?.configured && payload?.data?.config) {
-          return initWithConfig(payload.data.config);
-        }
-        return null;
-      } catch {
-        return null;
-      } finally {
-        if (!auth) {
-          runtimeInitPromise = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const res = await fetch("/api/firebase-config", { cache: "no-store" });
+          if (!res.ok) {
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 350));
+              continue;
+            }
+            return null;
+          }
+          const payload = await res.json();
+          if (typeof payload?.data?.demoEnabled === "boolean") {
+            runtimeDemoEnabled = payload.data.demoEnabled;
+          }
+          if (payload?.data?.configured && payload?.data?.config) {
+            return initWithConfig(payload.data.config);
+          }
+          return null;
+        } catch {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 350));
+            continue;
+          }
+          return null;
         }
       }
-    })();
+      return null;
+    })().finally(() => {
+      if (!auth) {
+        runtimeInitPromise = null;
+      }
+    });
   }
 
   return runtimeInitPromise;

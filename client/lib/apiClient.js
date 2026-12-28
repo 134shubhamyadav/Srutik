@@ -113,8 +113,14 @@ async function request(endpoint, options = {}) {
       ? timeoutMs
       : endpoint.startsWith("/auth/me")
       ? 10_000
+      : endpoint.startsWith("/auth/verify-token")
+      ? 36_000
       : endpoint.startsWith("/health")
       ? 6_000
+      : endpoint.startsWith("/voice/")
+      ? 12_000
+      : endpoint.startsWith("/ai/") || endpoint.startsWith("/slm/")
+      ? 18_000
       : isGet
       ? 20_000
       : 52_000;
@@ -130,7 +136,9 @@ async function request(endpoint, options = {}) {
         typeof maxAttemptsOverride === "number" && maxAttemptsOverride >= 1
           ? maxAttemptsOverride
           : canRetryTransient
-          ? RETRYABLE_AUTH_ENDPOINTS.has(endpoint)
+          ? endpoint === "/auth/verify-token"
+            ? 2
+            : RETRYABLE_AUTH_ENDPOINTS.has(endpoint)
             ? 3
             : 2
           : 1;
@@ -174,7 +182,12 @@ async function request(endpoint, options = {}) {
         if (timeoutHandle) clearTimeout(timeoutHandle);
 
         const elapsed = Date.now() - attemptStart;
-        if ([502, 503, 504].includes(response.status) && attempt < maxAttempts && elapsed < 15_000) {
+        if ([502, 503, 504].includes(response.status) && attempt < maxAttempts && elapsed < 12_000) {
+          const clone = response.clone();
+          const errPayload = await clone.json().catch(() => null);
+          if (errPayload?.code === "UPSTREAM_WAKING") {
+            break;
+          }
           await new Promise((r) => setTimeout(r, Math.min(2_500, 1_200 * attempt)));
           continue;
         }
@@ -232,7 +245,7 @@ async function request(endpoint, options = {}) {
 export const apiClient = {
   // ── Auth & Onboarding ──────────────────────────────────────────────────
   verifyToken: (idToken) =>
-    request("/auth/verify-token", { method: "POST", body: JSON.stringify({ idToken }) }),
+    request("/auth/verify-token", { method: "POST", body: JSON.stringify({ idToken }), timeoutMs: 36_000 }),
 
   completeOnboarding: (profileData) =>
     request("/auth/complete-onboarding", { method: "POST", body: JSON.stringify(profileData) }),
@@ -348,10 +361,10 @@ export const apiClient = {
 
   // ── Voice ──────────────────────────────────────────────────────────────
   parseVoice: (text, language) =>
-    request("/voice/parse", { method: "POST", body: JSON.stringify({ text, language }) }),
+    request("/voice/parse", { method: "POST", body: JSON.stringify({ text, language }), timeoutMs: 12_000 }),
 
   parseVoiceBatch: (text, language) =>
-    request("/voice/parse-batch", { method: "POST", body: JSON.stringify({ text, language }) }),
+    request("/voice/parse-batch", { method: "POST", body: JSON.stringify({ text, language }), timeoutMs: 15_000 }),
 
   // ── Dashboard & Insights ───────────────────────────────────────────────
   getDashboardSummary: () => request("/dashboard/summary"),
@@ -443,10 +456,18 @@ export const apiClient = {
 
   // ── Shop Report, Srutik AI & Evening Report ─────────────────────────────
   getMLOverview: () => request("/ml/overview"),
-  askSrutikAI: (query, language) =>
-    request("/ai/chat", { method: "POST", body: JSON.stringify({ query, language }) }),
-  askSrutikSLM: (query, language) =>
-    request("/ai/chat", { method: "POST", body: JSON.stringify({ query, language }) }),
+  askSrutikAI: (query, language, parsedVoice = null) =>
+    request("/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(parsedVoice ? { query, language, parsedVoice } : { query, language }),
+      timeoutMs: 18_000,
+    }),
+  askSrutikSLM: (query, language, parsedVoice = null) =>
+    request("/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(parsedVoice ? { query, language, parsedVoice } : { query, language }),
+      timeoutMs: 18_000,
+    }),
   getEodDigest: (date) =>
     request(`/reports/eod-digest${date ? `?date=${encodeURIComponent(date)}` : ""}`),
 

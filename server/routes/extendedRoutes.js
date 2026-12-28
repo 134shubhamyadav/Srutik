@@ -796,6 +796,29 @@ const chatHandler = asyncHandler(async (req, res) => {
   if (!query) return res.status(400).json({ success: false, message: "query is required." });
 
   const preferredLang = req.body?.language || "en";
+  const rawPreParsed = req.body?.parsedVoice;
+  const hasValidPreParsed =
+    rawPreParsed &&
+    typeof rawPreParsed === "object" &&
+    !Array.isArray(rawPreParsed) &&
+    (typeof rawPreParsed.isQuery === "boolean" ||
+      typeof rawPreParsed.amount === "number" ||
+      typeof rawPreParsed.type === "string");
+  const safePreParsed = hasValidPreParsed
+    ? {
+        customerName: rawPreParsed.customerName ? String(rawPreParsed.customerName).trim().slice(0, 120) : null,
+        amount: Number.isFinite(Number(rawPreParsed.amount)) && Number(rawPreParsed.amount) > 0 ? Number(rawPreParsed.amount) : null,
+        type: ["credit", "payment", "cashbook_in", "cashbook_out"].includes(rawPreParsed.type) ? rawPreParsed.type : null,
+        isCashbook: Boolean(rawPreParsed.isCashbook),
+        isQuery: Boolean(rawPreParsed.isQuery),
+        isSupplierIntent: Boolean(rawPreParsed.isSupplierIntent),
+        transactionDate: rawPreParsed.transactionDate || null,
+        dueDate: rawPreParsed.dueDate || null,
+        note: rawPreParsed.note ? String(rawPreParsed.note).trim().slice(0, 500) : null,
+        raw: query,
+      }
+    : null;
+
   const [user, customers, suppliers, entries, catalog, subscriptions, parsedVoice] = await Promise.all([
     User.findById(req.user.id).select("shopName language").lean(),
     Customer.find({ userId: req.user.id, isActive: true }).sort({ totalOwedPaise: -1 }).lean(),
@@ -803,7 +826,7 @@ const chatHandler = asyncHandler(async (req, res) => {
     Entry.find({ userId: req.user.id, deletedAt: null }).sort({ createdAt: -1 }).limit(500).lean(),
     CatalogItem.find({ userId: req.user.id, isActive: true }).lean(),
     Subscription.find({ userId: req.user.id }).lean(),
-    processVoiceInput(query),
+    safePreParsed ? Promise.resolve(safePreParsed) : processVoiceInput(query),
   ]);
 
   const data = await handleAssistantChat({

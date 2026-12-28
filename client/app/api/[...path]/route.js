@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   getStore,
@@ -170,13 +171,11 @@ async function proxyToCanonicalBackend(request, segments) {
   const method = request.method.toUpperCase();
   const bodyBuffer = method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : null;
 
+  const isVoiceParse =
+    method === "POST" && (routePath === "voice/parse" || routePath === "voice/parse-batch");
+  const isChatAi = method === "POST" && (routePath === "ai/chat" || routePath === "slm/chat");
   const isStatelessAiPost =
-    method === "POST" &&
-    (routePath === "bills/scan" ||
-      routePath === "voice/parse" ||
-      routePath === "voice/parse-batch" ||
-      routePath === "ai/chat" ||
-      routePath === "slm/chat");
+    method === "POST" && (routePath === "bills/scan" || isVoiceParse || isChatAi);
   const isBillScan = routePath === "bills/scan" && method === "POST";
 
   const canRetry =
@@ -189,10 +188,31 @@ async function proxyToCanonicalBackend(request, segments) {
     headers.has("idempotency-key");
   const isHealthCheck = routePath === "health";
   const isFastBootCheck = routePath === "auth/me";
-  const maxAttempts = canRetry ? (isHealthCheck ? 2 : isFastBootCheck ? 4 : 12) : 1;
-  // Keep total retry window safely inside Vercel's maxDuration (60s) so cold starts
-  // recover transparently while never risking an unformatted platform 504 HTML timeout.
-  const budgetMs = isHealthCheck ? 8_000 : isFastBootCheck ? 14_000 : isBillScan ? 54_000 : 48_000;
+  const maxAttempts = canRetry
+    ? isHealthCheck
+      ? 2
+      : isFastBootCheck
+      ? 4
+      : isVoiceParse || isChatAi
+      ? 2
+      : routePath === "auth/verify-token"
+      ? 8
+      : 12
+    : 1;
+  // Keep total retry window bounded so cold starts recover smoothly without multi-minute hangs.
+  const budgetMs = isHealthCheck
+    ? 8_000
+    : isFastBootCheck
+    ? 14_000
+    : isVoiceParse
+    ? 9_000
+    : isChatAi
+    ? 15_000
+    : isBillScan
+    ? 54_000
+    : routePath === "auth/verify-token"
+    ? 34_000
+    : 42_000;
   const deadlineMs = Date.now() + budgetMs;
 
   const tryAuthenticatedLocalBillScanFallback = async () => {
@@ -217,9 +237,40 @@ async function proxyToCanonicalBackend(request, segments) {
     }
   };
 
+  const tryAuthenticatedLocalVoiceFallback = async () => {
+    if (!isVoiceParse || !bodyBuffer) return null;
+    const authCtx = getDecodedAuth(request);
+    if (!authCtx) return null;
+    try {
+      const payload = JSON.parse(Buffer.from(bodyBuffer).toString("utf8"));
+      const cleanText = String(payload?.text || "").trim();
+      if (!cleanText) return null;
+      if (routePath === "voice/parse") {
+        const parsedData = await enhanceVoiceParseWithAI(cleanText, authCtx.id);
+        return json({ success: true, data: parsedData });
+      }
+      const parts = cleanText
+        .split(/(?:,|\n|;|\band\b|\baur\b|\bani\b|और|तथा|आणि)/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2);
+      if (parts.length <= 1) {
+        const single = await enhanceVoiceParseWithAI(cleanText, authCtx.id);
+        return json({ success: true, data: { isBatch: false, items: [single] } });
+      }
+      const items = await Promise.all(
+        parts.slice(0, 10).map(async (seg) => enhanceVoiceParseWithAI(seg, authCtx.id))
+      );
+      return json({ success: true, data: { isBatch: items.length > 1, items } });
+    } catch {
+      return null;
+    }
+  };
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 1_000) {
+      const localVoice = await tryAuthenticatedLocalVoiceFallback();
+      if (localVoice) return localVoice;
       const localFallback = await tryAuthenticatedLocalBillScanFallback();
       if (localFallback) return localFallback;
       return json(
@@ -231,7 +282,18 @@ async function proxyToCanonicalBackend(request, segments) {
         503
       );
     }
-    const maxAttemptCapMs = isHealthCheck || isFastBootCheck ? 8_000 : isBillScan ? 34_000 : 18_000;
+    const maxAttemptCapMs =
+      isHealthCheck || isFastBootCheck
+        ? 8_000
+        : isVoiceParse
+        ? 4_500
+        : isChatAi
+        ? 8_000
+        : isBillScan
+        ? 34_000
+        : routePath === "auth/verify-token"
+        ? 12_000
+        : 18_000;
     const perAttemptTimeoutMs = Math.min(maxAttemptCapMs, Math.max(3_500, remainingMs));
 
     try {
@@ -255,6 +317,14 @@ async function proxyToCanonicalBackend(request, segments) {
           await waitForUpstreamReady(healthUrl, deadlineMs);
         }
         continue;
+      }
+
+      if ([502, 503, 504].includes(upstream.status) && isVoiceParse) {
+        const localVoice = await tryAuthenticatedLocalVoiceFallback();
+        if (localVoice) {
+          await upstream.arrayBuffer().catch(() => null);
+          return localVoice;
+        }
       }
 
       if ([502, 503, 504].includes(upstream.status) && isBillScan) {
@@ -302,6 +372,8 @@ async function proxyToCanonicalBackend(request, segments) {
         }
         continue;
       }
+      const localVoice = await tryAuthenticatedLocalVoiceFallback();
+      if (localVoice) return localVoice;
       const localFallback = await tryAuthenticatedLocalBillScanFallback();
       if (localFallback) return localFallback;
       const message =
@@ -627,27 +699,97 @@ async function handle(request, { params }) {
       }
 
       const isDemo = idToken.startsWith("demo-");
-      if (!isDemo) {
-        return json(
-          { success: false, message: "Firebase Admin token verification requires BACKEND_API_URL." },
-          401
-        );
-      }
-      if (IS_PROD || !DEV_DEMO_ENABLED) {
-        return json({ success: false, message: "Demo login is disabled in production." }, 403);
-      }
-
-      let uid;
+      let uid = null;
       let email = null;
       let phone = null;
-      let name = "Demo Merchant";
+      let name = "Merchant";
+      let profilePhoto = null;
 
-      if (idToken.includes("@")) {
-        email = idToken.replace("demo-", "").toLowerCase().trim();
-        uid = `demo-uid-${email}`;
+      if (isDemo) {
+        if (IS_PROD || !DEV_DEMO_ENABLED) {
+          return json({ success: false, message: "Demo login is disabled in production." }, 403);
+        }
+        name = "Demo Merchant";
+        if (idToken.includes("@")) {
+          email = idToken.replace("demo-", "").toLowerCase().trim();
+          uid = `demo-uid-${email}`;
+        } else {
+          phone = normalizeIndianPhone10(idToken.replace("demo-", ""));
+          uid = `demo-uid-${phone || idToken.slice(5)}`;
+        }
       } else {
-        phone = normalizeIndianPhone10(idToken.replace("demo-", ""));
-        uid = `demo-uid-${phone || idToken.slice(5)}`;
+        const projectId = (
+          process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+          process.env.FIREBASE_PROJECT_ID ||
+          ""
+        ).trim();
+        const jwtParts = idToken.split(".");
+        if (jwtParts.length !== 3 || !projectId) {
+          return json(
+            { success: false, message: "Firebase Admin token verification requires BACKEND_API_URL." },
+            401
+          );
+        }
+        try {
+          const decodeB64Url = (s) => {
+            const norm = s.replace(/-/g, "+").replace(/_/g, "/");
+            return Buffer.from(norm + "=".repeat((4 - (norm.length % 4)) % 4), "base64");
+          };
+          const header = JSON.parse(decodeB64Url(jwtParts[0]).toString("utf8"));
+          const claims = JSON.parse(decodeB64Url(jwtParts[1]).toString("utf8"));
+          const nowSec = Math.floor(Date.now() / 1000);
+          if (
+            header?.alg !== "RS256" ||
+            !header?.kid ||
+            claims?.aud !== projectId ||
+            claims?.iss !== `https://securetoken.google.com/${projectId}` ||
+            !claims?.sub ||
+            typeof claims.exp !== "number" ||
+            claims.exp <= nowSec
+          ) {
+            return json({ success: false, message: "Invalid or expired Firebase token." }, 401);
+          }
+
+          if (!globalThis.__srutikGoogleCertsCache || globalThis.__srutikGoogleCertsCache.expiresAt <= Date.now()) {
+            const certRes = await fetch(
+              "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+              { cache: "no-store", signal: AbortSignal.timeout(5_000) }
+            );
+            if (!certRes.ok) {
+              throw new Error(`Google cert fetch HTTP ${certRes.status}`);
+            }
+            const certs = await certRes.json();
+            globalThis.__srutikGoogleCertsCache = {
+              certs,
+              expiresAt: Date.now() + 60 * 60 * 1000,
+            };
+          }
+          const certPem = globalThis.__srutikGoogleCertsCache.certs?.[header.kid];
+          if (!certPem) {
+            return json({ success: false, message: "Unrecognized Firebase signing key." }, 401);
+          }
+          const verifier = crypto.createVerify("RSA-SHA256");
+          verifier.update(`${jwtParts[0]}.${jwtParts[1]}`);
+          verifier.end();
+          const sigOk = verifier.verify(certPem, decodeB64Url(jwtParts[2]));
+          if (!sigOk) {
+            return json({ success: false, message: "Invalid Firebase token signature." }, 401);
+          }
+
+          uid = String(claims.sub);
+          email = claims.email ? String(claims.email).toLowerCase().trim() : null;
+          phone = claims.phone_number ? normalizeIndianPhone10(claims.phone_number) || String(claims.phone_number) : null;
+          name = claims.name ? String(claims.name).trim() : "Merchant";
+          profilePhoto = claims.picture ? String(claims.picture) : null;
+        } catch (verifyErr) {
+          if (/fetch|timeout|HTTP 5/i.test(String(verifyErr?.message || ""))) {
+            return json(
+              { success: false, code: "UPSTREAM_WAKING", message: "Could not verify sign-in right now. Please try again." },
+              503
+            );
+          }
+          return json({ success: false, message: "Authentication failed. Please sign in again." }, 401);
+        }
       }
 
       let user = store.users.find(
@@ -663,17 +805,17 @@ async function handle(request, { params }) {
           name,
           email,
           phone,
-          shopName: "Srutik Store",
+          shopName: isDemo ? "Srutik Store" : null,
           businessType: "Kirana",
           language: "en",
-          profilePhoto: null,
+          profilePhoto,
           upiId: null,
           ownerPinHash: null,
-          onboardingIncomplete: false,
+          onboardingIncomplete: !isDemo,
           createdAt: new Date().toISOString(),
         };
         store.users.push(user);
-        seedMerchantData(user._id);
+        if (isDemo) seedMerchantData(user._id);
       }
 
       const token = buildTokenForUser(user);
@@ -2834,7 +2976,29 @@ async function handle(request, { params }) {
     for (const s of suppliers) selfHealSupplierBalances(s._id);
     const catalog = store.catalog.filter((i) => i.userId === userId);
     const subscriptions = store.subscriptions.filter((s) => s.userId === userId);
-    const parsedVoice = await enhanceVoiceParseWithAI(queryText, userId);
+
+    const rawPreParsed = body?.parsedVoice;
+    const hasValidPreParsed =
+      rawPreParsed &&
+      typeof rawPreParsed === "object" &&
+      !Array.isArray(rawPreParsed) &&
+      (typeof rawPreParsed.isQuery === "boolean" ||
+        typeof rawPreParsed.amount === "number" ||
+        typeof rawPreParsed.type === "string");
+    const parsedVoice = hasValidPreParsed
+      ? {
+          customerName: rawPreParsed.customerName ? String(rawPreParsed.customerName).trim().slice(0, 120) : null,
+          amount: Number.isFinite(Number(rawPreParsed.amount)) && Number(rawPreParsed.amount) > 0 ? Number(rawPreParsed.amount) : null,
+          type: ["credit", "payment", "cashbook_in", "cashbook_out"].includes(rawPreParsed.type) ? rawPreParsed.type : null,
+          isCashbook: Boolean(rawPreParsed.isCashbook),
+          isQuery: Boolean(rawPreParsed.isQuery),
+          isSupplierIntent: Boolean(rawPreParsed.isSupplierIntent),
+          transactionDate: rawPreParsed.transactionDate || null,
+          dueDate: rawPreParsed.dueDate || null,
+          note: rawPreParsed.note ? String(rawPreParsed.note).trim().slice(0, 500) : null,
+          raw: queryText,
+        }
+      : await enhanceVoiceParseWithAI(queryText, userId);
 
     const storeContext = { user, customers, entries, suppliers, catalog, subscriptions };
     const baseReply = runSrutikAI({
