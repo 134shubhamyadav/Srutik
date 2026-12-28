@@ -11,7 +11,8 @@ import { parseBillTextOCR, verifyBillArithmetic } from "./mlEngine";
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const BILL_SCAN_TIMEOUT_MS = 28_000;
+const BILL_SCAN_TIMEOUT_MS = 16_000;
+const FALLBACK_VISION_TIMEOUT_MS = 14_000;
 const DEPRECATED_GEMINI_MODELS = new Set([
   "gemini-1.5-flash",
   "gemini-1.5-pro",
@@ -128,6 +129,121 @@ If a line shows "qty x rate = total", extract quantity, unitPrice, and lineTotal
 Set isSupplierBill true only if it looks like a wholesale/supplier/tax invoice (GSTIN, Traders, Agency, Distributors, HSN, Tax Invoice).
 Always output valid JSON matching the requested schema.`;
 
+function buildScannedBillResult(parsed, { source, cleanText, fallbackConfidence = 0.9 }) {
+  const verified = verifyBillArithmetic({
+    items: parsed.items,
+    subtotal: parsed.subtotal,
+    discount: parsed.discount,
+    tax: parsed.tax,
+    grandTotal: parsed.grandTotal,
+  });
+
+  const summaryNote = verified.items.length
+    ? `${verified.items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${verified.items.length > 3 ? ` +${verified.items.length - 3} more` : ""}`
+    : (parsed.notes || "").trim();
+
+  return {
+    partyName: parsed.partyName ? String(parsed.partyName).trim() : null,
+    billNumber: parsed.billNumber ? String(parsed.billNumber).trim() : null,
+    billDate: parsed.billDate ? String(parsed.billDate).trim() : null,
+    gstin: parsed.gstin ? String(parsed.gstin).trim().toUpperCase() : null,
+    detectedLanguages:
+      Array.isArray(parsed.detectedLanguages) && parsed.detectedLanguages.length
+        ? parsed.detectedLanguages
+        : ["Auto"],
+    rawTranscript: parsed.rawTranscript ? String(parsed.rawTranscript).trim() : cleanText,
+    suggestedEntryType: parsed.isSupplierBill ? "cashbook_out" : "credit",
+    source,
+    confidence:
+      typeof parsed.confidence === "number"
+        ? Math.min(1, Math.max(0, parsed.confidence))
+        : fallbackConfidence,
+    summaryNote,
+    ...verified,
+  };
+}
+
+async function callOpenAiCompatibleVision({ mimeType, base64Data, cleanText }) {
+  const providers = [];
+  if (process.env.OPENROUTER_API_KEY) {
+    providers.push({
+      source: "openrouter-vision",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      apiKey: process.env.OPENROUTER_API_KEY,
+      model: process.env.OPENROUTER_VISION_MODEL || "qwen/qwen-2.5-vl-72b-instruct",
+      headers: {
+        "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "https://srutik.vercel.app",
+        "X-Title": "Srutik Digital Khata",
+      },
+    });
+  }
+  if (process.env.GROQ_API_KEY) {
+    providers.push({
+      source: "groq-vision",
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      apiKey: process.env.GROQ_API_KEY,
+      model: process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct",
+      headers: {},
+    });
+  }
+
+  let lastErr = null;
+  for (const provider of providers) {
+    try {
+      const promptText =
+        "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present. Return ONLY valid JSON with keys: partyName, billNumber, billDate, gstin, detectedLanguages (string[]), rawTranscript, isSupplierBill (boolean), items ([{name, quantity, unit, unitPrice, lineTotal}]), subtotal, discount, tax, grandTotal, confidence, notes." +
+        (cleanText ? `\nMerchant hint text:\n${cleanText}` : "");
+
+      const res = await fetch(provider.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${provider.apiKey}`,
+          ...provider.headers,
+        },
+        body: JSON.stringify({
+          model: provider.model,
+          temperature: 0,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: BILL_SYSTEM_INSTRUCTION },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: promptText },
+                {
+                  type: "image_url",
+                  image_url: { url: `data:${mimeType};base64,${base64Data}` },
+                },
+              ],
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(FALLBACK_VISION_TIMEOUT_MS),
+      });
+
+      if (!res.ok) {
+        lastErr = new Error(`${provider.source} failed with HTTP ${res.status}`);
+        lastErr.status = res.status === 429 ? 503 : 502;
+        lastErr.code = "BILL_SCAN_FAILED";
+        continue;
+      }
+
+      const data = await res.json();
+      const rawContent = data?.choices?.[0]?.message?.content || "";
+      const parsed = parseBillModelJson(rawContent);
+      return buildScannedBillResult(parsed, {
+        source: provider.source,
+        cleanText,
+        fallbackConfidence: 0.85,
+      });
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  return lastErr ? Promise.reject(lastErr) : null;
+}
+
 export async function scanBillWithAI({ imageBase64 = null, mimeType = "image/jpeg", rawText = "" } = {}) {
   const cleanText = String(rawText || "").trim();
 
@@ -152,91 +268,97 @@ export async function scanBillWithAI({ imageBase64 = null, mimeType = "image/jpe
     }
 
     const ai = getGeminiClient();
-    if (!ai) {
-      if (cleanText) return parseBillTextOCR(cleanText);
+    let primaryErr = null;
+    if (ai) {
+      const modelName = resolveGeminiModel();
+      const isHelium = modelName.includes("helium");
+      let timeoutHandle = null;
+      try {
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: modelName,
+            system_instruction: BILL_SYSTEM_INSTRUCTION,
+            input: [
+              {
+                type: "image",
+                mime_type: cleanMime,
+                data: stripped,
+              },
+              {
+                type: "text",
+                text:
+                  "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present." +
+                  (cleanText ? `\nMerchant hint text:\n${cleanText}` : ""),
+              },
+            ],
+            store: false,
+            ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: BILL_JSON_SCHEMA,
+            },
+          }),
+          new Promise((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              const timeoutErr = new Error("Bill scan timed out. Please try a clearer photo.");
+              timeoutErr.status = 504;
+              timeoutErr.code = "BILL_SCAN_TIMEOUT";
+              reject(timeoutErr);
+            }, BILL_SCAN_TIMEOUT_MS);
+          }),
+        ]);
+
+        const raw = extractInteractionText(interaction);
+        const parsed = parseBillModelJson(raw);
+        return buildScannedBillResult(parsed, {
+          source: "gemini-vision",
+          cleanText,
+          fallbackConfidence: 0.9,
+        });
+      } catch (err) {
+        if (err?.status === 422) {
+          throw err;
+        }
+        primaryErr = err;
+      } finally {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      }
+    }
+
+    if (process.env.OPENROUTER_API_KEY || process.env.GROQ_API_KEY) {
+      try {
+        const fallbackResult = await callOpenAiCompatibleVision({
+          mimeType: cleanMime,
+          base64Data: stripped,
+          cleanText,
+        });
+        if (fallbackResult) return fallbackResult;
+      } catch (fallbackErr) {
+        if (fallbackErr?.status === 422) {
+          throw fallbackErr;
+        }
+        if (!primaryErr) primaryErr = fallbackErr;
+      }
+    }
+
+    if (cleanText) {
+      return parseBillTextOCR(cleanText);
+    }
+
+    if (!ai && !process.env.OPENROUTER_API_KEY && !process.env.GROQ_API_KEY) {
       const err = new Error("Bill photo reading is not configured right now. You can paste bill text below.");
       err.status = 503;
+      err.code = "BILL_SCAN_UNAVAILABLE";
       throw err;
     }
 
-    const modelName = resolveGeminiModel();
-    const isHelium = modelName.includes("helium");
-    let timeoutHandle = null;
-    try {
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: modelName,
-          system_instruction: BILL_SYSTEM_INSTRUCTION,
-          input: [
-            {
-              type: "image",
-              mime_type: cleanMime,
-              data: stripped,
-            },
-            {
-              type: "text",
-              text:
-                "Extract every line item, party name, GSTIN, bill number, bill date, subtotal, discount, tax, and grand total from this bill/parcha photo. Detect all languages/scripts present." +
-                (cleanText ? `\nMerchant hint text:\n${cleanText}` : ""),
-            },
-          ],
-          store: false,
-          ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
-          response_format: {
-            type: "text",
-            mime_type: "application/json",
-            schema: BILL_JSON_SCHEMA,
-          },
-        }),
-        new Promise((_, reject) => {
-          timeoutHandle = setTimeout(() => {
-            const timeoutErr = new Error("Bill scan timed out. Please try a clearer photo.");
-            timeoutErr.status = 504;
-            reject(timeoutErr);
-          }, BILL_SCAN_TIMEOUT_MS);
-        }),
-      ]);
-
-      const raw = extractInteractionText(interaction);
-      const parsed = parseBillModelJson(raw);
-
-      const verified = verifyBillArithmetic({
-        items: parsed.items,
-        subtotal: parsed.subtotal,
-        discount: parsed.discount,
-        tax: parsed.tax,
-        grandTotal: parsed.grandTotal,
-      });
-
-      const summaryNote = verified.items.length
-        ? `${verified.items.slice(0, 3).map((i) => `${i.name} ₹${i.amount}`).join(", ")}${verified.items.length > 3 ? ` +${verified.items.length - 3} more` : ""}`
-        : (parsed.notes || "").trim();
-
-      return {
-        partyName: parsed.partyName ? String(parsed.partyName).trim() : null,
-        billNumber: parsed.billNumber ? String(parsed.billNumber).trim() : null,
-        billDate: parsed.billDate ? String(parsed.billDate).trim() : null,
-        gstin: parsed.gstin ? String(parsed.gstin).trim().toUpperCase() : null,
-        detectedLanguages: Array.isArray(parsed.detectedLanguages) && parsed.detectedLanguages.length
-          ? parsed.detectedLanguages
-          : ["Auto"],
-        rawTranscript: parsed.rawTranscript ? String(parsed.rawTranscript).trim() : cleanText,
-        suggestedEntryType: parsed.isSupplierBill ? "cashbook_out" : "credit",
-        source: "gemini-vision",
-        confidence: typeof parsed.confidence === "number" ? Math.min(1, Math.max(0, parsed.confidence)) : 0.9,
-        summaryNote,
-        ...verified,
-      };
-    } catch (err) {
-      if (cleanText && (!err?.status || err.status >= 500)) {
-        return parseBillTextOCR(cleanText);
+    if (primaryErr) {
+      if (!primaryErr.status) primaryErr.status = 502;
+      if (!primaryErr.code) {
+        primaryErr.code = primaryErr.status === 504 ? "BILL_SCAN_TIMEOUT" : "BILL_SCAN_FAILED";
       }
-      if (!err?.status) {
-        err.status = 502;
-      }
-      throw err;
-    } finally {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
+      throw primaryErr;
     }
   }
 

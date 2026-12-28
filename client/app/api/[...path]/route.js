@@ -193,7 +193,7 @@ async function proxyToCanonicalBackend(request, segments) {
       ? 2
       : isFastBootCheck
       ? 4
-      : isVoiceParse || isChatAi
+      : isVoiceParse || isChatAi || isBillScan
       ? 2
       : routePath === "auth/verify-token"
       ? 8
@@ -209,14 +209,20 @@ async function proxyToCanonicalBackend(request, segments) {
     : isChatAi
     ? 15_000
     : isBillScan
-    ? 54_000
+    ? 45_000
     : routePath === "auth/verify-token"
     ? 34_000
     : 42_000;
   const deadlineMs = Date.now() + budgetMs;
 
+  const hasLocalBillScanProvider = Boolean(
+    process.env.GEMINI_API_KEY ||
+      process.env.GROQ_API_KEY ||
+      process.env.OPENROUTER_API_KEY
+  );
+
   const tryAuthenticatedLocalBillScanFallback = async () => {
-    if (!isBillScan || !bodyBuffer || !process.env.GEMINI_API_KEY) return null;
+    if (!isBillScan || !bodyBuffer || !hasLocalBillScanProvider) return null;
     if (!getDecodedAuth(request)) return null;
     try {
       const payload = JSON.parse(Buffer.from(bodyBuffer).toString("utf8"));
@@ -276,10 +282,12 @@ async function proxyToCanonicalBackend(request, segments) {
       return json(
         {
           success: false,
-          code: "UPSTREAM_WAKING",
-          message: "Backend server is waking up after idle sleep. Please wait a few seconds and try again.",
+          code: isBillScan ? "BILL_SCAN_TIMEOUT" : "UPSTREAM_WAKING",
+          message: isBillScan
+            ? "Bill scan timed out. Please try a clearer photo or paste text below."
+            : "Backend server is waking up after idle sleep. Please wait a few seconds and try again.",
         },
-        503
+        isBillScan ? 504 : 503
       );
     }
     const maxAttemptCapMs =
@@ -290,7 +298,7 @@ async function proxyToCanonicalBackend(request, segments) {
         : isChatAi
         ? 8_000
         : isBillScan
-        ? 34_000
+        ? 22_000
         : routePath === "auth/verify-token"
         ? 12_000
         : 18_000;
@@ -309,7 +317,15 @@ async function proxyToCanonicalBackend(request, segments) {
       }
 
       const upstream = await fetch(targetUrl, init);
-      if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts && deadlineMs - Date.now() > 4_000) {
+      const upstreamContentType = (upstream.headers.get("content-type") || "").toLowerCase();
+      const isJsonUpstreamError = upstreamContentType.includes("application/json");
+      const shouldRetryColdStart =
+        [502, 503, 504].includes(upstream.status) &&
+        attempt < maxAttempts &&
+        deadlineMs - Date.now() > 4_000 &&
+        !(isBillScan && isJsonUpstreamError);
+
+      if (shouldRetryColdStart) {
         await upstream.arrayBuffer().catch(() => null);
         const waitMs = Math.min(3_500, 1_200 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
         if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));

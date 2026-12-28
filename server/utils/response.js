@@ -10,6 +10,8 @@
  * Also strips internal Mongoose fields (__v) from any document/array.
  */
 
+const { isDatabaseUnavailableError } = require("../middleware/errorMiddleware");
+
 const STRIP_FIELDS = ["__v"];
 
 // ---------------------------------------------------------------------------
@@ -105,11 +107,12 @@ const handleError = (err, res) => {
   }
 
   // DB connectivity
-  if (
-    err.name === "MongoNetworkError" ||
-    err.name === "MongoServerSelectionError"
-  ) {
-    return sendError(res, "Database unavailable. Please try again shortly.", 503);
+  if (isDatabaseUnavailableError(err)) {
+    return res.status(503).json({
+      success: false,
+      code: "DB_CONNECTING",
+      message: "Database unavailable. Please try again shortly.",
+    });
   }
 
   // Business-logic keyword matching
@@ -119,7 +122,8 @@ const handleError = (err, res) => {
   if (err.message?.includes("exceeds"))             return sendError(res, err.message, 422);
   if (err.message?.includes("must be a positive"))  return sendError(res, err.message, 422);
 
-  return sendError(res, err.message || "Internal server error", 500);
+  const isProd = process.env.NODE_ENV === "production";
+  return sendError(res, isProd ? "Internal server error" : err.message || "Internal server error", 500);
 };
 
 module.exports = { sendSuccess, sendError, handleError, sanitise };

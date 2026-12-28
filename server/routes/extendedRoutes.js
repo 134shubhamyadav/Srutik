@@ -862,8 +862,18 @@ router.post(
       return res.json({ success: true, data: result });
     } catch (err) {
       const status = err.status || 500;
+      const code =
+        err.code ||
+        (status === 504
+          ? "BILL_SCAN_TIMEOUT"
+          : status === 503
+          ? "BILL_SCAN_UNAVAILABLE"
+          : status >= 500
+          ? "BILL_SCAN_FAILED"
+          : undefined);
       return res.status(status).json({
         success: false,
+        ...(code ? { code } : {}),
         message: err.message || "Could not read the bill photo. Please try a clearer image.",
       });
     }

@@ -388,7 +388,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "Could not read image dimensions. Try another JPG, PNG, or WebP photo.",
     imgLoadErr: "Could not read image file. Try another JPG, PNG, or WebP photo.",
     billReadUnclear: "Could not read the bill clearly. Try a brighter photo or paste text below.",
-    billPhotoFail: "Could not read the bill photo. Try again with clearer lighting.",
+    billPhotoFail: "Could not read the bill photo. Try again with clearer lighting or paste text below.",
+    billScanTimeout: "Bill scan took too long. Try a closer, clearer photo or paste text below.",
+    billLocalOcrTrying: "Cloud scan was slow. Reading bill on this device...",
+    billLocalOcrNotice: "Read on this device (backup mode). Please double-check the name and amount before saving.",
     validPhotoReq: "Please select a valid bill photo (JPG, PNG, or WebP)."
   },
   hi: {
@@ -400,7 +403,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "फोटो पढ़ा नहीं जा सका। कृपया दूसरी JPG, PNG या WebP फोटो चुनें।",
     imgLoadErr: "फोटो फ़ाइल नहीं खुल सकी। कृपया दूसरी JPG, PNG या WebP फोटो चुनें।",
     billReadUnclear: "बिल स्पष्ट नहीं पढ़ा जा सका। साफ रोशनी में फोटो लें या नीचे टेक्स्ट लिखें।",
-    billPhotoFail: "बिल फोटो पढ़ा नहीं जा सका। साफ रोशनी में फिर कोशिश करें।",
+    billPhotoFail: "बिल फोटो पढ़ा नहीं जा सका। साफ रोशनी में फिर कोशिश करें या नीचे टेक्स्ट लिखें।",
+    billScanTimeout: "बिल स्कैन में बहुत समय लगा। पास से साफ फोटो लें या नीचे टेक्स्ट लिखें।",
+    billLocalOcrTrying: "ऑनलाइन स्कैन धीमा है। इस फोन पर बिल पढ़ा जा रहा है...",
+    billLocalOcrNotice: "इस फोन पर पढ़ा गया (बैकअप मोड)। सेव करने से पहले नाम और राशि जरूर जांचें।",
     validPhotoReq: "कृपया सही बिल फोटो चुनें (JPG, PNG या WebP)।"
   },
   mr: {
@@ -412,7 +418,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "फोटो वाचता आला नाही. दुसरा JPG, PNG किंवा WebP फोटो निवडा.",
     imgLoadErr: "फोटो फाइल उघडता आली नाही. दुसरा JPG, PNG किंवा WebP फोटो निवडा.",
     billReadUnclear: "बिल स्पष्ट वाचता आले नाही. चांगल्या प्रकाशात फोटो घ्या किंवा खाली मजकूर लिहा.",
-    billPhotoFail: "बिल फोटो वाचता आला नाही. स्पष्ट प्रकाशात पुन्हा प्रयत्न करा.",
+    billPhotoFail: "बिल फोटो वाचता आला नाही. स्पष्ट प्रकाशात पुन्हा प्रयत्न करा किंवा खाली मजकूर लिहा.",
+    billScanTimeout: "बिल स्कॅनला खूप वेळ लागला. जवळून स्पष्ट फोटो घ्या किंवा खाली मजकूर लिहा.",
+    billLocalOcrTrying: "ऑनलाइन स्कॅन मंद आहे. या डिव्हाइसवर बिल वाचले जात आहे...",
+    billLocalOcrNotice: "या डिव्हाइसवर वाचले (बॅकअप मोड). सेव्ह करण्यापूर्वी नाव आणि रक्कम तपासा.",
     validPhotoReq: "कृपया वैध बिल फोटो निवडा (JPG, PNG किंवा WebP)."
   },
   gu: {
@@ -424,7 +433,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ફોટો વાંચી શકાયો નથી. બીજો JPG, PNG અથવા WebP ફોટો અજમાવો.",
     imgLoadErr: "ફોટો ફાઇલ ખુલી શકી નથી. બીજો JPG, PNG અથવા WebP ફોટો અજમાવો.",
     billReadUnclear: "બિલ સ્પષ્ટ વાંચી શકાયું નથી. સારા પ્રકાશમાં ફોટો લો અથવા નીચે લખાણ ઉમેરો.",
-    billPhotoFail: "બિલ ફોટો વાંચી શકાયો નથી. સ્પષ્ટ પ્રકાશમાં ફરી પ્રયાસ કરો.",
+    billPhotoFail: "બિલ ફોટો વાંચી શકાયો નથી. સ્પષ્ટ પ્રકાશમાં ફરી પ્રયાસ કરો અથવા નીચે લખાણ ઉમેરો.",
+    billScanTimeout: "બિલ સ્કેનમાં વધારે સમય લાગ્યો. નજીકથી સ્પષ્ટ ફોટો લો અથવા નીચે લખાણ ઉમેરો.",
+    billLocalOcrTrying: "ઓનલાઈન સ્કેન ધીમું છે. આ ડિવાઇસ પર બિલ વંચાઈ રહ્યું છે...",
+    billLocalOcrNotice: "આ ડિવાઇસ પર વંચાયું (બેકઅપ મોડ). સેવ કરતા પહેલા નામ અને રકમ તપાસો.",
     validPhotoReq: "કૃપા કરીને માન્ય બિલ ફોટો પસંદ કરો (JPG, PNG અથવા WebP)."
   },
   bn: {
@@ -436,7 +448,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ছবি পড়া যায়নি। অন্য JPG, PNG বা WebP ছবি দিন।",
     imgLoadErr: "ছবির ফাইল পড়া যায়নি। অন্য JPG, PNG বা WebP ছবি দিন।",
     billReadUnclear: "বিলটি স্পষ্ট পড়া যায়নি। পরিষ্কার আলোয় ছবি তুলুন বা নিচে টেক্সট লিখুন।",
-    billPhotoFail: "বিলের ছবি পড়া যায়নি। পরিষ্কার আলোয় আবার চেষ্টা করুন।",
+    billPhotoFail: "বিলের ছবি পড়া যায়নি। পরিষ্কার আলোয় আবার চেষ্টা করুন বা নিচে টেক্সট লিখুন।",
+    billScanTimeout: "বিল স্ক্যানে বেশি সময় লেগেছে। কাছ থেকে পরিষ্কার ছবি তুলুন বা নিচে টেক্সট লিখুন।",
+    billLocalOcrTrying: "অনলাইন স্ক্যান ধীর। এই ডিভাইসে বিল পড়া হচ্ছে...",
+    billLocalOcrNotice: "এই ডিভাইসে পড়া হয়েছে (ব্যাকআপ মোড)। সেভ করার আগে নাম ও পরিমাণ যাচাই করুন।",
     validPhotoReq: "অনুগ্রহ করে সঠিক বিল ছবি নির্বাচন করুন (JPG, PNG বা WebP)।"
   },
   te: {
@@ -448,7 +463,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ఫోటో చదవలేకపోయాము. మరో JPG, PNG లేదా WebP ఫోటో ప్రయత్నించండి.",
     imgLoadErr: "ఫోటో ఫైల్ తెరవలేకపోయాము. మరో JPG, PNG లేదా WebP ఫోటో ప్రయత్నించండి.",
     billReadUnclear: "బిల్లు స్పష్టంగా చదవలేకపోయాము. మంచి వెలుతురులో ఫోటో తీయండి లేదా కింద టైప్ చేయండి.",
-    billPhotoFail: "బిల్లు ఫోటో చదవలేకపోయాము. స్పష్టమైన వెలుతురులో మళ్లీ ప్రయత్నించండి.",
+    billPhotoFail: "బిల్లు ఫోటో చదవలేకపోయాము. స్పష్టమైన వెలుతురులో మళ్లీ ప్రయత్నించండి లేదా కింద టైప్ చేయండి.",
+    billScanTimeout: "బిల్లు స్కాన్‌కు ఎక్కువ సమయం పట్టింది. దగ్గరగా స్పష్టమైన ఫోటో తీయండి లేదా కింద టైప్ చేయండి.",
+    billLocalOcrTrying: "ఆన్‌లైన్ స్కాన్ నెమ్మదిగా ఉంది. ఈ డివైజ్‌లో బిల్లు చదవబడుతోంది...",
+    billLocalOcrNotice: "ఈ డివైజ్‌లో చదవబడింది (బ్యాకప్ మోడ్). సేవ్ చేసే ముందు పేరు మరియు మొత్తం సరిచూడండి.",
     validPhotoReq: "దయచేసి సరైన బిల్లు ఫోటోను ఎంచుకోండి (JPG, PNG లేదా WebP)."
   },
   ta: {
@@ -460,7 +478,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "படத்தை படிக்க முடியவில்லை. வேறு JPG, PNG அல்லது WebP படத்தை முயற்சிக்கவும்.",
     imgLoadErr: "படக் கோப்பை படிக்க முடியவில்லை. வேறு JPG, PNG அல்லது WebP படத்தை முயற்சிக்கவும்.",
     billReadUnclear: "பில்லை தெளிவாகப் படிக்க முடியவில்லை. வெளிச்சத்தில் படம் எடுக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
-    billPhotoFail: "பில் படத்தைப் படிக்க முடியவில்லை. தெளிவான வெளிச்சத்தில் மீண்டும் முயலவும்.",
+    billPhotoFail: "பில் படத்தைப் படிக்க முடியவில்லை. தெளிவான வெளிச்சத்தில் மீண்டும் முயலவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+    billScanTimeout: "பில் ஸ்கேன் அதிக நேரம் எடுத்தது. அருகில் தெளிவாக படம் எடுக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+    billLocalOcrTrying: "ஆன்லைன் ஸ்கேன் மெதுவாக உள்ளது. இந்த சாதனத்தில் பில் படிக்கப்படுகிறது...",
+    billLocalOcrNotice: "இந்த சாதனத்தில் படிக்கப்பட்டது (காப்பு முறை). சேமிக்கும் முன் பெயர், தொகையை சரிபார்க்கவும்.",
     validPhotoReq: "சரியான பில் படத்தைத் தேர்ந்தெடுக்கவும் (JPG, PNG அல்லது WebP)."
   },
   kn: {
@@ -472,7 +493,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ಚಿತ್ರವನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಬೇರೆ JPG, PNG ಅಥವಾ WebP ಚಿತ್ರವನ್ನು ಪ್ರಯತ್ನಿಸಿ.",
     imgLoadErr: "ಚಿತ್ರ ಫೈಲ್ ತೆರೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಬೇರೆ JPG, PNG ಅಥವಾ WebP ಚಿತ್ರವನ್ನು ಪ್ರಯತ್ನಿಸಿ.",
     billReadUnclear: "ಬಿಲ್ ಸ್ಪಷ್ಟವಾಗಿ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಸ್ಪಷ್ಟ ಬೆಳಕಿನಲ್ಲಿ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
-    billPhotoFail: "ಬಿಲ್ ಫೋಟೋ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಸ್ಪಷ್ಟ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    billPhotoFail: "ಬಿಲ್ ಫೋಟೋ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಸ್ಪಷ್ಟ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+    billScanTimeout: "ಬಿಲ್ ಸ್ಕ್ಯಾನ್‌ಗೆ ಹೆಚ್ಚು ಸಮಯ ಹಿಡಿಯಿತು. ಹತ್ತಿರದಿಂದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+    billLocalOcrTrying: "ಆನ್‌ಲೈನ್ ಸ್ಕ್ಯಾನ್ ನಿಧಾನವಾಗಿದೆ. ಈ ಸಾಧನದಲ್ಲಿ ಬಿಲ್ ಓದಲಾಗುತ್ತಿದೆ...",
+    billLocalOcrNotice: "ಈ ಸಾಧನದಲ್ಲಿ ಓದಲಾಗಿದೆ (ಬ್ಯಾಕಪ್ ಮೋಡ್). ಉಳಿಸುವ ಮೊದಲು ಹೆಸರು ಮತ್ತು ಮೊತ್ತ ಪರಿಶೀಲಿಸಿ.",
     validPhotoReq: "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಬಿಲ್ ಫೋಟೋ ಆಯ್ಕೆಮಾಡಿ (JPG, PNG ಅಥವಾ WebP)."
   },
   pa: {
@@ -484,7 +508,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ਫੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ। ਕੋਈ ਹੋਰ JPG, PNG ਜਾਂ WebP ਫੋਟੋ ਚੁਣੋ।",
     imgLoadErr: "ਫੋਟੋ ਫ਼ਾਈਲ ਨਹੀਂ ਖੁੱਲ੍ਹ ਸਕੀ। ਕੋਈ ਹੋਰ JPG, PNG ਜਾਂ WebP ਫੋਟੋ ਚੁਣੋ।",
     billReadUnclear: "ਬਿੱਲ ਸਾਫ਼ ਨਹੀਂ ਪੜ੍ਹਿਆ ਜਾ ਸਕਿਆ। ਸਾਫ਼ ਰੋਸ਼ਨੀ ਵਿੱਚ ਫੋਟੋ ਲਓ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
-    billPhotoFail: "ਬਿੱਲ ਫੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ। ਸਾਫ਼ ਰੋਸ਼ਨੀ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    billPhotoFail: "ਬਿੱਲ ਫੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ। ਸਾਫ਼ ਰੋਸ਼ਨੀ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+    billScanTimeout: "ਬਿੱਲ ਸਕੈਨ ਵਿੱਚ ਜ਼ਿਆਦਾ ਸਮਾਂ ਲੱਗਾ। ਨੇੜਿਓਂ ਸਾਫ਼ ਫੋਟੋ ਲਓ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+    billLocalOcrTrying: "ਆਨਲਾਈਨ ਸਕੈਨ ਹੌਲੀ ਹੈ। ਇਸ ਫ਼ੋਨ ਤੇ ਬਿੱਲ ਪੜ੍ਹਿਆ ਜਾ ਰਿਹਾ ਹੈ...",
+    billLocalOcrNotice: "ਇਸ ਫ਼ੋਨ ਤੇ ਪੜ੍ਹਿਆ ਗਿਆ (ਬੈਕਅੱਪ ਮੋਡ)। ਸੇਵ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਰਕਮ ਜ਼ਰੂਰ ਜਾਂਚੋ।",
     validPhotoReq: "ਕਿਰਪਾ ਕਰਕੇ ਸਹੀ ਬਿੱਲ ਫੋਟੋ ਚੁਣੋ (JPG, PNG ਜਾਂ WebP)।"
   },
   ml: {
@@ -496,7 +523,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ചിത്രം വായിക്കാനായില്ല. മറ്റൊരു JPG, PNG അല്ലെങ്കിൽ WebP ചിത്രം ശ്രമിക്കുക.",
     imgLoadErr: "ചിത്ര ഫയൽ വായിക്കാനായില്ല. മറ്റൊരു JPG, PNG അല്ലെങ്കിൽ WebP ചിത്രം ശ്രമിക്കുക.",
     billReadUnclear: "ബിൽ വ്യക്തമായി വായിക്കാനായില്ല. നല്ല വെളിച്ചത്തിൽ ഫോട്ടോ എടുക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
-    billPhotoFail: "ബിൽ ഫോട്ടോ വായിക്കാനായില്ല. വ്യക്തമായ വെളിച്ചത്തിൽ വീണ്ടും ശ്രമിക്കുക.",
+    billPhotoFail: "ബിൽ ഫോട്ടോ വായിക്കാനായില്ല. വ്യക്തമായ വെളിച്ചത്തിൽ വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+    billScanTimeout: "ബിൽ സ്കാൻ കൂടുതൽ സമയമെടുത്തു. അടുത്തായി വ്യക്തമായ ഫോട്ടോ എടുക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+    billLocalOcrTrying: "ഓൺലൈൻ സ്കാൻ വേഗം കുറവാണ്. ഈ ഉപകരണത്തിൽ ബിൽ വായിക്കുന്നു...",
+    billLocalOcrNotice: "ഈ ഉപകരണത്തിൽ വായിച്ചു (ബാക്കപ്പ് മോഡ്). സേവ് ചെയ്യും മുമ്പ് പേരും തുകയും പരിശോധിക്കുക.",
     validPhotoReq: "ദയവായി ശരിയായ ബിൽ ഫോട്ടോ തിരഞ്ഞെടുക്കുക (JPG, PNG അല്ലെങ്കിൽ WebP)."
   },
   bho: {
@@ -508,7 +538,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "फोटो पढ़ल ना जा सकल। दोसर JPG, PNG भा WebP फोटो चुनीं।",
     imgLoadErr: "फोटो फाइल खुल ना सकल। दोसर JPG, PNG भा WebP फोटो चुनीं।",
     billReadUnclear: "बिल साफ ना पढ़ल जा सकल। तेज रोशनी में फोटो खींचीं भा नीचे लिखीं।",
-    billPhotoFail: "बिल फोटो पढ़ल ना जा सकल। साफ रोशनी में फेर कोशिश करीं।",
+    billPhotoFail: "बिल फोटो पढ़ल ना जा सकल। साफ रोशनी में फेर कोशिश करीं भा नीचे लिखीं।",
+    billScanTimeout: "बिल स्कैन में बेसी समय लागल। नजदीक से साफ फोटो खींचीं भा नीचे लिखीं।",
+    billLocalOcrTrying: "ऑनलाइन स्कैन धीमा बा। एह फोन पर बिल पढ़ल जा रहल बा...",
+    billLocalOcrNotice: "एह फोन पर पढ़ल गइल (बैकअप मोड)। सेव करे से पहिले नाम आ रकम जरूर जांचीं।",
     validPhotoReq: "कृपया सही बिल फोटो चुनीं (JPG, PNG भा WebP)।"
   },
   or: {
@@ -520,7 +553,10 @@ const CONFIRM_EXTRA = {
     imgDimErr: "ଫଟୋ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ। ଅନ୍ୟ JPG, PNG କିମ୍ବା WebP ଫଟୋ ଚେଷ୍ଟା କରନ୍ତୁ।",
     imgLoadErr: "ଫଟୋ ଫାଇଲ୍ ଖୋଲିପାରିଲା ନାହିଁ। ଅନ୍ୟ JPG, PNG କିମ୍ବା WebP ଫଟୋ ଚେଷ୍ଟା କରନ୍ତୁ।",
     billReadUnclear: "ବିଲ୍ ସ୍ପଷ୍ଟ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ। ଉଜ୍ଜ୍ୱଳ ଆଲୋକରେ ଫଟୋ ନିଅନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
-    billPhotoFail: "ବିଲ୍ ଫଟୋ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ। ସ୍ପଷ୍ଟ ଆଲୋକରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+    billPhotoFail: "ବିଲ୍ ଫଟୋ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ। ସ୍ପଷ୍ଟ ଆଲୋକରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+    billScanTimeout: "ବିଲ୍ ସ୍କାନ୍ ବେଶି ସମୟ ନେଲା। ପାଖରୁ ସ୍ପଷ୍ଟ ଫଟୋ ନିଅନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+    billLocalOcrTrying: "ଅନଲାଇନ୍ ସ୍କାନ୍ ଧୀମା ଅଛି। ଏହି ଡିଭାଇସରେ ବିଲ୍ ପଢ଼ାଯାଉଛି...",
+    billLocalOcrNotice: "ଏହି ଡିଭାଇସରେ ପଢ଼ାଗଲା (ବ୍ୟାକଅପ୍ ମୋଡ୍)। ସେଭ୍ କରିବା ପୂର୍ବରୁ ନାମ ଓ ରାଶି ଯାଞ୍ଚ କରନ୍ତୁ।",
     validPhotoReq: "ଦୟାକରି ଏକ ବୈଧ ବିଲ୍ ଫଟୋ ବାଛନ୍ତୁ (JPG, PNG କିମ୍ବା WebP)।"
   }
 };
@@ -569,6 +605,8 @@ export default function UnifiedTransactionForm() {
   const [lastBillImage, setLastBillImage] = useState(null);
   const [ocrInfo, setOcrInfo] = useState(null);
   const [scanLoading, setScanLoading] = useState(false);
+  const [scanStatusText, setScanStatusText] = useState("");
+  const [scanNotice, setScanNotice] = useState("");
   const [scanError, setScanError] = useState("");
   const [showManualText, setShowManualText] = useState(false);
   const [catalogItems, setCatalogItems] = useState([]);
@@ -877,7 +915,7 @@ export default function UnifiedTransactionForm() {
       const img = new window.Image();
       img.onload = () => {
         try {
-          const maxDim = 1280;
+          const maxDim = 1024;
           let { width, height } = img;
           if (!width || !height) {
             URL.revokeObjectURL(url);
@@ -896,9 +934,9 @@ export default function UnifiedTransactionForm() {
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          let dataUrl = canvas.toDataURL("image/jpeg", 0.8);
-          for (const q of [0.68, 0.56]) {
-            if (dataUrl.length <= 480_000) break;
+          let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          for (const q of [0.62, 0.52]) {
+            if (dataUrl.length <= 320_000) break;
             dataUrl = canvas.toDataURL("image/jpeg", q);
           }
           URL.revokeObjectURL(url);
@@ -925,12 +963,70 @@ export default function UnifiedTransactionForm() {
     if (res.rawTranscript && !ocrText.trim()) setOcrText(res.rawTranscript);
   };
 
+  const runOnDeviceBillOcr = async (dataUrl) => {
+    const withTimeout = (promise, ms) => {
+      let timer;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Local OCR timed out")), ms);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    };
+    try {
+      const TesseractMod = await import("tesseract.js");
+      const Tesseract = TesseractMod.default || TesseractMod;
+      if (typeof Tesseract?.recognize !== "function") return null;
+      let ocrResult;
+      try {
+        ocrResult = await withTimeout(Tesseract.recognize(dataUrl, "eng+hin"), 25_000);
+      } catch {
+        ocrResult = await withTimeout(Tesseract.recognize(dataUrl, "eng"), 20_000);
+      }
+      const text = String(ocrResult?.data?.text || "").trim();
+      if (text.length < 4) return null;
+      const parsed = parseBillTextOCR(text);
+      if (!parsed || (parsed.totalAmount <= 0 && (!parsed.items || parsed.items.length === 0) && text.length < 12)) {
+        return null;
+      }
+      return {
+        ...parsed,
+        source: "tesseract-local",
+        detectedLanguages: parsed.detectedLanguages?.length ? parsed.detectedLanguages : ["On-device OCR"],
+        mathVerified: false,
+        warnings: [ce.billLocalOcrNotice, ...(Array.isArray(parsed.warnings) ? parsed.warnings : [])],
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const formatBillScanErr = (errOrMsg, code = null) => {
+    const raw = String(errOrMsg?.message || errOrMsg || "");
+    const errCode = code || errOrMsg?.code || "";
+    if (errCode === "BILL_SCAN_TIMEOUT" || /timed out|too long to respond|abort/i.test(raw)) {
+      return ce.billScanTimeout;
+    }
+    if (errCode === "UPSTREAM_WAKING" || /waking up|starting up/i.test(raw)) {
+      return uiT("serverWakingRetry", raw);
+    }
+    if (/only jpg|invalid or empty|smaller than 5 mb|valid bill photo/i.test(raw)) {
+      return raw;
+    }
+    return raw || ce.billPhotoFail;
+  };
+
   const runImageBillScan = async ({ dataUrl, mimeType }) => {
     if (!dataUrl) return;
     setErrorMsg("");
     setScanError("");
+    setScanNotice("");
+    setScanStatusText("");
     setScanLoading(true);
     setOcrInfo(null);
+    let serverErr = null;
     try {
       const response = await apiClient.scanBill({
         imageBase64: dataUrl,
@@ -939,14 +1035,39 @@ export default function UnifiedTransactionForm() {
       });
       if (response?.success && response.data) {
         applyScannedBill(response.data);
-      } else {
-        setScanError(formatServerErr(response?.message, ce.billReadUnclear));
+        setScanStatusText("");
+        setScanLoading(false);
+        return;
       }
+      serverErr = { message: response?.message || ce.billReadUnclear, code: response?.code };
     } catch (err) {
-      setScanError(formatServerErr(err?.message, ce.billPhotoFail));
-    } finally {
-      setScanLoading(false);
+      serverErr = err;
     }
+
+    const shouldTryLocalOcr =
+      !serverErr?.status ||
+      serverErr.status >= 500 ||
+      serverErr.code === "BILL_SCAN_TIMEOUT" ||
+      serverErr.code === "BILL_SCAN_FAILED" ||
+      serverErr.code === "BILL_SCAN_UNAVAILABLE" ||
+      serverErr.code === "UPSTREAM_UNREACHABLE" ||
+      /timed out|too long|unreachable|failed|network/i.test(String(serverErr?.message || ""));
+
+    if (shouldTryLocalOcr) {
+      setScanStatusText(ce.billLocalOcrTrying);
+      const localResult = await runOnDeviceBillOcr(dataUrl);
+      if (localResult) {
+        applyScannedBill(localResult);
+        setScanNotice(ce.billLocalOcrNotice);
+        setScanStatusText("");
+        setScanLoading(false);
+        return;
+      }
+    }
+
+    setScanStatusText("");
+    setScanError(formatBillScanErr(serverErr));
+    setScanLoading(false);
   };
 
   const handleBillFileUpload = async (e) => {
@@ -1093,7 +1214,7 @@ export default function UnifiedTransactionForm() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setProofUrl(""); setLastBillImage(null); setOcrInfo(null); setScanError(""); }}
+                  onClick={() => { setProofUrl(""); setLastBillImage(null); setOcrInfo(null); setScanError(""); setScanNotice(""); setScanStatusText(""); }}
                   className="text-[11px] font-bold text-rose-600 px-2 py-1 cursor-pointer shrink-0"
                 >
                   {uiT("removeLabel", "Remove")}
@@ -1104,7 +1225,14 @@ export default function UnifiedTransactionForm() {
             {scanLoading && (
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-[#1D4ED8] flex items-center gap-2">
                 <Loader2 size={15} className="animate-spin shrink-0" />
-                <span>{uiT("billScanningAll", "Scanning all languages and checking every line total...")}</span>
+                <span>{scanStatusText || uiT("billScanningAll", "Scanning all languages and checking every line total...")}</span>
+              </div>
+            )}
+
+            {!scanLoading && scanNotice && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 flex items-start gap-2">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                <span>{scanNotice}</span>
               </div>
             )}
 
@@ -1112,7 +1240,7 @@ export default function UnifiedTransactionForm() {
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2.5">
                 <div className="flex items-start gap-2 min-w-0">
                   <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                  <span>{/timed out|waking up|unavailable|too long to respond|connection/i.test(scanError) ? uiT("serverWakingRetry", scanError) : scanError}</span>
+                  <span>{/waking up|starting up/i.test(scanError) ? uiT("serverWakingRetry", scanError) : scanError}</span>
                 </div>
                 {lastBillImage && !scanLoading && (
                   <button

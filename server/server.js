@@ -8,7 +8,7 @@ const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
 const appConfig = require("./config/appConfig");
-const { errorMiddleware } = require("./middleware/errorMiddleware");
+const { errorMiddleware, createError } = require("./middleware/errorMiddleware");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -34,7 +34,7 @@ app.use(
       if (!appConfig.isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
         return callback(null, true);
       }
-      return callback(new Error("Origin not allowed by CORS policy"));
+      return callback(createError("Origin not allowed by CORS policy", 403, "CORS_DENIED"));
     },
     credentials: true,
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
@@ -86,22 +86,6 @@ app.get("/", (req, res) => {
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });
-});
-
-// Honest database-unavailable error response (never returns fake empty success!)
-app.use((err, req, res, next) => {
-  if (
-    err &&
-    (err.name === "MongooseError" ||
-      err.name === "MongoNetworkError" ||
-      (err.message && err.message.includes("buffering timed out")))
-  ) {
-    return res.status(503).json({
-      success: false,
-      message: "Database is temporarily unavailable. Please try again shortly.",
-    });
-  }
-  return next(err);
 });
 
 app.use(errorMiddleware);

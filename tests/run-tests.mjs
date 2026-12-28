@@ -2514,13 +2514,61 @@ test("Bill photo scan: proxy wakes cold-starting backend and retries POST /api/b
     assert.equal(parsedFromSteps.partyName, "Suresh");
     assert.equal(parsedFromSteps.grandTotal, 50);
 
-    // Verify server payload limit, client timeout, and confirm warmup/retry UI wiring
+    // Verify server payload limit, client timeout, and confirm warmup/retry/local-OCR UI wiring
     const srvSrc = fs.readFileSync(path.resolve("server/server.js"), "utf8");
     assert.ok(srvSrc.includes('limit: "6mb"'), "server.js must allow 6mb JSON payloads for compressed bills");
     const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
-    assert.ok(apiClientSrc.includes("timeoutMs: 65_000"), "apiClient.scanBill must allow 65s budget");
+    assert.ok(apiClientSrc.includes("timeoutMs: 32_000"), "apiClient.scanBill must allow bounded 32s budget");
+    assert.ok(apiClientSrc.includes("maxAttempts: 1"), "apiClient.scanBill must not double-hang on retries");
+    const scannerSrc = fs.readFileSync(path.resolve("server/services/billScannerService.js"), "utf8");
+    assert.ok(
+      scannerSrc.includes("BILL_SCAN_TIMEOUT") &&
+        scannerSrc.includes("BILL_SCAN_FAILED") &&
+        scannerSrc.includes("callOpenAiCompatibleVision"),
+      "billScannerService must emit BILL_SCAN_* codes and wire OpenAI-compatible vision fallback"
+    );
     const confirmSrc = fs.readFileSync(path.resolve("client/app/confirm/page.js"), "utf8");
-    assert.ok(confirmSrc.includes("if (scanOpen)") && confirmSrc.includes("runImageBillScan") && confirmSrc.includes("lastBillImage"));
+    assert.ok(
+      confirmSrc.includes("if (scanOpen)") &&
+        confirmSrc.includes("runImageBillScan") &&
+        confirmSrc.includes("lastBillImage") &&
+        confirmSrc.includes('import("tesseract.js")'),
+      "confirm/page.js must wire warmup, retry, and lazy on-device tesseract.js OCR fallback"
+    );
+
+    // JSON 504/502 from an already-awake Express server must NOT loop cold-start retries
+    let jsonScanCalls = 0;
+    let jsonHealthCalls = 0;
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.endsWith("/api/bills/scan")) {
+        jsonScanCalls += 1;
+        return new Response(
+          JSON.stringify({
+            success: false,
+            code: "BILL_SCAN_TIMEOUT",
+            message: "Bill scan timed out. Please try a clearer photo.",
+          }),
+          { status: 504, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (target.endsWith("/api/health")) {
+        jsonHealthCalls += 1;
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch URL in mock: ${target}`);
+    };
+    const jsonErrRes = await callRoute(routeMod, "POST", "bills/scan", {
+      token: "Bearer fake-token",
+      body: { imageBase64: "data:image/jpeg;base64," + "A".repeat(64), mimeType: "image/jpeg" },
+    });
+    assert.equal(jsonErrRes.status, 504, "JSON 504 from awake backend must pass through immediately");
+    assert.equal(jsonErrRes.body.code, "BILL_SCAN_TIMEOUT");
+    assert.equal(jsonScanCalls, 1, "Must NOT retry Express JSON 504 as a cold start");
+    assert.equal(jsonHealthCalls, 0, "Must NOT poll /api/health on Express JSON 504");
   } finally {
     globalThis.fetch = origFetch;
     process.env.NODE_ENV = prevNodeEnv;
@@ -2761,6 +2809,170 @@ test("AI task parsing speed: SrutikAssistant routes ledger entries without block
   assert.ok(!aiSrvSrc.includes("if (ai) {\n    try {\n      const interaction"), "assistantAiServer must race Gemini and fallbacks in a single Promise.any instead of awaiting Gemini serially");
   assert.ok(asstSvcSrc.includes("Groq timeout") && asstSvcSrc.includes("Promise.any(tasks)"), "assistantService must race Gemini and fallbacks concurrently with bounded Groq timeout");
   assert.ok(extRoutesSrc.includes("safePreParsed") && routeSrc.includes("rawPreParsed"), "/ai/chat routes must reuse validated parsedVoice from client");
+});
+
+test("Server error handling: errorMiddleware/handleError classify DB outages as 503, analytics forwards to next(err), CORS returns 403, and malformed cookies return 401", async () => {
+  const reqMod = createRequire(import.meta.url);
+  const { errorMiddleware, createError } = reqMod(path.resolve("server/middleware/errorMiddleware.js"));
+  const { handleError } = reqMod(path.resolve("server/utils/response.js"));
+
+  const makeMockRes = () => {
+    const out = { status: 0, body: null };
+    out.res = {
+      status(s) {
+        out.status = s;
+        return {
+          json(b) {
+            out.body = b;
+            return b;
+          },
+        };
+      },
+      json(b) {
+        out.status = 200;
+        out.body = b;
+        return b;
+      },
+    };
+    return out;
+  };
+
+  const mockReq = { method: "GET", originalUrl: "/api/test" };
+  const prevEnv = process.env.NODE_ENV;
+  const origErr = console.error;
+  console.error = () => {};
+  try {
+    process.env.NODE_ENV = "production";
+
+    // All Mongo/Mongoose connectivity errors must return 503 DB_CONNECTING
+    const dbErrNames = [
+      "MongooseError",
+      "MongooseServerSelectionError",
+      "MongoServerSelectionError",
+      "MongoNetworkError",
+      "MongoNetworkTimeoutError",
+      "MongoNotConnectedError",
+      "MongoTopologyClosedError",
+      "MongoWriteConcernError",
+    ];
+    for (const name of dbErrNames) {
+      const e = new Error("connection lost");
+      e.name = name;
+      const m1 = makeMockRes();
+      errorMiddleware(e, mockReq, m1.res, () => {});
+      assert.equal(m1.status, 503, `errorMiddleware must return 503 for ${name}`);
+      assert.equal(m1.body?.code, "DB_CONNECTING");
+
+      const m2 = makeMockRes();
+      handleError(e, m2.res);
+      assert.equal(m2.status, 503, `handleError must return 503 for ${name}`);
+      assert.equal(m2.body?.code, "DB_CONNECTING");
+    }
+
+    // Message-matched buffering timeout -> 503
+    const bufErr = new Error("Operation buffering timed out after 10000ms");
+    const mBuf = makeMockRes();
+    errorMiddleware(bufErr, mockReq, mBuf.res, () => {});
+    assert.equal(mBuf.status, 503);
+
+    // CORS operational error -> 403 CORS_DENIED
+    const corsRes = makeMockRes();
+    errorMiddleware(createError("Origin not allowed by CORS policy", 403, "CORS_DENIED"), mockReq, corsRes.res, () => {});
+    assert.equal(corsRes.status, 403);
+    assert.equal(corsRes.body?.code, "CORS_DENIED");
+
+    // Malformed JSON / URIError -> 400
+    const jsonErr = new SyntaxError("Unexpected token");
+    jsonErr.type = "entity.parse.failed";
+    const mJson = makeMockRes();
+    errorMiddleware(jsonErr, mockReq, mJson.res, () => {});
+    assert.equal(mJson.status, 400);
+
+    const uriErr = new URIError("URI malformed");
+    const mUri = makeMockRes();
+    errorMiddleware(uriErr, mockReq, mUri.res, () => {});
+    assert.equal(mUri.status, 400);
+
+    // Duplicate key without MongoServerError name -> 409
+    const dupErr = new Error("E11000");
+    dupErr.code = 11000;
+    dupErr.keyValue = { email: "a@b.com" };
+    const mDup = makeMockRes();
+    errorMiddleware(dupErr, mockReq, mDup.res, () => {});
+    assert.equal(mDup.status, 409);
+
+    // Unknown error hides internal message in production
+    const secretErr = new Error("mongo://secret-credentials");
+    const m500 = makeMockRes();
+    errorMiddleware(secretErr, mockReq, m500.res, () => {});
+    assert.equal(m500.status, 500);
+    assert.equal(m500.body?.message, "An unexpected error occurred");
+
+    const m500Handle = makeMockRes();
+    handleError(secretErr, m500Handle.res);
+    assert.equal(m500Handle.status, 500);
+    assert.equal(m500Handle.body?.message, "Internal server error");
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+    console.error = origErr;
+  }
+
+  // analyticsController must forward errors via next(err), never raw res.status(500)
+  {
+    const aCode = fs.readFileSync(path.resolve("server/controllers/analyticsController.js"), "utf8");
+    const dbBoom = Object.assign(new Error("connect failed"), { name: "MongoServerSelectionError" });
+    const stubs = {
+      mongoose: { Types: { ObjectId: { isValid: () => true } } },
+      "../services/analyticsService": { getCustomerStats: async () => ({}) },
+      "../services/riskService": { calculateRisk: async () => ({ riskScore: 0 }) },
+      "../models/Customer": { findOne: async () => { throw dbBoom; } },
+    };
+    const mod = { exports: {} };
+    new Function("require", "module", "exports", aCode)(
+      (id) => (Object.prototype.hasOwnProperty.call(stubs, id) ? stubs[id] : reqMod(id)),
+      mod,
+      mod.exports
+    );
+    let forwarded = null;
+    const out = makeMockRes();
+    await mod.exports.getStats(
+      { params: { customerId: "507f1f77bcf86cd799439011" }, user: { id: "u1" } },
+      out.res,
+      (err) => { forwarded = err; }
+    );
+    assert.equal(forwarded, dbBoom, "analyticsController.getStats must call next(err)");
+    assert.equal(out.status, 0, "analyticsController.getStats must not send raw 500 response");
+  }
+
+  // authMiddleware must reject malformed percent-encoded cookies with 401 instead of throwing URIError
+  {
+    const authCode = fs.readFileSync(path.resolve("server/middleware/authMiddleware.js"), "utf8");
+    const stubs = {
+      jsonwebtoken: { verify: () => { throw new Error("should not be called"); } },
+      "../config/appConfig": { jwtSecret: "x".repeat(32) },
+      "../models/User": {},
+    };
+    const mod = { exports: {} };
+    new Function("require", "module", "exports", authCode)(
+      (id) => (Object.prototype.hasOwnProperty.call(stubs, id) ? stubs[id] : reqMod(id)),
+      mod,
+      mod.exports
+    );
+    const out = makeMockRes();
+    let nextCalled = false;
+    mod.exports.authMiddleware(
+      { method: "GET", headers: { cookie: "srutik_session=%E0%A4%A" } },
+      out.res,
+      () => { nextCalled = true; }
+    );
+    assert.equal(nextCalled, false);
+    assert.equal(out.status, 401, "Malformed cookie must return 401 instead of throwing URIError/500");
+  }
+
+  // server.js CORS rejection uses createError(..., 403, "CORS_DENIED")
+  const serverSrc = fs.readFileSync(path.resolve("server/server.js"), "utf8");
+  assert.ok(serverSrc.includes('createError("Origin not allowed by CORS policy", 403, "CORS_DENIED")'));
+  assert.ok(!serverSrc.includes('callback(new Error("Origin not allowed by CORS policy"))'));
 });
 
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {

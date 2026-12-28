@@ -3,7 +3,7 @@ const { getCustomerStats } = require("../services/analyticsService");
 const { calculateRisk } = require("../services/riskService");
 const Customer = require("../models/Customer");
 
-const getStats = async (req, res) => {
+const getStats = async (req, res, next) => {
   try {
     const { customerId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
@@ -28,7 +28,7 @@ const getStats = async (req, res) => {
       },
     });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
+    return next(err);
   }
 };
 
