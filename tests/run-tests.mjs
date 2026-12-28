@@ -3104,10 +3104,235 @@ test("Shop categories & subcategories: 12-language taxonomy, search, legacy mapp
   }
 });
 
+test("Dashboard concurrent GET cold-start recovery: shares one /api/health wakeup loop and aligns 54s/58s timeouts", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  const origFetch = globalThis.fetch;
+
+  process.env.NODE_ENV = "production";
+  process.env.BACKEND_API_URL = "https://mock-backend.example.com";
+
+  try {
+    const { routeMod } = await loadFallbackRoute("dashboard-concurrent-cold-start");
+
+    const endpointCalls = new Map();
+    let healthCalls = 0;
+    let backendAwake = false;
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.endsWith("/api/health")) {
+        healthCalls += 1;
+        // Small delay keeps concurrent waiters overlapping on the single shared warmup promise
+        await new Promise((r) => setTimeout(r, 25));
+        if (healthCalls < 3) {
+          return new Response("<html>502 Bad Gateway</html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        backendAwake = true;
+        return new Response(JSON.stringify({ success: true, data: { status: "healthy" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      const routeKey = target.replace("https://mock-backend.example.com/api/", "");
+      endpointCalls.set(routeKey, (endpointCalls.get(routeKey) || 0) + 1);
+      if (!backendAwake) {
+        return new Response("<html><body>502 Bad Gateway</body></html>", {
+          status: 502,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response(JSON.stringify({ success: true, data: { route: routeKey, items: [] } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const routes = ["dashboard/summary", "suppliers", "ml/overview", "customers"];
+    const results = await Promise.all(
+      routes.map((r) => callRoute(routeMod, "GET", r, { token: "Bearer fake-token" }))
+    );
+
+    for (let i = 0; i < routes.length; i += 1) {
+      assert.equal(results[i].status, 200, `Expected 200 for ${routes[i]}, got ${results[i].status}`);
+      assert.equal(results[i].body.success, true);
+      assert.equal(endpointCalls.get(routes[i]), 2, `${routes[i]} must recover on attempt 2 after shared warmup`);
+    }
+
+    assert.equal(
+      healthCalls,
+      3,
+      `4 concurrent dashboard GETs must share one /api/health warmup loop (expected 3 probes, got ${healthCalls})`
+    );
+
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    assert.ok(apiClientSrc.includes("58_000") && apiClientSrc.includes('endpoint.startsWith("/auth/me")\n      ? 10_000'), "apiClient must allow 58s for cold-start GETs while keeping /auth/me at 10s");
+    const routeSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
+    assert.ok(routeSrc.includes("waitForUpstreamReadyShared") && routeSrc.includes("54_000"), "Proxy route must share warmup and allow 54s budget");
+    const dashSrc = fs.readFileSync(path.resolve("client/app/dashboard/page.js"), "utf8");
+    assert.ok(dashSrc.includes("autoWakeRetriedRef"), "Dashboard must trigger a guarded automatic warmup retry if initial wave fails");
+    const custSrc = fs.readFileSync(path.resolve("client/app/customers/page.js"), "utf8");
+    assert.ok(custSrc.includes("loadError"), "Customers page must surface a Retry state on waking errors");
+    const supSrc = fs.readFileSync(path.resolve("client/app/suppliers/page.js"), "utf8");
+    assert.ok(supSrc.includes("loadError"), "Suppliers page must surface a Retry state on waking errors");
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
+test("Hindi name & AI voice parsing + TTS/mic resilience: detects names without ne/ko, enforces complete AI Promise.any, validates /api/tts audio, and debounces mic cutoffs", async () => {
+  const fixedNow = new Date("2026-12-28T12:00:00+05:30");
+  const todayKey = "2026-12-28";
+  const dayAfterKey = "2026-12-30";
+
+  const mockMod = await import(resolveClientSourceUrl("client/lib/mockBackend.js", "hindi-name-fix"));
+
+  const hindiCases = [
+    {
+      text: "आयुष्मान ₹2000 लिया है परसों वापस देने वाला है",
+      expect: { customerName: "आयुष्मान", amount: 2000, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+    },
+    {
+      text: "आयुष्मान ₹2000 लिया है परसों वापस देने वाल",
+      expect: { customerName: "आयुष्मान", amount: 2000, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+    },
+    {
+      text: "आयुष्मान शर्मा ₹2000 लिया है परसों वापस देने वाला है",
+      expect: { customerName: "आयुष्मान शर्मा", amount: 2000, type: "credit", transactionDate: todayKey, dueDate: dayAfterKey, needsClarification: false },
+    },
+    {
+      text: "आज चाय के 50 रुपये खर्च",
+      expect: { customerName: null, amount: 50, type: "cashbook_out", needsClarification: false },
+    },
+  ];
+
+  for (const tc of hindiCases) {
+    const srv = ruleBasedParse(tc.text, fixedNow);
+    const cli = mockMod.parseVoiceTranscript(tc.text, null, fixedNow);
+    for (const [k, v] of Object.entries(tc.expect)) {
+      assert.equal(srv[k], v, `Server ruleBasedParse("${tc.text}") ${k}: expected ${v}, got ${srv[k]}`);
+      assert.equal(cli[k], v, `Client parseVoiceTranscript("${tc.text}") ${k}: expected ${v}, got ${cli[k]}`);
+    }
+  }
+
+  // Verify AI completeness gate rejects fast partial Groq (customerName: null) so slower complete Gemini wins Promise.any
+  const origFetch = globalThis.fetch;
+  const prevEnv = {
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    MISTRAL_API_KEY: process.env.MISTRAL_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    NODE_ENV: process.env.NODE_ENV,
+    BACKEND_API_URL: process.env.BACKEND_API_URL,
+  };
+
+  try {
+    process.env.OPENROUTER_API_KEY = "or-test-key";
+    process.env.MISTRAL_API_KEY = "ms-test-key";
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GROQ_API_KEY;
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes("openrouter.ai")) {
+        // Fast incomplete LLM response (customerName: null)
+        await new Promise((r) => setTimeout(r, 10));
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    customerName: null,
+                    amount: 2000,
+                    type: "credit",
+                    transactionDate: todayKey,
+                    dueDate: dayAfterKey,
+                    needsClarification: true,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (target.includes("mistral.ai")) {
+        // Slower complete LLM response
+        await new Promise((r) => setTimeout(r, 45));
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    customerName: "आयुष्मान",
+                    amount: 2000,
+                    type: "credit",
+                    transactionDate: todayKey,
+                    dueDate: dayAfterKey,
+                    needsClarification: false,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`);
+    };
+
+    const aiMod = await import(resolveClientSourceUrl("client/lib/assistantAiServer.js", "ai-completeness-test"));
+    const aiParsed = await aiMod.enhanceVoiceParseWithAI("आयुष्मान ₹2000 लिया है परसों वापस देने वाला है");
+    assert.equal(aiParsed.customerName, "आयुष्मान", "Complete AI parse must beat faster incomplete AI parse");
+    assert.equal(aiParsed.amount, 2000);
+    assert.equal(aiParsed.type, "credit");
+    assert.equal(aiParsed.dueDate, dayAfterKey);
+    assert.equal(aiParsed.source, "mistral");
+
+    // Verify /api/tts rejects non-audio HTML upstream and cleanly triggers 502 fallback (when Gemini TTS unavailable)
+    delete process.env.BACKEND_API_URL;
+    process.env.NODE_ENV = "development";
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("translate.google.com/translate_tts")) {
+        return new Response("<html>captcha</html>", { status: 200, headers: { "content-type": "text/html" } });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    const { routeMod } = await loadFallbackRoute("tts-html-reject");
+    const ttsRes = await callRoute(routeMod, "GET", "tts?lang=hi&text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87");
+    assert.equal(ttsRes.status, 502, "/api/tts must reject HTML error pages from upstream Google TTS");
+  } finally {
+    globalThis.fetch = origFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  // Speaking & listening structural invariants
+  const langSrc = fs.readFileSync(path.resolve("client/lib/languages.js"), "utf8");
+  assert.ok(langSrc.includes("activeUtterance") && langSrc.includes("speechWatchdogTimer"), "languages.js must retain activeUtterance and watchdog timers");
+  assert.equal(langSrc.includes('removeAttribute("src")'), false, "stopIndianSpeech must not clear sharedAudioEl src/load and break mobile gesture unlock");
+
+  const asstSrc = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+  assert.ok(asstSrc.includes("speechSettleTimerRef") && asstSrc.includes("stopListening(true)"), "SrutikAssistant must debounce final silence and flush speech on manual stop");
+
+  const voiceSrc = fs.readFileSync(path.resolve("client/app/voice/page.js"), "utf8");
+  assert.ok(voiceSrc.includes("capturedTranscriptRef") && voiceSrc.includes("settleTimerRef"), "/voice must debounce final silence and flush captured transcript");
+
+  const aiPageSrc = fs.readFileSync(path.resolve("client/app/ai/page.js"), "utf8");
+  assert.ok(aiPageSrc.includes("micSettleTimerRef") && aiPageSrc.includes("micTranscriptRef"), "/ai must accumulate interim dictation and debounce final silence");
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });
-
-
-
-

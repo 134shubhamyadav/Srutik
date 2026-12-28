@@ -352,12 +352,16 @@ let sharedAudioEl = null;
 let sharedAudioUnlocked = false;
 let activeObjectUrl = null;
 let speechGeneration = 0;
+let activeUtterance = null;
+let speechWatchdogTimer = null;
+let fallbackSpeakTimer = null;
 
 function getSharedAudio() {
   if (typeof window === "undefined" || typeof Audio === "undefined") return null;
   if (!sharedAudioEl) {
     sharedAudioEl = new Audio();
     sharedAudioEl.preload = "auto";
+    sharedAudioEl.setAttribute?.("playsinline", "true");
   }
   return sharedAudioEl;
 }
@@ -383,6 +387,14 @@ export function unlockIndianAudio() {
         audio.volume = 1;
       }
     }
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.getVoices();
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      } catch {
+        // ignore synthesis warm-up errors
+      }
+    }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (AudioCtx) {
       const ctx = new AudioCtx();
@@ -396,12 +408,27 @@ export function unlockIndianAudio() {
 
 export function stopIndianSpeech() {
   speechGeneration += 1;
+  if (fallbackSpeakTimer) {
+    clearTimeout(fallbackSpeakTimer);
+    fallbackSpeakTimer = null;
+  }
+  if (speechWatchdogTimer) {
+    clearTimeout(speechWatchdogTimer);
+    speechWatchdogTimer = null;
+  }
+  activeUtterance = null;
   if (typeof window === "undefined") return;
   try {
     if (sharedAudioEl) {
+      sharedAudioEl.onended = null;
+      sharedAudioEl.onerror = null;
+      sharedAudioEl.onloadedmetadata = null;
       sharedAudioEl.pause();
-      sharedAudioEl.removeAttribute("src");
-      sharedAudioEl.load();
+      try {
+        sharedAudioEl.currentTime = 0;
+      } catch {
+        // ignore
+      }
     }
     if (activeObjectUrl) {
       URL.revokeObjectURL(activeObjectUrl);
@@ -452,35 +479,108 @@ function splitSpeechChunks(text, maxLen = 175) {
   return chunks.slice(0, 6);
 }
 
-function speakSyncFallback(textToSpeak, langCode, callbacks = {}) {
+function speakSyncFallback(textToSpeak, langCode, callbacks = {}, genAtCall = speechGeneration) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     callbacks.onEnd?.();
     return false;
   }
   try {
     const synth = window.speechSynthesis;
-    if (synth.speaking || synth.pending) synth.cancel();
-    if (synth.paused) synth.resume();
-    const voices = synth.getVoices() || [];
-    const chosenVoice = pickIndianSpeechVoice(voices, langCode);
-    const targetLocale = getSpeechLocale(langCode);
-    const emotion = detectSpeechEmotion(textToSpeak);
-
-    const utter = new SpeechSynthesisUtterance(textToSpeak);
-    if (chosenVoice) {
-      utter.voice = chosenVoice;
-      utter.lang = chosenVoice.lang || targetLocale;
-    } else {
-      utter.lang = targetLocale;
+    const chunks = splitSpeechChunks(textToSpeak, 170);
+    if (chunks.length === 0) {
+      callbacks.onEnd?.();
+      return false;
     }
-    utter.rate = emotion.rate;
-    utter.pitch = emotion.pitch;
-    utter.onstart = () => callbacks.onStart?.();
-    utter.onend = () => callbacks.onEnd?.();
-    utter.onerror = () => callbacks.onEnd?.();
-    synth.speak(utter);
+
+    const needCancelDelay = synth.speaking || synth.pending;
+    if (needCancelDelay) synth.cancel();
+    if (synth.paused) synth.resume();
+
+    let notifiedStart = false;
+
+    const speakChunkAt = (idx) => {
+      if (genAtCall !== speechGeneration) return;
+      if (idx >= chunks.length) {
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
+        activeUtterance = null;
+        callbacks.onEnd?.();
+        return;
+      }
+
+      const chunk = chunks[idx];
+      const voices = synth.getVoices() || [];
+      const chosenVoice = pickIndianSpeechVoice(voices, langCode);
+      const targetLocale = getSpeechLocale(langCode);
+      const emotion = detectSpeechEmotion(chunk);
+
+      const utter = new SpeechSynthesisUtterance(chunk);
+      activeUtterance = utter;
+      if (chosenVoice) {
+        utter.voice = chosenVoice;
+        utter.lang = chosenVoice.lang || targetLocale;
+      } else {
+        utter.lang = targetLocale;
+      }
+      utter.rate = emotion.rate;
+      utter.pitch = emotion.pitch;
+
+      const finishToNext = () => {
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
+        if (genAtCall !== speechGeneration) return;
+        speakChunkAt(idx + 1);
+      };
+
+      utter.onstart = () => {
+        if (genAtCall !== speechGeneration) return;
+        if (!notifiedStart) {
+          notifiedStart = true;
+          callbacks.onStart?.();
+        }
+      };
+      utter.onend = finishToNext;
+      utter.onerror = (evt) => {
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
+        activeUtterance = null;
+        if (genAtCall !== speechGeneration) return;
+        if (evt?.error === "canceled" || evt?.error === "interrupted") return;
+        callbacks.onEnd?.();
+      };
+
+      if (speechWatchdogTimer) clearTimeout(speechWatchdogTimer);
+      speechWatchdogTimer = setTimeout(() => {
+        if (genAtCall === speechGeneration && activeUtterance === utter) {
+          activeUtterance = null;
+          callbacks.onEnd?.();
+        }
+      }, Math.max(9_000, chunk.length * 140));
+
+      if (!notifiedStart) {
+        notifiedStart = true;
+        callbacks.onStart?.();
+      }
+      synth.speak(utter);
+    };
+
+    if (needCancelDelay) {
+      fallbackSpeakTimer = setTimeout(() => {
+        fallbackSpeakTimer = null;
+        speakChunkAt(0);
+      }, 60);
+    } else {
+      speakChunkAt(0);
+    }
     return true;
   } catch {
+    activeUtterance = null;
     callbacks.onEnd?.();
     return false;
   }
@@ -501,7 +601,7 @@ export async function speakInIndianLanguage(rawText, langCode = "en", callbacks 
   const chunks = splitSpeechChunks(textToSpeak, 175);
 
   if (!audio || chunks.length === 0) {
-    speakSyncFallback(textToSpeak, normLang, callbacks);
+    speakSyncFallback(textToSpeak, normLang, callbacks, gen);
     return;
   }
 
@@ -510,25 +610,56 @@ export async function speakInIndianLanguage(rawText, langCode = "en", callbacks 
     for (const chunk of chunks) {
       if (gen !== speechGeneration) return;
       const chunkEmotion = detectSpeechEmotion(chunk);
+      const signal =
+        typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(5_000)
+          : undefined;
       const res = await fetch(
-        `/api/tts?lang=${encodeURIComponent(normLang)}&text=${encodeURIComponent(chunk)}`
+        `/api/tts?lang=${encodeURIComponent(normLang)}&text=${encodeURIComponent(chunk)}`,
+        signal ? { signal } : undefined
       );
       if (!res.ok) throw new Error("TTS HTTP error");
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      if (contentType && !contentType.includes("audio") && !contentType.includes("octet-stream")) {
+        throw new Error("Invalid TTS audio response");
+      }
       const blob = await res.blob();
+      if (!blob || blob.size < 200) throw new Error("Empty TTS blob");
       if (gen !== speechGeneration) return;
 
-      if (activeObjectUrl) {
-        URL.revokeObjectURL(activeObjectUrl);
-        activeObjectUrl = null;
-      }
+      const prevUrl = activeObjectUrl;
       const objectUrl = URL.createObjectURL(blob);
       activeObjectUrl = objectUrl;
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+      }
 
       await new Promise((resolve, reject) => {
         if (gen !== speechGeneration) {
           resolve();
           return;
         }
+        let settled = false;
+        const safetyTimer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            audio.onended = null;
+            audio.onerror = null;
+            resolve();
+          }
+        }, 45_000);
+        const doneOk = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          resolve();
+        };
+        const doneErr = (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          reject(err instanceof Error ? err : new Error("Audio element playback error"));
+        };
         const applyRateAndPitch = () => {
           audio.defaultPlaybackRate = chunkEmotion.rate;
           audio.playbackRate = chunkEmotion.rate;
@@ -537,19 +668,25 @@ export async function speakInIndianLanguage(rawText, langCode = "en", callbacks 
           if ("mozPreservesPitch" in audio) audio.mozPreservesPitch = true;
         };
         audio.onloadedmetadata = applyRateAndPitch;
-        audio.onended = () => resolve();
-        audio.onerror = () => reject(new Error("Audio element playback error"));
+        audio.onended = doneOk;
+        audio.onerror = () => doneErr(new Error("Audio element playback error"));
         audio.volume = 1;
         audio.src = objectUrl;
         applyRateAndPitch();
         const playPromise = audio.play();
         applyRateAndPitch();
-        if (!started) {
+        if (playPromise && typeof playPromise.then === "function") {
+          playPromise
+            .then(() => {
+              if (gen === speechGeneration && !started) {
+                started = true;
+                callbacks.onStart?.();
+              }
+            })
+            .catch(doneErr);
+        } else if (!started) {
           started = true;
           callbacks.onStart?.();
-        }
-        if (playPromise && typeof playPromise.catch === "function") {
-          playPromise.catch(reject);
         }
       });
     }
@@ -558,8 +695,8 @@ export async function speakInIndianLanguage(rawText, langCode = "en", callbacks 
     }
   } catch {
     if (gen !== speechGeneration) return;
-    // Fallback cleanly to synchronous browser Web Speech if /api/tts or autoplay fails
-    speakSyncFallback(textToSpeak, normLang, callbacks);
+    // Fallback cleanly to browser Web Speech if /api/tts or autoplay fails
+    speakSyncFallback(textToSpeak, normLang, callbacks, gen);
   }
 }
 

@@ -622,6 +622,9 @@ export default function VoicePage() {
     }, 45);
   };
 
+  const capturedTranscriptRef = useRef("");
+  const settleTimerRef = useRef(null);
+
   useEffect(() => {
     const SpeechRecognition =
       typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -633,27 +636,70 @@ export default function VoicePage() {
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
 
-    let latestFinal = "";
+    let committed = false;
+    const flushCaptured = () => {
+      if (committed) return;
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+      const txt = capturedTranscriptRef.current.trim();
+      if (!txt) return;
+      committed = true;
+      isListeningRef.current = false;
+      stopAudioVisualizer();
+      try {
+        recognition.stop();
+      } catch {
+        // ignore
+      }
+      parseAndPresent(txt);
+    };
+
+    recognition.onstart = () => {
+      committed = false;
+      capturedTranscriptRef.current = "";
+    };
 
     recognition.onresult = (event) => {
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const piece = event.results[i][0].transcript;
-        if (event.results[i].isFinal) latestFinal += piece;
-        else interim += piece;
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const piece = (event.results[i]?.[0]?.transcript || "").trim();
+        if (!piece) continue;
+        if (event.results[i].isFinal) {
+          finalText = finalText ? `${finalText} ${piece}` : piece;
+        } else {
+          interimText = interimText ? `${interimText} ${piece}` : piece;
+        }
       }
-      setTranscript((latestFinal + " " + interim).trim());
-      if (latestFinal.trim()) {
-        stopAudioVisualizer();
-        parseAndPresent(latestFinal.trim());
-        latestFinal = "";
+      const combined = [finalText, interimText].filter(Boolean).join(" ").trim();
+      if (combined) {
+        capturedTranscriptRef.current = combined;
+        setTranscript(combined);
+      }
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+      if (finalText && !interimText) {
+        settleTimerRef.current = setTimeout(flushCaptured, 550);
       }
     };
 
     recognition.onerror = (event) => {
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
       isListeningRef.current = false;
       stopAudioVisualizer();
+      if (event.error === "no-speech" && capturedTranscriptRef.current.trim()) {
+        flushCaptured();
+        return;
+      }
       setState("idle");
+      if (event.error === "aborted") return;
       if (event.error === "not-allowed") {
         setErrorMsg("Microphone permission blocked. Use Demo Mode or type below.");
       } else if (event.error === "no-speech") {
@@ -666,10 +712,17 @@ export default function VoicePage() {
     recognition.onend = () => {
       isListeningRef.current = false;
       stopAudioVisualizer();
+      if (!committed && capturedTranscriptRef.current.trim()) {
+        flushCaptured();
+      }
     };
 
     recognitionRef.current = recognition;
     return () => {
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
       try {
         recognition.abort();
       } catch {
@@ -698,9 +751,17 @@ export default function VoicePage() {
         // ignore
       }
       stopAudioVisualizer();
-      setState("idle");
+      if (capturedTranscriptRef.current.trim()) {
+        const captured = capturedTranscriptRef.current.trim();
+        capturedTranscriptRef.current = "";
+        isListeningRef.current = false;
+        parseAndPresent(captured);
+      } else {
+        setState("idle");
+      }
       return;
     }
+    capturedTranscriptRef.current = "";
     setTranscript("");
     setState("listening");
     isListeningRef.current = true;

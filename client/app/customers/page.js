@@ -110,22 +110,24 @@ export default function CustomersPage() {
   const [filter, setFilter] = useState("all");
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [mergingKey, setMergingKey] = useState("");
   const [mergeFeedback, setMergeFeedback] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
   const custSeqRef = useRef(0);
+  const hasCustomersRef = useRef(false);
   const router = useRouter();
 
   useEffect(() => {
     if (authLoading || !user) return;
-    setCustomers([]);
-    setLoading(true);
+    setLoading((prev) => prev || !hasCustomersRef.current);
     async function loadCustomers() {
       const seq = ++custSeqRef.current;
       try {
         const response = await apiClient.getCustomers();
         if (seq !== custSeqRef.current) return;
         if (response.success && response.data && response.data.items) {
+          setLoadError("");
           const mapped = response.data.items.map((c, i) => {
             const initials = c.name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2);
             const avatars = [
@@ -156,10 +158,13 @@ export default function CustomersPage() {
             };
           });
           mapped.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.pending - a.pending);
+          hasCustomersRef.current = mapped.length > 0;
           setCustomers(mapped);
         }
       } catch (err) {
-        console.warn("Could not load customers:", err);
+        if (seq === custSeqRef.current) {
+          setLoadError(err?.message || t("dashWakingYet", "Server is waking up — could not load customers yet."));
+        }
       } finally {
         if (seq === custSeqRef.current) setLoading(false);
       }
@@ -419,6 +424,21 @@ export default function CustomersPage() {
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="h-20 bg-white dark:bg-slate-900 rounded-2xl animate-pulse border border-slate-200 dark:border-slate-800" />
               ))}
+            </div>
+          ) : customers.length === 0 && loadError ? (
+            <div className="text-center py-12 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl p-6">
+              <p className="text-sm font-bold text-amber-900 dark:text-amber-100">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadError("");
+                  setLoading(true);
+                  setRefreshTick((n) => n + 1);
+                }}
+                className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-bold text-amber-900 dark:text-amber-100 cursor-pointer hover:bg-amber-100"
+              >
+                {t("retry", "Retry")}
+              </button>
             </div>
           ) : customers.length === 0 ? (
             <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">

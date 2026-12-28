@@ -29,7 +29,7 @@ import {
 } from "@/lib/mockBackend";
 import { buildMLOverview } from "@/lib/mlEngine";
 import { runSrutikAI } from "@/lib/srutikSlm";
-import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI } from "@/lib/assistantAiServer";
+import { enhanceVoiceParseWithAI, enhanceChatReplyWithAI, synthesizeGeminiTtsAudio } from "@/lib/assistantAiServer";
 import { toISTDateKey, addDaysIST, resolveEntryTimestamp } from "@/lib/istDate";
 import { normalizeIndianPhone10 } from "@/lib/phone";
 import { rupeesToPaise, paiseToRupees, isEntryOverdue } from "@/lib/money";
@@ -102,32 +102,62 @@ function branchIdForCreate(branch) {
   return branch === "all" || branch === "main" ? null : branch;
 }
 
-async function waitForUpstreamReady(healthUrl, deadlineMs) {
-  let probe = 0;
-  while (deadlineMs - Date.now() > 6_000) {
-    probe += 1;
-    const probeTimeoutMs = Math.min(8_000, Math.max(2_000, deadlineMs - Date.now() - 5_000));
-    try {
-      const res = await fetch(healthUrl, {
-        method: "GET",
-        cache: "no-store",
-        redirect: "manual",
-        signal: AbortSignal.timeout(probeTimeoutMs),
-      });
-      // Drain body cleanly to free socket
-      await res.arrayBuffer().catch(() => null);
-      if (res.status < 500) {
-        return true;
+const sharedWarmups = new Map();
+
+async function waitForUpstreamReadyShared(healthUrl, callerDeadlineMs) {
+  let state = sharedWarmups.get(healthUrl);
+  if (!state) {
+    state = { deadlineMs: callerDeadlineMs, promise: null };
+    state.promise = (async () => {
+      let probe = 0;
+      while (state.deadlineMs - Date.now() > 2_500) {
+        probe += 1;
+        const probeTimeoutMs = Math.min(8_000, Math.max(2_000, state.deadlineMs - Date.now() - 2_000));
+        try {
+          const res = await fetch(healthUrl, {
+            method: "GET",
+            cache: "no-store",
+            redirect: "manual",
+            signal: AbortSignal.timeout(probeTimeoutMs),
+          });
+          // Drain body cleanly to free socket
+          await res.arrayBuffer().catch(() => null);
+          if (res.status < 500) {
+            return true;
+          }
+        } catch {
+          // Upstream still waking up or unreachable; continue polling within budget
+        }
+        const remaining = state.deadlineMs - Date.now() - 2_500;
+        if (remaining <= 500) break;
+        const sleepMs = Math.min(remaining, 1_500 + Math.min(probe, 4) * 500);
+        await new Promise((r) => setTimeout(r, sleepMs));
       }
-    } catch {
-      // Upstream still waking up or unreachable; continue polling within budget
-    }
-    const remaining = deadlineMs - Date.now() - 5_000;
-    if (remaining <= 500) break;
-    const sleepMs = Math.min(remaining, 1_500 + Math.min(probe, 4) * 500);
-    await new Promise((r) => setTimeout(r, sleepMs));
+      return false;
+    })().finally(() => {
+      if (sharedWarmups.get(healthUrl) === state) {
+        sharedWarmups.delete(healthUrl);
+      }
+    });
+    sharedWarmups.set(healthUrl, state);
+  } else if (callerDeadlineMs > state.deadlineMs) {
+    state.deadlineMs = callerDeadlineMs;
   }
-  return false;
+
+  const callerWaitBudgetMs = Math.max(0, callerDeadlineMs - Date.now() - 2_500);
+  if (callerWaitBudgetMs <= 0) return false;
+
+  let timer = null;
+  try {
+    return await Promise.race([
+      state.promise,
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), callerWaitBudgetMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function proxyToCanonicalBackend(request, segments) {
@@ -205,14 +235,14 @@ async function proxyToCanonicalBackend(request, segments) {
     : isFastBootCheck
     ? 14_000
     : isVoiceParse
-    ? 9_000
+    ? 12_000
     : isChatAi
     ? 15_000
     : isBillScan
     ? 45_000
     : routePath === "auth/verify-token"
-    ? 34_000
-    : 42_000;
+    ? 48_000
+    : 54_000;
   const deadlineMs = Date.now() + budgetMs;
 
   const hasLocalBillScanProvider = Boolean(
@@ -272,37 +302,53 @@ async function proxyToCanonicalBackend(request, segments) {
     }
   };
 
+  const wakingFallbackResponse = async () => {
+    const localVoice = await tryAuthenticatedLocalVoiceFallback();
+    if (localVoice) return localVoice;
+    const localFallback = await tryAuthenticatedLocalBillScanFallback();
+    if (localFallback) return localFallback;
+    return json(
+      {
+        success: false,
+        code: isBillScan ? "BILL_SCAN_TIMEOUT" : "UPSTREAM_WAKING",
+        message: isBillScan
+          ? "Bill scan timed out. Please try a clearer photo or paste text below."
+          : "Backend server is waking up after idle sleep. Please wait a few seconds and try again.",
+      },
+      isBillScan ? 504 : 503
+    );
+  };
+
+  // If another concurrent request already detected a sleeping backend, wait on the shared wakeup probe first.
+  if (canRetry && routePath !== "health" && sharedWarmups.has(healthUrl)) {
+    const preWarmed = await waitForUpstreamReadyShared(healthUrl, deadlineMs);
+    if (!preWarmed && deadlineMs - Date.now() <= 2_500) {
+      return wakingFallbackResponse();
+    }
+  }
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 1_000) {
-      const localVoice = await tryAuthenticatedLocalVoiceFallback();
-      if (localVoice) return localVoice;
-      const localFallback = await tryAuthenticatedLocalBillScanFallback();
-      if (localFallback) return localFallback;
-      return json(
-        {
-          success: false,
-          code: isBillScan ? "BILL_SCAN_TIMEOUT" : "UPSTREAM_WAKING",
-          message: isBillScan
-            ? "Bill scan timed out. Please try a clearer photo or paste text below."
-            : "Backend server is waking up after idle sleep. Please wait a few seconds and try again.",
-        },
-        isBillScan ? 504 : 503
-      );
+      return wakingFallbackResponse();
     }
     const maxAttemptCapMs =
       isHealthCheck || isFastBootCheck
         ? 8_000
         : isVoiceParse
-        ? 4_500
+        ? 6_500
         : isChatAi
         ? 8_000
         : isBillScan
         ? 22_000
         : routePath === "auth/verify-token"
-        ? 12_000
-        : 18_000;
-    const perAttemptTimeoutMs = Math.min(maxAttemptCapMs, Math.max(3_500, remainingMs));
+        ? 14_000
+        : canRetry
+        ? attempt === 1
+          ? 12_000
+          : 20_000
+        : 52_000;
+    const perAttemptTimeoutMs = Math.min(maxAttemptCapMs, Math.max(2_500, remainingMs));
 
     try {
       const init = {
@@ -322,15 +368,23 @@ async function proxyToCanonicalBackend(request, segments) {
       const shouldRetryColdStart =
         [502, 503, 504].includes(upstream.status) &&
         attempt < maxAttempts &&
-        deadlineMs - Date.now() > 4_000 &&
+        deadlineMs - Date.now() > 3_500 &&
         !(isBillScan && isJsonUpstreamError);
 
       if (shouldRetryColdStart) {
         await upstream.arrayBuffer().catch(() => null);
-        const waitMs = Math.min(3_500, 1_200 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
-        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
-        if (routePath !== "health" && method !== "GET" && method !== "HEAD") {
-          await waitForUpstreamReady(healthUrl, deadlineMs);
+        if (routePath !== "health") {
+          if (!sharedWarmups.has(healthUrl)) {
+            const jitterMs = Math.min(400, Math.max(0, deadlineMs - Date.now() - 3_500));
+            if (jitterMs > 0) await new Promise((r) => setTimeout(r, jitterMs));
+          }
+          const ready = await waitForUpstreamReadyShared(healthUrl, deadlineMs);
+          if (!ready && deadlineMs - Date.now() <= 2_500) {
+            return wakingFallbackResponse();
+          }
+        } else {
+          const waitMs = Math.min(2_500, 1_000 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
+          if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
         }
         continue;
       }
@@ -380,11 +434,19 @@ async function proxyToCanonicalBackend(request, segments) {
       }
       return new Response(body, { status: upstream.status, headers: resHeaders });
     } catch (err) {
-      if (attempt < maxAttempts && deadlineMs - Date.now() > 4_000) {
-        const waitMs = Math.min(3_500, 1_200 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
-        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
-        if (routePath !== "health" && method !== "GET" && method !== "HEAD") {
-          await waitForUpstreamReady(healthUrl, deadlineMs);
+      if (attempt < maxAttempts && deadlineMs - Date.now() > 3_500) {
+        if (routePath !== "health") {
+          if (!sharedWarmups.has(healthUrl)) {
+            const jitterMs = Math.min(400, Math.max(0, deadlineMs - Date.now() - 3_500));
+            if (jitterMs > 0) await new Promise((r) => setTimeout(r, jitterMs));
+          }
+          const ready = await waitForUpstreamReadyShared(healthUrl, deadlineMs);
+          if (!ready && deadlineMs - Date.now() <= 2_500) {
+            return wakingFallbackResponse();
+          }
+        } else {
+          const waitMs = Math.min(2_500, 1_000 + (attempt - 1) * 500, Math.max(0, deadlineMs - Date.now() - 3_500));
+          if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
         }
         continue;
       }
@@ -569,10 +631,17 @@ async function handle(request, { params }) {
           const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
           const res = await fetch(ttsUrl, {
             headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
-            signal: AbortSignal.timeout(8_000),
+            signal: AbortSignal.timeout(4_000),
           });
           if (!res.ok) throw new Error(`TTS upstream ${res.status}`);
+          const ct = (res.headers.get("content-type") || "").toLowerCase();
+          if (ct && !ct.includes("audio") && !ct.includes("octet-stream")) {
+            throw new Error(`Invalid TTS content-type: ${ct}`);
+          }
           const arr = await res.arrayBuffer();
+          if (!arr || arr.byteLength < 256) {
+            throw new Error("Empty TTS upstream audio");
+          }
           return Buffer.from(arr);
         })
       );
@@ -586,6 +655,17 @@ async function handle(request, { params }) {
         },
       });
     } catch (err) {
+      const geminiAudio = await synthesizeGeminiTtsAudio(cleanText, lang).catch(() => null);
+      if (geminiAudio?.buffer?.byteLength > 256) {
+        return new Response(geminiAudio.buffer, {
+          status: 200,
+          headers: {
+            "Content-Type": geminiAudio.mimeType || "audio/wav",
+            "Content-Length": String(geminiAudio.buffer.byteLength),
+            "Cache-Control": "public, max-age=3600",
+          },
+        });
+      }
       return json({ success: false, message: err.message || "TTS unavailable" }, 502);
     }
   }

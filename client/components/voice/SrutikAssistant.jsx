@@ -94,6 +94,9 @@ export default function SrutikAssistant({
   const recRef = useRef(null);
   const startListeningRef = useRef(null);
   const autoListenTimerRef = useRef(null);
+  const speechSettleTimerRef = useRef(null);
+  const latestTranscriptRef = useRef("");
+  const commitSpeechRef = useRef(null);
   const didAutoListenRef = useRef(false);
   const isMountedRef = useRef(true);
 
@@ -113,21 +116,33 @@ export default function SrutikAssistant({
     }
   }, []);
 
-  const stopListening = () => {
+  const stopListening = (submitCaptured = false) => {
     if (autoListenTimerRef.current) {
       clearTimeout(autoListenTimerRef.current);
       autoListenTimerRef.current = null;
     }
+    if (speechSettleTimerRef.current) {
+      clearTimeout(speechSettleTimerRef.current);
+      speechSettleTimerRef.current = null;
+    }
+    const captured = submitCaptured ? latestTranscriptRef.current.trim() : "";
     const rec = recRef.current;
     if (rec) {
       rec.onresult = null;
       rec.onerror = null;
       rec.onend = null;
       rec.onstart = null;
-      try { rec.abort ? rec.abort() : rec.stop(); } catch {}
+      try {
+        if (submitCaptured && rec.stop) rec.stop();
+        else if (rec.abort) rec.abort();
+        else rec.stop?.();
+      } catch {}
       recRef.current = null;
     }
     if (isMountedRef.current) setListening(false);
+    if (submitCaptured && captured && commitSpeechRef.current) {
+      commitSpeechRef.current(captured);
+    }
   };
 
   const stopSpeaking = () => {
@@ -216,39 +231,84 @@ export default function SrutikAssistant({
     unlockIndianAudio();
     stopSpeaking();
     try { recRef.current?.abort(); } catch {}
+    if (speechSettleTimerRef.current) {
+      clearTimeout(speechSettleTimerRef.current);
+      speechSettleTimerRef.current = null;
+    }
+    latestTranscriptRef.current = "";
     const rec = new SpeechRecognition();
     rec.lang = getSpeechLocale(activeLang);
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let handledFinal = false;
+
+    const noSpeechCopy =
+      {
+        en: "No speech detected. Please try again or type below.",
+        hi: "आवाज़ सुनाई नहीं दी। दोबारा बोलें या नीचे लिखें।",
+        mr: "आवाज ऐकू आला नाही. पुन्हा प्रयत्न करा किंवा खाली लिहा.",
+        gu: "અવાજ સંભળાયો નહીં. ફરી પ્રયાસ કરો અથવા નીચે લખો.",
+        bn: "কোনো কথা শোনা যায়নি। আবার বলুন বা নিচে লিখুন।",
+        te: "మాట వినిపించలేదు. మళ్ళీ ప్రయత్నించండి లేదా క్రింద టైప్ చేయండి.",
+        ta: "குரல் கேட்கவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
+        kn: "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+        pa: "ਆਵਾਜ਼ ਸੁਣਾਈ ਨਹੀਂ ਦਿੱਤੀ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
+        ml: "ശബ്ദം കേട്ടില്ല. വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
+        bho: "आवाज ना सुनाइल। फेर बोलीं चाहे नीचे लिखीं।",
+        or: "କଥା ଶୁଣାଗଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
+      }[activeLang] || "No speech detected. Please try again or type below.";
+
+    const commitTranscript = (explicitText) => {
+      if (handledFinal) return;
+      handledFinal = true;
+      commitSpeechRef.current = null;
+      if (speechSettleTimerRef.current) {
+        clearTimeout(speechSettleTimerRef.current);
+        speechSettleTimerRef.current = null;
+      }
+      const txt = String(explicitText ?? latestTranscriptRef.current ?? "").trim();
+      if (recRef.current === rec) {
+        try { rec.stop?.(); } catch {}
+        recRef.current = null;
+      }
+      if (isMountedRef.current) setListening(false);
+      if (txt) {
+        setInput(txt);
+        handleQuery(txt);
+      } else {
+        setSpokenBanner(noSpeechCopy);
+      }
+    };
+    commitSpeechRef.current = commitTranscript;
+
     rec.onstart = () => setListening(true);
     rec.onresult = (evt) => {
       if (handledFinal) return;
-      const txt = Array.from(evt.results).map((r) => r[0]?.transcript || "").join(" ").trim();
-      setInput(txt);
-      if (evt.results[evt.results.length - 1]?.isFinal) {
-        handledFinal = true;
-        setListening(false);
-        if (txt) {
-          handleQuery(txt);
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < evt.results.length; i += 1) {
+        const piece = (evt.results[i]?.[0]?.transcript || "").trim();
+        if (!piece) continue;
+        if (evt.results[i].isFinal) {
+          finalText = finalText ? `${finalText} ${piece}` : piece;
         } else {
-          setSpokenBanner(
-            {
-              en: "No speech detected. Please try again or type below.",
-              hi: "आवाज़ सुनाई नहीं दी। दोबारा बोलें या नीचे लिखें।",
-              mr: "आवाज ऐकू आला नाही. पुन्हा प्रयत्न करा किंवा खाली लिहा.",
-              gu: "અવાજ સંભળાયો નહીં. ફરી પ્રયાસ કરો અથવા નીચે લખો.",
-              bn: "কোনো কথা শোনা যায়নি। আবার বলুন বা নিচে লিখুন।",
-              te: "మాట వినిపించలేదు. మళ్ళీ ప్రయత్నించండి లేదా క్రింద టైప్ చేయండి.",
-              ta: "குரல் கேட்கவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.",
-              kn: "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
-              pa: "ਆਵਾਜ਼ ਸੁਣਾਈ ਨਹੀਂ ਦਿੱਤੀ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਲਿਖੋ।",
-              ml: "ശബ്ദം കേട്ടില്ല. വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ താഴെ ടൈപ്പ് ചെയ്യുക.",
-              bho: "आवाज ना सुनाइल। फेर बोलीं चाहे नीचे लिखीं।",
-              or: "କଥା ଶୁଣାଗଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ତଳେ ଲେଖନ୍ତୁ।",
-            }[activeLang] || "No speech detected. Please try again or type below."
-          );
+          interimText = interimText ? `${interimText} ${piece}` : piece;
         }
+      }
+      const txt = [finalText, interimText].filter(Boolean).join(" ").trim();
+      if (txt) {
+        latestTranscriptRef.current = txt;
+        setInput(txt);
+      }
+      if (speechSettleTimerRef.current) {
+        clearTimeout(speechSettleTimerRef.current);
+        speechSettleTimerRef.current = null;
+      }
+      // Wait briefly on pause before submitting so trailing syllables (e.g. "देने वाला है") are captured cleanly
+      if (finalText && !interimText) {
+        speechSettleTimerRef.current = setTimeout(() => {
+          commitTranscript();
+        }, 550);
       }
     };
     const errMap = {
@@ -375,12 +435,22 @@ export default function SrutikAssistant({
     };
     const eCopy = errMap[activeLang] || errMap.en;
     rec.onerror = (evt) => {
+      if (speechSettleTimerRef.current) {
+        clearTimeout(speechSettleTimerRef.current);
+        speechSettleTimerRef.current = null;
+      }
+      commitSpeechRef.current = null;
       setListening(false);
       const code = evt?.error;
       if (code === "aborted") return;
       if (code === "not-allowed" || code === "service-not-allowed") {
         setSpokenBanner(eCopy.denied);
       } else if (code === "no-speech") {
+        const partial = latestTranscriptRef.current.trim();
+        if (partial && !handledFinal) {
+          commitTranscript(partial);
+          return;
+        }
         setSpokenBanner(eCopy.noSpeech);
       } else if (code === "audio-capture") {
         setSpokenBanner(eCopy.busy);
@@ -390,11 +460,17 @@ export default function SrutikAssistant({
         setSpokenBanner(eCopy.unavailable);
       }
     };
-    rec.onend = () => setListening(false);
+    rec.onend = () => {
+      setListening(false);
+      if (!handledFinal && latestTranscriptRef.current.trim()) {
+        commitTranscript();
+      }
+    };
     recRef.current = rec;
     try {
       rec.start();
     } catch {
+      commitSpeechRef.current = null;
       setListening(false);
       recRef.current = null;
       setSpokenBanner(eCopy.startFail);
@@ -870,7 +946,7 @@ export default function SrutikAssistant({
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.94 }}
-                      onClick={listening ? stopListening : startListening}
+                      onClick={listening ? () => stopListening(true) : startListening}
                       aria-label={listening ? t("assistantListening", "Listening") : t("assistantTapToSpeak", "Tap mic to speak")}
                       className={`relative z-10 w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center cursor-pointer transition-all shadow-xl ${
                         listening

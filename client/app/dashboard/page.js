@@ -1233,6 +1233,7 @@ export default function Dashboard() {
   const dashSeqRef = useRef(0);
   const lastLoadedAtRef = useRef(0);
   const hasHydratedDataRef = useRef(false);
+  const autoWakeRetriedRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -1628,6 +1629,7 @@ export default function Dashboard() {
     // Unblock dashboard immediately when branch cache exists, and cap first-ever wait
     // at 900ms so cold-start or post-update deploys never hide the dashboard screen.
     let revealTimer = null;
+    let isMounted = true;
     if (hydratedFromCache) {
       setLoading(false);
     } else {
@@ -1765,17 +1767,30 @@ export default function Dashboard() {
 
       try {
         const [summaryOk] = await Promise.all([summaryPromise, suppliersPromise, overviewPromise, customersPromise]);
-        if (seq !== dashSeqRef.current) return;
-        if (!summaryOk) {
+        if (!isMounted || seq !== dashSeqRef.current) return;
+        if (summaryOk) {
+          autoWakeRetriedRef.current = false;
+        } else {
           setSyncError(
             hasHydratedDataRef.current
               ? tr("dashSavedWaking", "Showing saved shop balances — server is waking up.")
               : tr("dashWakingYet", "Server is waking up — could not load latest balances yet.")
           );
+          if (!autoWakeRetriedRef.current) {
+            autoWakeRetriedRef.current = true;
+            apiClient
+              .warmUpBackend()
+              .then((warmed) => {
+                if (warmed && isMounted && seq === dashSeqRef.current) {
+                  loadDashboard({ force: true });
+                }
+              })
+              .catch(() => null);
+          }
         }
       } finally {
         if (revealTimer) clearTimeout(revealTimer);
-        if (seq === dashSeqRef.current) {
+        if (isMounted && seq === dashSeqRef.current) {
           setLoading(false);
           setRefreshing(false);
         }
@@ -1793,6 +1808,7 @@ export default function Dashboard() {
     window.addEventListener("srutik:branch-changed", handleForceRefresh);
     window.addEventListener("srutik:ledger-updated", handleForceRefresh);
     return () => {
+      isMounted = false;
       if (revealTimer) clearTimeout(revealTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);

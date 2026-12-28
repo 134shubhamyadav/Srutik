@@ -298,6 +298,9 @@ export default function SrutikAIPage() {
   ]);
   const threadRef = useRef(null);
   const recRef = useRef(null);
+  const micSettleTimerRef = useRef(null);
+  const micTranscriptRef = useRef("");
+  const micCommitRef = useRef(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -395,8 +398,16 @@ export default function SrutikAIPage() {
   const toggleMic = () => {
     setMicError("");
     if (listening) {
+      if (micSettleTimerRef.current) {
+        clearTimeout(micSettleTimerRef.current);
+        micSettleTimerRef.current = null;
+      }
       try { recRef.current?.stop(); } catch {}
       setListening(false);
+      const captured = micTranscriptRef.current.trim();
+      if (captured && micCommitRef.current) {
+        micCommitRef.current(captured);
+      }
       return;
     }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -407,28 +418,75 @@ export default function SrutikAIPage() {
     unlockIndianAudio();
     stopIndianSpeech();
     setSpeakingIdx(null);
+    if (micSettleTimerRef.current) {
+      clearTimeout(micSettleTimerRef.current);
+      micSettleTimerRef.current = null;
+    }
+    micTranscriptRef.current = "";
     try { recRef.current?.abort(); } catch {}
     const rec = new SpeechRecognition();
     rec.lang = getSpeechLocale(lang);
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     let handledFinal = false;
-    rec.onstart = () => setListening(true);
-    rec.onresult = (e) => {
+
+    const commitMic = (explicitTxt) => {
       if (handledFinal) return;
       handledFinal = true;
-      const transcript = (e.results?.[0]?.[0]?.transcript || "").trim();
+      micCommitRef.current = null;
+      if (micSettleTimerRef.current) {
+        clearTimeout(micSettleTimerRef.current);
+        micSettleTimerRef.current = null;
+      }
+      const txt = String(explicitTxt ?? micTranscriptRef.current ?? "").trim();
       setListening(false);
-      if (transcript) {
-        sendMessage(transcript);
+      if (txt) {
+        sendMessage(txt);
       } else {
         setMicError(A.noSpeech);
       }
     };
+    micCommitRef.current = commitMic;
+
+    rec.onstart = () => setListening(true);
+    rec.onresult = (e) => {
+      if (handledFinal) return;
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < e.results.length; i += 1) {
+        const piece = (e.results[i]?.[0]?.transcript || "").trim();
+        if (!piece) continue;
+        if (e.results[i].isFinal) {
+          finalText = finalText ? `${finalText} ${piece}` : piece;
+        } else {
+          interimText = interimText ? `${interimText} ${piece}` : piece;
+        }
+      }
+      const combined = [finalText, interimText].filter(Boolean).join(" ").trim();
+      if (combined) {
+        micTranscriptRef.current = combined;
+        setInput(combined);
+      }
+      if (micSettleTimerRef.current) {
+        clearTimeout(micSettleTimerRef.current);
+        micSettleTimerRef.current = null;
+      }
+      if (finalText && !interimText) {
+        micSettleTimerRef.current = setTimeout(() => commitMic(), 550);
+      }
+    };
     rec.onerror = (e) => {
+      if (micSettleTimerRef.current) {
+        clearTimeout(micSettleTimerRef.current);
+        micSettleTimerRef.current = null;
+      }
       setListening(false);
       const code = e?.error;
       if (code === "aborted") return;
+      if (code === "no-speech" && micTranscriptRef.current.trim()) {
+        commitMic();
+        return;
+      }
       if (code === "not-allowed" || code === "service-not-allowed") {
         setMicError(A.micDenied);
       } else if (code === "no-speech") {
@@ -441,11 +499,17 @@ export default function SrutikAIPage() {
         setMicError(A.micUnavailable);
       }
     };
-    rec.onend = () => setListening(false);
+    rec.onend = () => {
+      setListening(false);
+      if (!handledFinal && micTranscriptRef.current.trim()) {
+        commitMic();
+      }
+    };
     recRef.current = rec;
     try {
       rec.start();
     } catch {
+      micCommitRef.current = null;
       setListening(false);
       recRef.current = null;
       setMicError(A.micStartFail);

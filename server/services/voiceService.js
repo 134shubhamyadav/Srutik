@@ -46,17 +46,35 @@ if (appConfig.geminiApiKey) {
   }
 }
 
+const INVALID_CUSTOMER_NAMES = new Set([
+  "customer", "ग्राहक", "person", "someone", "somebody", "unknown", "none", "null", "na", "n/a", "व्यक्ति", "कोई",
+]);
+
+const sanitizeCustomerName = (raw) => {
+  if (!raw) return null;
+  let name = String(raw).trim();
+  if (!name) return null;
+  name = name.replace(/\s+(?:ji|bhai|saheb|sir)$/i, "").trim();
+  name = name.replace(/(?:ने|ला|कडून|को|का|के|की|से|में)$/u, "").trim();
+  if (!name || name.length < 2) return null;
+  if (INVALID_CUSTOMER_NAMES.has(name.toLowerCase())) return null;
+  return name;
+};
+
 const buildLlmPrompt = (text) => `
 You are a structured transaction extractor for an Indian kirana merchant digital ledger (Khata).
 Today's IST date is: ${toISTDateKey()}
+Tomorrow's IST date is: ${addDaysIST(1)}
+Day after tomorrow's IST date is: ${addDaysIST(2)}
+Yesterday's IST date is: ${addDaysIST(-1)}
 Extract JSON ONLY (no markdown):
 {
-  "customerName": "<clean base name without ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
+  "customerName": "<clean person/customer name in the same script WITHOUT ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
   "amount": <positive number in rupees or null if not stated>,
   "type": "<credit | payment | cashbook_in | cashbook_out | null>",
   "transactionDate": "<YYYY-MM-DD in IST or null>",
   "dueDate": "<YYYY-MM-DD in IST or null>",
-  "note": "<brief factual description in the same language as the transcript, or null>",
+  "note": "<brief factual description in the same language/script as the transcript, or null>",
   "isAdvance": <boolean>,
   "isQuery": <boolean>,
   "needsClarification": <boolean>,
@@ -64,17 +82,22 @@ Extract JSON ONLY (no markdown):
 }
 Rules:
 - If the transcript is a QUESTION, GST/percentage tax calculation, balance inquiry, summary request, or forecast query (for example: "3000 par 18% GST kitna hoga", "aaj ka galla batao", "Ramesh ka kitna baaki hai"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "needsClarification": true.
-- Never guess or invent an amount or customer name. If missing, return null and needsClarification: true.
-- Keep "note" in the SAME language/script as the transcript (never translate Hindi/regional transcripts into English descriptions like "Query about...").
+- Never put generic words like "customer", "ग्राहक", "person", "unknown", or verbs in "customerName". Extract the actual person's name carefully!
+- CRITICAL for Hindi/Indian speech WITHOUT "ne" or "ko": Shopkeepers often speak the customer name directly at the start before the amount or verb! Example:
+  * "आयुष्मान ₹2000 लिया है परसों वापस देने वाला है" -> customerName: "आयुष्मान", amount: 2000, type: "credit", transactionDate: "${toISTDateKey()}", dueDate: "${addDaysIST(2)}", needsClarification: false
+  * "सुरेश 500 उधार ले गया" -> customerName: "सुरेश", amount: 500, type: "credit"
+  * "राहुल ₹300 वापस दिया" -> customerName: "राहुल", amount: 300, type: "payment"
+  * Even if the end of voice dictation is slightly cut off (e.g. "आयुष्मान ₹2000 लिया है परसों वापस देने वाल"), extract customerName "आयुष्मान", amount 2000, type "credit", dueDate "${addDaysIST(2)}".
+- Keep "note" in the SAME language/script as the transcript (never translate Hindi/regional transcripts into English).
 - "X ne Y diya/diye/wapas kiye/jama kiye" or "X gave/paid/sent/returned me Y" -> payment received from X ("payment").
-- "Aaj X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X se Y lene hain" -> credit given to X ("credit").
-- Future promises like "X will give/pay/return me Y tomorrow" or "X will give me day after tomorrow" or "X kal/parso dega" -> credit/receivable ("credit") with transactionDate = ${toISTDateKey()} and dueDate = tomorrow (${addDaysIST(1)}) or day after tomorrow (${addDaysIST(2)}).
+- "Aaj X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X लिया है ... वापस देने वाला है" or "X se Y lene hain" -> credit given to X ("credit").
+- Future promises like "X will give/pay/return me Y tomorrow", "X kal/parso dega", or "X लिया है परसों वापस देने वाला है" -> "credit" with transactionDate = ${toISTDateKey()} and dueDate = tomorrow (${addDaysIST(1)}) or day after tomorrow (${addDaysIST(2)}).
 - "Kal" with past verb (liya/diya/diye/gaye) or "yesterday" -> transactionDate = yesterday (${addDaysIST(-1)}), dueDate = null.
 - "Day before yesterday" or past "parso" -> transactionDate = ${addDaysIST(-2)}, dueDate = null.
 - "Kal" with future verb (milenge/dega/dunga/vapas karega) or "tomorrow" -> dueDate = tomorrow (${addDaysIST(1)}).
 - "Day after tomorrow" or future "parso" -> dueDate = ${addDaysIST(2)}.
-- Shop expenses (chai, doodh cash mein, kiraya, petrol, rent, salary, kharcha) -> cashbook_out.
-- Daily counter sales/income -> cashbook_in.
+- Shop expenses (chai, doodh cash mein, kiraya, petrol, rent, salary, kharcha) -> cashbook_out (customerName: null).
+- Daily counter sales/income -> cashbook_in (customerName: null).
 - "advance diye" -> payment with isAdvance: true.
 
 Transcript: "${String(text).replace(/"/g, '\\"')}"
@@ -106,13 +129,14 @@ const normalizeLlmOutput = (parsed, rawText, source) => {
   if (typeof amount === "string") amount = parseFloat(amount.replace(/,/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) amount = null;
 
+  const cleanName = isCashbook ? null : sanitizeCustomerName(parsed.customerName);
   const rawTxDate = parsed.transactionDate ? String(parsed.transactionDate).trim() : "";
   const rawDueDate = parsed.dueDate ? String(parsed.dueDate).trim() : "";
   const validTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : toISTDateKey();
   const validDueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate) ? rawDueDate : null;
 
   return {
-    customerName: isCashbook ? null : parsed.customerName ? String(parsed.customerName).trim() : null,
+    customerName: cleanName,
     amount: amount ? Math.round(amount * 100) / 100 : null,
     type,
     isCashbook,
@@ -121,12 +145,12 @@ const normalizeLlmOutput = (parsed, rawText, source) => {
     dueDate: type === "payment" ? null : validDueDate,
     note: parsed.note ? String(parsed.note).trim() : null,
     isAdvance: Boolean(parsed.isAdvance),
-    needsClarification: Boolean(parsed.needsClarification || amount === null || !type || (!isCashbook && !parsed.customerName)),
+    needsClarification: Boolean(parsed.needsClarification || amount === null || !type || (!isCashbook && !cleanName)),
     confidence:
       typeof parsed.confidence === "number"
         ? Math.min(1, Math.max(0, parsed.confidence))
-        : amount && type
-        ? 0.85
+        : amount && type && (isCashbook || cleanName)
+        ? 0.88
         : 0.35,
     source,
     raw: rawText,
@@ -143,7 +167,7 @@ const parseWithGroq = async (text) => {
         temperature: 0,
         response_format: { type: "json_object" },
       }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Groq voice timeout")), 3000)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Groq voice timeout")), 3800)),
     ]);
     const raw = completion.choices?.[0]?.message?.content || "";
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
@@ -167,7 +191,7 @@ const parseWithGemini = async (text) => {
         ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
         response_format: { type: "text", mime_type: "application/json" },
       }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 3000)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4200)),
     ]);
     const raw = (interaction.output_text || "").trim();
     const json = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
@@ -277,8 +301,11 @@ const NAME_STOPWORDS = new Set([
   "bees", "pachas", "pachaas", "sau", "sow", "hazaar", "hazar", "hajaar", "lakh", "crore",
   "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "hundred", "thousand",
   "dedh", "dhai", "sawa", "paune", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
-  "आज", "कल", "परसों", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
-  "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "बीस", "पचास", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
+  "आज", "कल", "परसों", "परसो", "अभी", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
+  "लिया", "लिए", "ली", "दिया", "दिए", "दिये", "दे", "देगा", "देंगे", "देने", "वाला", "वाले", "वाली", "वाल", "वापस", "लौटाएगा", "लौटाने",
+  "कर", "करो", "करेगा", "लिखो", "लिख", "है", "हैं", "था", "थी", "थे", "गया", "गई", "गए", "आया", "आए", "मिला", "मिले", "जमा", "बाकी",
+  "ग्राहक", "नकद", "कैश", "राशि", "से", "को", "ने", "का", "के", "की", "में", "पर",
+  "एक", "दो", "दोन", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "बीस", "पचास", "सौ", "शंभर", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
 function stripHonorificsAndSuffixes(raw) {
@@ -414,6 +441,30 @@ function extractCustomerName(text) {
     if (picked) return picked;
   }
 
+  // Pattern 6: Devanagari / Indic person name without postposition (e.g., "आयुष्मान ₹2000 लिया है परसों वापस देने वाला है")
+  const tokens = t.split(/[\s,।]+/).filter(Boolean);
+  let idx = 0;
+  while (idx < tokens.length && NAME_STOPWORDS.has(tokens[idx].toLowerCase())) {
+    idx += 1;
+  }
+  const devNameParts = [];
+  while (idx < tokens.length && devNameParts.length < 2) {
+    const tok = stripHonorificsAndSuffixes(tokens[idx]);
+    if (!/^[\u0900-\u097F]{2,}$/u.test(tok) || NAME_STOPWORDS.has(tok)) break;
+    devNameParts.push(tok);
+    idx += 1;
+  }
+  if (devNameParts.length > 0 && idx < tokens.length) {
+    const rest = tokens.slice(idx).join(" ");
+    if (/(?:₹|\d|लिया|लिए|ली|दिया|दिए|दिये|उधार|वापस|देगा|जमा|मिला|बेचा|ले\s*गया)/u.test(rest)) {
+      return devNameParts.join(" ");
+    }
+  }
+  const indicFirst = t.match(/^([\u0980-\u0D7F]{2,}?)(?:কে|নে|ને|નુ|కి|కు|க்கு|ಗೆ|ਤੋਂ|ਨੂੰ|ന്)?(?:\s|$)/u);
+  if (indicFirst && !NAME_STOPWORDS.has(indicFirst[1])) {
+    return indicFirst[1];
+  }
+
   return null;
 }
 
@@ -449,7 +500,7 @@ function extractDatesIST(text, baseDate = new Date()) {
   }
 
   const isFutureCue =
-    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा/u.test(lower);
+    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|wapas\s*dene\s*wal[ae]?|vapas\s*dene\s*wal[ae]?|dene\s*wal[ae]?|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा|वापस\s*देने\s*वाल[ाेी]?|देने\s*वाल[ाेी]?|लौटाने\s*वाल[ाेी]?|वापस\s*देगा/u.test(lower);
   const isPastCue =
     /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|दिले|घेतले/u.test(lower);
 
@@ -544,9 +595,9 @@ function classifyType(text, customerName) {
     return { type: "payment", isAdvance: true, isCashbook: false, ambiguous: false };
   }
 
-  // Future promise / receivable ("Kal 500 milenge", "vapas karega", "चार दिन बाद देगा", "Ramesh will give me tomorrow 500")
+  // Future promise / receivable ("Kal 500 milenge", "vapas karega", "परसों वापस देने वाला है", "Ramesh will give me tomorrow 500")
   const hasFuturePromise =
-    /\b(?:milenge|milega|dega|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|give\s+me\s+back|pay\s+(?:me\s+)?back|parat\s*karel|deil)\b|मिलेंगे|मिलेगा|वापस\s*करेगा|लौटाएगा|देगा|देंगे|लौटाएंगे/u.test(lower);
+    /\b(?:milenge|milega|dega|denge|vapas\s*karega|wapas\s*karega|wapas\s*dene\s*wal[ae]?|vapas\s*dene\s*wal[ae]?|dene\s*wal[ae]?|lautaega|lautayega|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|give\s+me\s+back|pay\s+(?:me\s+)?back|parat\s*karel|deil)\b|मिलेंगे|मिलेगा|वापस\s*करेगा|लौटाएगा|देगा|देंगे|लौटाएंगे|वापस\s*देने\s*वाल[ाेी]?|देने\s*वाल[ाेी]?|लौटाने\s*वाल[ाेी]?|वापस\s*देगा/u.test(lower);
   const hasPastReceiptBeforePromise =
     /\b(?:ne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja)|jama\s+kiye?|wapas\s+kiye?|gave\s+(?:me|us)|paid\s+(?:me|us)|sent\s+(?:me|us)|returned\s+(?:me|to\s+me))\b/u.test(lower) ||
     /(?:ने|जी\s*ने)\s+(?:[\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा)/u.test(lower);
@@ -708,11 +759,54 @@ function ruleBasedParse(text, baseDate = new Date()) {
   };
 }
 
+const isCompleteAiParse = (res) =>
+  Boolean(
+    res &&
+      (res.isQuery ||
+        (Number(res.amount) > 0 &&
+          ["credit", "payment", "cashbook_in", "cashbook_out"].includes(res.type) &&
+          (res.isCashbook || Boolean(sanitizeCustomerName(res.customerName)))))
+  );
+
+const mergeWithFallback = (primary, secondary) => {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  if (primary.isQuery) return primary;
+  const mergedType = primary.type || secondary.type || null;
+  const isCashbook = mergedType === "cashbook_in" || mergedType === "cashbook_out";
+  const mergedAmount = Number(primary.amount) > 0 ? primary.amount : Number(secondary.amount) > 0 ? secondary.amount : null;
+  const mergedName = isCashbook
+    ? null
+    : sanitizeCustomerName(primary.customerName) || sanitizeCustomerName(secondary.customerName) || null;
+  const mergedDue = mergedType === "payment" ? null : primary.dueDate || secondary.dueDate || null;
+  const needsClarification = Boolean(
+    primary.isMultiEntry ||
+      secondary.isMultiEntry ||
+      !mergedAmount ||
+      !mergedType ||
+      (!isCashbook && !mergedName)
+  );
+  return {
+    ...secondary,
+    ...primary,
+    customerName: mergedName,
+    amount: mergedAmount,
+    type: mergedType,
+    isCashbook,
+    transactionDate: primary.transactionDate || secondary.transactionDate || toISTDateKey(),
+    dueDate: mergedDue,
+    needsClarification,
+    confidence: needsClarification
+      ? Math.min(0.65, Number(primary.confidence || secondary.confidence || 0.5))
+      : Math.max(Number(primary.confidence || 0), Number(secondary.confidence || 0), 0.88),
+  };
+};
+
 /**
  * processVoiceInput(text)
- * Rejects non-entry questions/GST math up front, otherwise tries configured LLM
- * providers truthfully (Gemini -> Groq -> OpenRouter -> Mistral) and falls back
- * to the deterministic rule-based parser.
+ * Rejects non-entry questions/GST math up front, otherwise lets configured LLM
+ * providers parse concurrently via Promise.any (requiring a complete parse so a
+ * fast partial provider never drops customerName), merging with local fallback if needed.
  */
 const processVoiceInput = async (text) => {
   const local = ruleBasedParse(text);
@@ -720,36 +814,42 @@ const processVoiceInput = async (text) => {
     return local;
   }
 
-  // Fast path: unambiguous rule-based parses skip LLM calls (<5ms)
-  if (
-    !local.needsClarification &&
-    local.amount > 0 &&
-    local.type &&
-    (local.isCashbook || local.customerName) &&
-    Number(local.confidence || 0) >= 0.85
-  ) {
-    return local;
-  }
-
   // Single parallel race across all configured AI providers via Promise.any (no serial waterfall)
+  const partialResults = [];
+  const acceptComplete = (r, label) => {
+    if (isCompleteAiParse(r)) return r;
+    if (r && (r.amount || r.type || r.customerName || r.dueDate)) {
+      partialResults.push(r);
+    }
+    return Promise.reject(new Error(`${label} incomplete`));
+  };
+
   const llmTasks = [];
   if (geminiClient) {
-    llmTasks.push(parseWithGemini(text).then((r) => (r ? r : Promise.reject(new Error("gemini null")))));
+    llmTasks.push(parseWithGemini(text).then((r) => acceptComplete(r, "gemini")));
   }
   if (groqClient) {
-    llmTasks.push(parseWithGroq(text).then((r) => (r ? r : Promise.reject(new Error("groq null")))));
+    llmTasks.push(parseWithGroq(text).then((r) => acceptComplete(r, "groq")));
   }
   if (appConfig.openrouterApiKey) {
-    llmTasks.push(parseWithOpenRouter(text).then((r) => (r ? r : Promise.reject(new Error("openrouter null")))));
+    llmTasks.push(parseWithOpenRouter(text).then((r) => acceptComplete(r, "openrouter")));
   }
   if (appConfig.mistralApiKey) {
-    llmTasks.push(parseWithMistral(text).then((r) => (r ? r : Promise.reject(new Error("mistral null")))));
+    llmTasks.push(parseWithMistral(text).then((r) => acceptComplete(r, "mistral")));
   }
 
   if (llmTasks.length > 0) {
     try {
-      return await Promise.any(llmTasks);
+      const winner = await Promise.any(llmTasks);
+      return mergeWithFallback(winner, local);
     } catch {
+      if (partialResults.length > 0) {
+        const bestPartial = partialResults.sort((a, b) => {
+          const score = (x) => (x.customerName ? 3 : 0) + (x.amount ? 2 : 0) + (x.type ? 2 : 0) + (x.dueDate ? 1 : 0);
+          return score(b) - score(a);
+        })[0];
+        return mergeWithFallback(bestPartial, local);
+      }
       return local;
     }
   }

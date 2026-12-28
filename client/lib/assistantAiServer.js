@@ -38,6 +38,21 @@ function getGeminiClient() {
   return cachedGemini;
 }
 
+const INVALID_CUSTOMER_NAMES = new Set([
+  "customer", "ग्राहक", "person", "someone", "somebody", "unknown", "none", "null", "na", "n/a", "व्यक्ति", "कोई",
+]);
+
+function sanitizeCustomerName(raw) {
+  if (!raw) return null;
+  let name = String(raw).trim();
+  if (!name) return null;
+  name = name.replace(/\s+(?:ji|bhai|saheb|sir)$/i, "").trim();
+  name = name.replace(/(?:ने|ला|कडून|को|का|के|की|से|में)$/u, "").trim();
+  if (!name || name.length < 2) return null;
+  if (INVALID_CUSTOMER_NAMES.has(name.toLowerCase())) return null;
+  return name;
+}
+
 function buildVoicePrompt(text) {
   const now = new Date();
   const today = toISTDateKey(now);
@@ -47,9 +62,12 @@ function buildVoicePrompt(text) {
   const dayBefore = addDaysIST(-2, now);
   return `You are a structured transaction extractor for an Indian shopkeeper digital khata app.
 Today's IST date is: ${today}
+Tomorrow's IST date is: ${tomorrow}
+Day after tomorrow's IST date is: ${dayAfter}
+Yesterday's IST date is: ${yesterday}
 Extract JSON ONLY (no markdown):
 {
-  "customerName": "<clean base name without ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
+  "customerName": "<clean person/customer name in the same script WITHOUT ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
   "amount": <positive number in rupees or null if not stated>,
   "type": "<credit | payment | cashbook_in | cashbook_out | null>",
   "paymentMode": "<cash | upi | bank | null>",
@@ -62,10 +80,16 @@ Extract JSON ONLY (no markdown):
 }
 Rules:
 - If the transcript is a question, GST/percentage tax calculation, balance inquiry, or summary query ("3000 par 18% GST kitna hoga", "aaj ka galla batao"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "needsClarification": true.
-- Never invent an amount or customer name.
+- Never put generic placeholders like "customer", "ग्राहक", "unknown", or verbs in "customerName". Extract the actual person's name carefully.
+- CRITICAL for Hindi/Indian speech WITHOUT "ne" or "ko": Shopkeepers often speak the customer name directly at the start before the amount or verb! Examples:
+  * "आयुष्मान ₹2000 लिया है परसों वापस देने वाला है" -> customerName: "आयुष्मान", amount: 2000, type: "credit", transactionDate: "${today}", dueDate: "${dayAfter}", needsClarification: false
+  * "सुरेश 500 उधार ले गया" -> customerName: "सुरेश", amount: 500, type: "credit"
+  * "राहुल ₹300 वापस दिया" -> customerName: "राहुल", amount: 300, type: "payment"
+  * Even if speech dictation cuts off slightly at the end (e.g. "आयुष्मान ₹2000 लिया है परसों वापस देने वाल"), extract customerName "आयुष्मान", amount 2000, type "credit", dueDate "${dayAfter}".
+- Keep "note" in the SAME language/script as the transcript.
 - "X ne Y diya/diye/wapas diya/wapas diye/wapas kiye/jama kiye" or "X gave/paid/sent/returned me Y" -> payment received from X ("payment").
-- "X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X ne Y udhaar liye ... dega" -> credit given to X ("credit").
-- Future promise like "X will give/pay/return me Y tomorrow" or "X will give me day after tomorrow" -> "credit" with transactionDate ${today} and dueDate ${tomorrow} (or ${dayAfter} for day after tomorrow).
+- "X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X लिया है ... वापस देने वाला है" -> credit given to X ("credit").
+- Future promise like "X will give/pay/return me Y tomorrow", "X will give me day after tomorrow", or "X लिया है परसों वापस देने वाला है" -> "credit" with transactionDate ${today} and dueDate ${tomorrow} (or ${dayAfter} for day after tomorrow).
 - "kal" with past verb or "yesterday" -> transactionDate ${yesterday} (dueDate: null); "day before yesterday" or past "parso" -> transactionDate ${dayBefore} (dueDate: null).
 - "kal" with future promise or "tomorrow" -> dueDate ${tomorrow}; "day after tomorrow" or future "parso" -> dueDate ${dayAfter}.
 - "X din baad" / "चार दिन बाद" -> add X days to ${today}.
@@ -100,7 +124,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
   if (typeof amount === "string") amount = parseFloat(amount.replace(/,/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) amount = null;
 
-  const customerName = isCashbook ? null : parsed.customerName ? String(parsed.customerName).trim() : null;
+  const customerName = isCashbook ? null : sanitizeCustomerName(parsed.customerName);
   const validModes = ["cash", "upi", "bank"];
   const paymentMode =
     type === "payment" || isCashbook
@@ -137,7 +161,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
     confidence:
       typeof parsed.confidence === "number"
         ? Math.min(1, Math.max(0, parsed.confidence))
-        : amount && type
+        : amount && type && (isCashbook || customerName)
         ? 0.88
         : 0.4,
     source,
@@ -168,6 +192,47 @@ async function callOpenAiCompatibleChat({ endpoint, apiKey, model, messages, jso
   return (data.choices?.[0]?.message?.content || "").trim() || null;
 }
 
+function isCompleteVoiceAiResult(res) {
+  return Boolean(
+    res &&
+      (res.isQuery ||
+        (Number(res.amount) > 0 &&
+          ["credit", "payment", "cashbook_in", "cashbook_out"].includes(res.type) &&
+          (res.isCashbook || Boolean(sanitizeCustomerName(res.customerName)))))
+  );
+}
+
+function mergeVoiceFallback(primary, secondary) {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  if (primary.isQuery) return primary;
+  const mergedType = primary.type || secondary.type || null;
+  const isCashbook = mergedType === "cashbook_in" || mergedType === "cashbook_out";
+  const mergedAmount = Number(primary.amount) > 0 ? primary.amount : Number(secondary.amount) > 0 ? secondary.amount : null;
+  const mergedName = isCashbook
+    ? null
+    : sanitizeCustomerName(primary.customerName) || sanitizeCustomerName(secondary.customerName) || null;
+  const mergedDue = mergedType === "payment" ? null : primary.dueDate || secondary.dueDate || null;
+  const needsClarification = Boolean(
+    primary.isMultiEntry ||
+      secondary.isMultiEntry ||
+      !mergedAmount ||
+      !mergedType ||
+      (!isCashbook && !mergedName)
+  );
+  return {
+    ...secondary,
+    ...primary,
+    customerName: mergedName,
+    amount: mergedAmount,
+    type: mergedType,
+    isCashbook,
+    transactionDate: primary.transactionDate || secondary.transactionDate || toISTDateKey(new Date()),
+    dueDate: mergedDue,
+    needsClarification,
+  };
+}
+
 export async function enhanceVoiceParseWithAI(text, userId = null) {
   const cleanText = String(text || "").trim();
   if (!cleanText) return parseVoiceTranscript("", userId);
@@ -175,20 +240,7 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
     return parseVoiceTranscript(cleanText, userId);
   }
 
-  // Fast path: unambiguous rule-based parses return in <5ms without LLM round-trip
   const localParsed = parseVoiceTranscript(cleanText, userId);
-  if (
-    localParsed &&
-    !localParsed.needsClarification &&
-    !localParsed.isQuery &&
-    localParsed.amount > 0 &&
-    localParsed.type &&
-    (localParsed.isCashbook || localParsed.customerName) &&
-    Number(localParsed.confidence || 0) >= 0.85
-  ) {
-    return localParsed;
-  }
-
   const prompt = buildVoicePrompt(cleanText);
   const modelName = resolveGeminiModel();
   const isHelium = modelName.includes("helium");
@@ -218,6 +270,7 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
     },
   ].filter((p) => Boolean(p.apiKey));
 
+  const partialResults = [];
   const tasks = [];
   const ai = getGeminiClient();
   if (ai) {
@@ -231,12 +284,16 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
             ...(isHelium ? { generation_config: { thinking_level: "minimal" } } : {}),
             response_format: { type: "text", mime_type: "application/json" },
           }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 3000)),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini voice timeout")), 4200)),
         ]);
         const raw = (interaction.output_text || "").trim();
         const jsonStr = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
         const parsed = normalizeVoiceAiOutput(JSON.parse(jsonStr), cleanText, "gemini", userId);
         if (!parsed) throw new Error("gemini invalid");
+        if (!isCompleteVoiceAiResult(parsed)) {
+          partialResults.push(parsed);
+          throw new Error("gemini incomplete");
+        }
         return parsed;
       })()
     );
@@ -252,13 +309,17 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
           messages: [{ role: "system", content: prompt }],
           jsonMode: true,
           headers: p.headers,
-          timeoutMs: 3000,
+          timeoutMs: 3800,
         });
         if (!raw) throw new Error(`${p.source} empty`);
         const match = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim().match(/\{[\s\S]*\}/);
         if (!match) throw new Error(`${p.source} no json`);
         const parsed = normalizeVoiceAiOutput(JSON.parse(match[0]), cleanText, p.source, userId);
         if (!parsed) throw new Error(`${p.source} invalid`);
+        if (!isCompleteVoiceAiResult(parsed)) {
+          partialResults.push(parsed);
+          throw new Error(`${p.source} incomplete`);
+        }
         return parsed;
       })()
     );
@@ -266,13 +327,90 @@ export async function enhanceVoiceParseWithAI(text, userId = null) {
 
   if (tasks.length > 0) {
     try {
-      return await Promise.any(tasks);
+      const winner = await Promise.any(tasks);
+      return mergeVoiceFallback(winner, localParsed);
     } catch {
-      // Fall through to deterministic local parser
+      if (partialResults.length > 0) {
+        const bestPartial = partialResults.sort((a, b) => {
+          const score = (x) => (x.customerName ? 3 : 0) + (x.amount ? 2 : 0) + (x.type ? 2 : 0) + (x.dueDate ? 1 : 0);
+          return score(b) - score(a);
+        })[0];
+        return mergeVoiceFallback(bestPartial, localParsed);
+      }
     }
   }
 
   return localParsed;
+}
+
+let cachedAudioGemini = null;
+function getAudioGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!cachedAudioGemini) {
+    cachedAudioGemini = new GoogleGenAI({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  }
+  return cachedAudioGemini;
+}
+
+const GEMINI_TTS_LANG_MAP = {
+  en: "en-IN",
+  hi: "hi-IN",
+  mr: "mr-IN",
+  gu: "gu-IN",
+  bn: "bn-IN",
+  te: "te-IN",
+  ta: "ta-IN",
+  kn: "kn-IN",
+  pa: "pa-IN",
+  ml: "ml-IN",
+  bho: "hi-IN",
+  or: "or-IN",
+};
+
+export async function synthesizeGeminiTtsAudio(text, langCode = "en") {
+  const cleanText = String(text || "").trim().slice(0, 500);
+  if (!cleanText) return null;
+  const audioAi = getAudioGeminiClient();
+  if (!audioAi) return null;
+  const bcp47 = GEMINI_TTS_LANG_MAP[String(langCode).toLowerCase()] || "en-IN";
+  try {
+    const interaction = await Promise.race([
+      audioAi.interactions.create({
+        model: "gemini-3.8-flash-lite-tts",
+        input: [
+          {
+            type: "text",
+            text: cleanText,
+            annotations: [
+              {
+                type: "speech_metadata",
+                style: "Warm, natural, clear Indian shop assistant tone",
+              },
+            ],
+          },
+        ],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ language: bcp47, voice: "Kore" }],
+        },
+        store: false,
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini TTS timeout")), 5500)),
+    ]);
+    const audio = interaction?.output_audio;
+    if (!audio?.data) return null;
+    return {
+      buffer: Buffer.from(audio.data, "base64"),
+      mimeType: "audio/wav",
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function enhanceChatReplyWithAI({ query, baseReply, storeContext = {}, parsedVoice = null }) {

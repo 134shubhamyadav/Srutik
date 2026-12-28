@@ -510,8 +510,10 @@ const FUTURE_RETURN_PHRASES = [
   "will pay back", "will pay me", "will pay", "will send", "pay me back", "pay back",
   "vapas karega", "wapas karega", "lautaega", "lautayega", "lotaega",
   "vapas dega", "wapas dega", "phir dega", "dega", "denge",
+  "wapas dene wala", "vapas dene wala", "dene wala", "dene wale",
   "parat karel", "deil", "parat deil", "nantar deil",
   "वापस करेगा", "लौटाएगा", "देगा", "देंगे", "वापस देगा",
+  "वापस देने वाला", "वापस देने वाले", "देने वाला", "देने वाले", "देने वाल", "लौटाने वाला",
   "परत करेल", "देईल", "परत देईल",
 ];
 
@@ -555,8 +557,11 @@ const NAME_STOPWORDS = new Set([
   "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "saat", "aath", "nau", "das",
   "sau", "hazaar", "hazar", "hajaar", "lakh", "crore", "hundred", "thousand",
   "one", "two", "three", "four", "five", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
-  "आज", "कल", "परसों", "उधार", "पैसे", "रुपये", "रुपए", "रुपया",
-  "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
+  "आज", "कल", "परसों", "परसो", "अभी", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
+  "लिया", "लिए", "ली", "दिया", "दिए", "दिये", "दे", "देगा", "देंगे", "देने", "वाला", "वाले", "वाली", "वाल", "वापस", "लौटाएगा", "लौटाने",
+  "कर", "करो", "करेगा", "लिखो", "लिख", "है", "हैं", "था", "थी", "थे", "गया", "गई", "गए", "आया", "आए", "मिला", "मिले", "जमा", "बाकी",
+  "ग्राहक", "नकद", "कैश", "राशि", "से", "को", "ने", "का", "के", "की", "में", "पर",
+  "एक", "दो", "दोन", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "सौ", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
 function preProcessText(text) {
@@ -688,6 +693,26 @@ function extractCustomerName(text) {
   }
   const firstCap = t.match(/\b([A-Z][a-z]{2,})\b/);
   if (firstCap && !NAME_STOPWORDS.has(firstCap[1].toLowerCase())) return firstCap[1];
+
+  const tokens = t.split(/[\s,।]+/).filter(Boolean);
+  let idx = 0;
+  while (idx < tokens.length && NAME_STOPWORDS.has(tokens[idx].toLowerCase())) {
+    idx += 1;
+  }
+  const devNameParts = [];
+  while (idx < tokens.length && devNameParts.length < 2) {
+    const tok = stripDevnagariSuffixes(tokens[idx].replace(/\s+(?:जी|भाई|साहब)$/u, ""));
+    if (!/^[\u0900-\u097F]{2,}$/u.test(tok) || NAME_STOPWORDS.has(tok)) break;
+    devNameParts.push(tok);
+    idx += 1;
+  }
+  if (devNameParts.length > 0 && idx < tokens.length) {
+    const rest = tokens.slice(idx).join(" ");
+    if (/(?:₹|\d|लिया|लिए|ली|दिया|दिए|दिये|उधार|वापस|देगा|जमा|मिला|बेचा|ले\s*गया)/u.test(rest)) {
+      return devNameParts.join(" ");
+    }
+  }
+
   const firstDev = t.match(/^([\u0900-\u097F]+)/);
   if (firstDev) {
     const name = stripDevnagariSuffixes(firstDev[1]);
@@ -726,7 +751,7 @@ function extractDatesIST(text, baseDate = new Date()) {
   }
 
   const isFutureCue =
-    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा/u.test(lower);
+    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|wapas\s*dene\s*wal[ae]?|vapas\s*dene\s*wal[ae]?|dene\s*wal[ae]?|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा|वापस\s*देने\s*वाल[ाेी]?|देने\s*वाल[ाेी]?|लौटाने\s*वाल[ाेी]?|वापस\s*देगा/u.test(lower);
   const isPastCue =
     /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|दिले|घेतले/u.test(lower);
 

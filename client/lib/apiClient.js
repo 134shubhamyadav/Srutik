@@ -114,16 +114,16 @@ async function request(endpoint, options = {}) {
       : endpoint.startsWith("/auth/me")
       ? 10_000
       : endpoint.startsWith("/auth/verify-token")
-      ? 36_000
+      ? 52_000
       : endpoint.startsWith("/health")
       ? 6_000
       : endpoint.startsWith("/voice/")
-      ? 12_000
+      ? 14_000
       : endpoint.startsWith("/ai/") || endpoint.startsWith("/slm/")
       ? 18_000
       : isGet
-      ? 20_000
-      : 52_000;
+      ? 58_000
+      : 58_000;
 
   const exec = (async () => {
     try {
@@ -247,7 +247,7 @@ async function request(endpoint, options = {}) {
 export const apiClient = {
   // ── Auth & Onboarding ──────────────────────────────────────────────────
   verifyToken: (idToken) =>
-    request("/auth/verify-token", { method: "POST", body: JSON.stringify({ idToken }), timeoutMs: 36_000 }),
+    request("/auth/verify-token", { method: "POST", body: JSON.stringify({ idToken }), timeoutMs: 52_000 }),
 
   completeOnboarding: (profileData) =>
     request("/auth/complete-onboarding", { method: "POST", body: JSON.stringify(profileData) }),

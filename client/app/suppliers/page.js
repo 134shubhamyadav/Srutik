@@ -380,6 +380,7 @@ export default function SuppliersPage() {
   const [entryForm, setEntryForm] = useState({ type: "purchase", amount: "", note: "", invoiceRef: "", paymentMode: "cash" });
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
+  const [loadError, setLoadError] = useState("");
   const selectSeqRef = useRef(0);
 
   const loadSuppliers = async (preserveId) => {
@@ -387,6 +388,7 @@ export default function SuppliersPage() {
     try {
       const res = await apiClient.getSuppliers();
       if (seq !== selectSeqRef.current) return;
+      setLoadError("");
       const items = res?.data?.items || [];
       setSuppliers(items);
       const target = preserveId || selectedId || items[0]?._id;
@@ -399,8 +401,10 @@ export default function SuppliersPage() {
       } else {
         setDetail(null);
       }
-    } catch {
-      if (seq === selectSeqRef.current) setSuppliers([]);
+    } catch (err) {
+      if (seq === selectSeqRef.current) {
+        setLoadError(err?.message || t("dashWakingYet", "Server is waking up — could not load suppliers yet."));
+      }
     } finally {
       if (seq === selectSeqRef.current) {
         setLoading(false);
@@ -551,6 +555,23 @@ export default function SuppliersPage() {
         {toast && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 flex items-center gap-2">
             <CheckCircle2 size={15} /> {toast}
+          </div>
+        )}
+
+        {loadError && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 flex items-center justify-between gap-2">
+            <span className="truncate">{loadError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setLoadError("");
+                setLoading(true);
+                loadSuppliers();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold shrink-0 cursor-pointer hover:bg-amber-100"
+            >
+              {t("retry", "Retry")}
+            </button>
           </div>
         )}
 
