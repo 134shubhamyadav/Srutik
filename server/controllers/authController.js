@@ -18,7 +18,7 @@ const User = require("../models/User");
 const StaffMember = require("../models/StaffMember");
 const appConfig = require("../config/appConfig");
 const { hashSecret, verifySecret } = require("../utils/crypto");
-const { normalizeIndianPhoneE164 } = require("../utils/phone");
+const { normalizeIndianPhoneE164, normalizeIndianPhone10 } = require("../utils/phone");
 const { signOwnerUnlockToken, OWNER_UNLOCK_TTL_SECONDS } = require("../middleware/authMiddleware");
 
 const SUPPORTED_LANG_CODES = new Set([
@@ -147,6 +147,7 @@ const verifyToken = async (req, res) => {
       if (!firebaseInitialized) {
         return res.status(503).json({
           success: false,
+          code: "UPSTREAM_WAKING",
           message: "Authentication service is not configured on the server.",
         });
       }
@@ -187,42 +188,111 @@ const verifyToken = async (req, res) => {
 
   try {
     const { uid, email, name, picture, phone_number } = decodedToken;
-    let user = await User.findOne({ firebaseUid: uid });
-
-    if (!user && email) {
-      user = await User.findOne({ email: email.toLowerCase().trim() });
-      if (user) {
-        user.firebaseUid = uid;
-        if (picture && !user.profilePhoto) user.profilePhoto = picture;
-        await user.save();
-      }
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_TOKEN",
+        message: "Authentication failed. Please sign in again.",
+      });
     }
 
-    if (!user && phone_number) {
-      user = await User.findOne({ phone: phone_number });
-      if (user) {
-        user.firebaseUid = uid;
-        await user.save();
-      }
-    }
+    const rawEmail = email ? String(email).trim() : "";
+    const cleanEmail = rawEmail ? rawEmail.toLowerCase() : null;
+    const emailCandidates = Array.from(new Set([cleanEmail, rawEmail || null].filter(Boolean)));
 
+    const rawPhone = phone_number ? String(phone_number).trim() : "";
+    const compactPhone = rawPhone ? rawPhone.replace(/[\s\-()]/g, "") : "";
+    const e164Phone = rawPhone ? normalizeIndianPhoneE164(rawPhone) : null;
+    const tenDigitPhone = rawPhone ? normalizeIndianPhone10(rawPhone) : null;
+    const phoneCandidates = Array.from(new Set([e164Phone, tenDigitPhone, compactPhone || null].filter(Boolean)));
+    const validInsertPhone = e164Phone || (/^\+?[0-9]{10,15}$/.test(compactPhone) ? compactPhone : null);
+
+    const safeName = (name ? String(name).trim().slice(0, 100) : "") || "Merchant";
+    const safePhoto = picture && typeof picture === "string" && picture.trim() ? picture.trim() : null;
+
+    const findExistingUser = async () => {
+      let existing = await User.findOne({ firebaseUid: cleanUid });
+      if (!existing && emailCandidates.length > 0) {
+        existing = await User.findOne({ email: { $in: emailCandidates } });
+      }
+      if (!existing && phoneCandidates.length > 0) {
+        existing = await User.findOne({ phone: { $in: phoneCandidates } });
+      }
+      return existing;
+    };
+
+    let user = await findExistingUser();
     let isNewUser = false;
-    if (!user) {
+
+    if (user) {
+      // Patch only the linked identity fields without re-validating unrelated legacy fields
+      const patch = {};
+      if (user.firebaseUid !== cleanUid) patch.firebaseUid = cleanUid;
+      if (safePhoto && !user.profilePhoto) patch.profilePhoto = safePhoto;
+      if (cleanEmail && !user.email) patch.email = cleanEmail;
+      if (validInsertPhone && !user.phone) patch.phone = validInsertPhone;
+      if (Object.keys(patch).length > 0) {
+        try {
+          const updated = await User.findByIdAndUpdate(user._id, { $set: patch }, { new: true });
+          if (updated) user = updated;
+        } catch (linkErr) {
+          if (linkErr?.code === 11000) {
+            const byUid = await User.findOne({ firebaseUid: cleanUid });
+            if (byUid) {
+              user = byUid;
+            } else {
+              // Retry updating only safe non-conflicting fields (leave existing unique keys intact)
+              const safePatch = {};
+              if (safePhoto && !user.profilePhoto) safePatch.profilePhoto = safePhoto;
+              if (Object.keys(safePatch).length > 0) {
+                const updated = await User.findByIdAndUpdate(user._id, { $set: safePatch }, { new: true }).catch(() => null);
+                if (updated) user = updated;
+              }
+            }
+          } else {
+            throw linkErr;
+          }
+        }
+      }
+    } else {
       isNewUser = true;
-      const insertData = {
-        firebaseUid: uid,
-        name: name || "Merchant",
+      const onInsertData = {
+        name: safeName,
         onboardingIncomplete: true,
       };
-      if (email) insertData.email = email.toLowerCase().trim();
-      if (phone_number) insertData.phone = phone_number;
-      if (picture) insertData.profilePhoto = picture;
+      if (cleanEmail) onInsertData.email = cleanEmail;
+      if (validInsertPhone) onInsertData.phone = validInsertPhone;
+      if (safePhoto) onInsertData.profilePhoto = safePhoto;
 
-      user = await User.findOneAndUpdate(
-        { firebaseUid: uid },
-        { $setOnInsert: insertData },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
-      );
+      try {
+        // Keep firebaseUid only in the filter (not $setOnInsert) to prevent MongoDB path-conflict errors
+        user = await User.findOneAndUpdate(
+          { firebaseUid: cleanUid },
+          { $setOnInsert: onInsertData },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+      } catch (upsertErr) {
+        if (upsertErr?.code === 11000) {
+          // Concurrent login or pre-existing email/phone/uid index collision — re-fetch the winning user doc
+          const recovered = await findExistingUser();
+          if (recovered) {
+            user = recovered;
+            isNewUser = false;
+            if (user.firebaseUid !== cleanUid) {
+              await User.findByIdAndUpdate(user._id, { $set: { firebaseUid: cleanUid } }, { new: true })
+                .then((u) => {
+                  if (u) user = u;
+                })
+                .catch(() => null);
+            }
+          } else {
+            throw upsertErr;
+          }
+        } else {
+          throw upsertErr;
+        }
+      }
     }
 
     const token = signJwt(user, { role: "owner", actorName: user.name || "Owner Desk" });
@@ -237,11 +307,27 @@ const verifyToken = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("[Auth] Verify-token DB step failed:", err.message);
+    const errName = String(err?.name || "");
+    const errCode = err?.code;
+    const errMsg = String(err?.message || "");
+    console.error("[Auth] Verify-token DB step failed:", {
+      name: errName,
+      code: errCode,
+      keyPattern: err?.keyPattern || null,
+      message: errMsg,
+    });
     if (
-      err?.name === "MongooseError" ||
-      err?.name === "MongoNetworkError" ||
-      (err?.message && err.message.includes("must be connected"))
+      errName === "MongooseError" ||
+      errName === "MongooseServerSelectionError" ||
+      errName === "MongoServerSelectionError" ||
+      errName === "MongoNetworkError" ||
+      errName === "MongoNetworkTimeoutError" ||
+      errName === "MongoNotConnectedError" ||
+      errName === "MongoTopologyClosedError" ||
+      errName === "MongoWriteConcernError" ||
+      /must be connected|buffering timed out|server selection|topology.*closed|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up/i.test(
+        errMsg
+      )
     ) {
       return res.status(503).json({
         success: false,
@@ -249,8 +335,16 @@ const verifyToken = async (req, res) => {
         message: "Backend database is temporarily unavailable. Please try again in a few seconds.",
       });
     }
+    if (errCode === 11000) {
+      return res.status(409).json({
+        success: false,
+        code: "ACCOUNT_CONFLICT",
+        message: "An account already exists with this email or mobile number.",
+      });
+    }
     return res.status(500).json({
       success: false,
+      code: "LOGIN_ERROR",
       message: "Unable to complete login right now. Please try again.",
     });
   }

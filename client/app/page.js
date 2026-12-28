@@ -914,7 +914,9 @@ export default function OnboardingPage() {
           await finishFirebaseSignIn(idToken);
         } catch (err) {
           if (!cancelled) {
-            setOtpError(getFirebaseAuthErrorMessage(err, language));
+            const activeLang =
+              (typeof window !== "undefined" && localStorage.getItem("srutik_lang")) || language;
+            setOtpError(getFirebaseAuthErrorMessage(err, activeLang));
           }
         } finally {
           if (!cancelled) setLoadingGoogle(false);
@@ -922,7 +924,9 @@ export default function OnboardingPage() {
       })
       .catch((err) => {
         if (!cancelled && err?.code) {
-          setOtpError(getFirebaseAuthErrorMessage(err, language));
+          const activeLang =
+            (typeof window !== "undefined" && localStorage.getItem("srutik_lang")) || language;
+          setOtpError(getFirebaseAuthErrorMessage(err, activeLang));
         }
       });
 

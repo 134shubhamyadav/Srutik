@@ -277,7 +277,9 @@ export function getFirebaseAuthErrorMessage(err, langCode = "en") {
   }
   if (code === "auth/code-expired" || code === "auth/session-expired") return pack.otpExpired;
   if (code === "auth/too-many-requests" || err?.status === 429) return pack.tooManyRequests;
-  if (code === "auth/account-exists-with-different-credential") return pack.accountExists;
+  if (code === "auth/account-exists-with-different-credential" || code === "ACCOUNT_CONFLICT") {
+    return pack.accountExists;
+  }
   if (
     code === "auth/network-request-failed" ||
     err?.isNetworkError ||
@@ -293,6 +295,9 @@ export function getFirebaseAuthErrorMessage(err, langCode = "en") {
     [502, 503, 504].includes(err?.status)
   ) {
     return pack.serverWaking;
+  }
+  if (code === "LOGIN_ERROR" || /unable to complete login right now/i.test(msg)) {
+    return pack.genericLogin;
   }
   if (msg && !/^Firebase:\s*Error\s*\(auth\//i.test(msg)) {
     return msg;

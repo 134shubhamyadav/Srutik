@@ -2652,6 +2652,25 @@ test("Sign-in resilience: authErrors translates all Firebase/backend codes acros
   assert.ok(loginSrc.includes("getRedirectResult") && loginSrc.includes("signInWithRedirect") && loginSrc.includes("shouldFallbackToRedirect"), "Login page must support redirect fallback");
   assert.ok(authCtxSrc.includes("err?.status === 401 || err?.status === 403"), "AuthContext must only clearSession on 401/403, not transient 502/503");
   assert.ok(!ctrlSrc.includes("verifyIdToken(idToken, true)") && ctrlSrc.includes("verifyIdToken(idToken)"), "authController must avoid blocking checkRevoked round-trip during sign-in");
+  assert.ok(
+    ctrlSrc.includes("findByIdAndUpdate(user._id") &&
+      ctrlSrc.includes("MongoServerSelectionError") &&
+      ctrlSrc.includes("ACCOUNT_CONFLICT") &&
+      ctrlSrc.includes("LOGIN_ERROR") &&
+      !ctrlSrc.includes("firebaseUid: uid,\n        name:"),
+    "authController verifyToken must avoid duplicate firebaseUid in $setOnInsert, patch safely without full save(), recover E11000, and classify transient DB errors as 503"
+  );
+  const dbSrc = fs.readFileSync(path.resolve("server/config/db.js"), "utf8");
+  assert.ok(dbSrc.includes('{ phone: { $type: "null" } }') && dbSrc.includes('{ email: { $type: "null" } }'), "db.js fixUserIndexes must unset stray null phone/email values");
+
+  assert.equal(
+    getFirebaseAuthErrorMessage({ message: "Unable to complete login right now. Please try again." }, "hi"),
+    "लॉगिन नहीं हो सका। कृपया फिर प्रयास करें।"
+  );
+  assert.notEqual(
+    getFirebaseAuthErrorMessage({ code: "ACCOUNT_CONFLICT", message: "An account already exists." }, "hi"),
+    "An account already exists."
+  );
   assert.ok(routeSrc.includes('crypto.createVerify("RSA-SHA256")') && routeSrc.includes("securetoken@system.gserviceaccount.com"), "Dev verify-token fallback must verify Firebase RS256 ID tokens cryptographically");
 });
 

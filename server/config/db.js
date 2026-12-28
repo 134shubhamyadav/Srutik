@@ -139,6 +139,15 @@ const fixUserIndexes = async () => {
       }
     }
 
+    await collection.updateMany(
+      { $or: [{ phone: { $type: "null" } }, { phone: "" }] },
+      { $unset: { phone: "" } }
+    );
+    await collection.updateMany(
+      { $or: [{ email: { $type: "null" } }, { email: "" }] },
+      { $unset: { email: "" } }
+    );
+
     const User = require("../models/User");
     await User.syncIndexes();
     console.log("[DB Migration] User indexes synced successfully.");
