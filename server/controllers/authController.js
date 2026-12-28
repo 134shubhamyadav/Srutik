@@ -121,9 +121,8 @@ const verifyToken = async (req, res) => {
     return res.status(400).json({ success: false, message: "idToken is required." });
   }
 
+  let decodedToken;
   try {
-    let decodedToken;
-
     if (idToken.startsWith("demo-")) {
       // Strictly gate demo tokens behind explicit server-side non-production config.
       if (!appConfig.demoMode || appConfig.isProduction) {

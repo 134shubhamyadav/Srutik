@@ -2653,13 +2653,82 @@ test("Sign-in resilience: authErrors translates all Firebase/backend codes acros
   assert.ok(authCtxSrc.includes("err?.status === 401 || err?.status === 403"), "AuthContext must only clearSession on 401/403, not transient 502/503");
   assert.ok(!ctrlSrc.includes("verifyIdToken(idToken, true)") && ctrlSrc.includes("verifyIdToken(idToken)"), "authController must avoid blocking checkRevoked round-trip during sign-in");
   assert.ok(
-    ctrlSrc.includes("findByIdAndUpdate(user._id") &&
+    ctrlSrc.includes("let decodedToken;\n  try {") &&
+      ctrlSrc.includes("findByIdAndUpdate(user._id") &&
       ctrlSrc.includes("MongoServerSelectionError") &&
       ctrlSrc.includes("ACCOUNT_CONFLICT") &&
       ctrlSrc.includes("LOGIN_ERROR") &&
       !ctrlSrc.includes("firebaseUid: uid,\n        name:"),
-    "authController verifyToken must avoid duplicate firebaseUid in $setOnInsert, patch safely without full save(), recover E11000, and classify transient DB errors as 503"
+    "authController verifyToken must hoist decodedToken outside try, avoid duplicate firebaseUid in $setOnInsert, patch safely without full save(), recover E11000, and classify transient DB errors as 503"
   );
+  // Execute verifyToken directly with stubbed dependencies to catch any ReferenceError/scoping bugs
+  {
+    const reqMod = createRequire(import.meta.url);
+    const ctrlPath = path.resolve("server/controllers/authController.js");
+    const ctrlCode = fs.readFileSync(ctrlPath, "utf8");
+    const createdUsers = [];
+    const stubs = {
+      "../config/firebaseAdmin": {
+        firebaseInitialized: true,
+        admin: {
+          auth: () => ({
+            verifyIdToken: async () => ({
+              uid: "uid-google-123",
+              email: "Merchant@Example.com",
+              name: "Test Shop",
+              picture: "https://example.com/p.png",
+            }),
+          }),
+        },
+      },
+      mongoose: { connection: { readyState: 1 } },
+      jsonwebtoken: { sign: () => "stub.jwt.token" },
+      "../config/db": { waitForDbConnection: async () => true },
+      "../models/User": {
+        findOne: async () => null,
+        findOneAndUpdate: async (filter, update) => {
+          const doc = { _id: "u1", firebaseUid: filter.firebaseUid, ...update.$setOnInsert };
+          createdUsers.push(doc);
+          return doc;
+        },
+        findByIdAndUpdate: async (_id, update) => ({ _id, ...update.$set }),
+      },
+      "../models/StaffMember": {},
+      "../config/appConfig": { isProduction: true, demoMode: false, jwtSecret: "x".repeat(32) },
+      "../utils/crypto": { hashSecret: (s) => s, verifySecret: () => true },
+      "../utils/phone": {
+        normalizeIndianPhoneE164: (p) => p,
+        normalizeIndianPhone10: (p) => p,
+      },
+      "../middleware/authMiddleware": {
+        signOwnerUnlockToken: () => "unlock",
+        OWNER_UNLOCK_TTL_SECONDS: 900,
+      },
+    };
+    const mod = { exports: {} };
+    const fn = new Function("require", "module", "exports", ctrlCode);
+    fn((id) => (Object.prototype.hasOwnProperty.call(stubs, id) ? stubs[id] : reqMod(id)), mod, mod.exports);
+
+    let outStatus = 0;
+    let outBody = null;
+    const cookies = [];
+    const res = {
+      cookie: (n, v, o) => cookies.push({ n, v, o }),
+      clearCookie: () => {},
+      status: (s) => {
+        outStatus = s;
+        return { json: (b) => { outBody = b; return b; } };
+      },
+      json: (b) => { outStatus = 200; outBody = b; return b; },
+    };
+    await mod.exports.verifyToken({ body: { idToken: "valid.firebase.id.token" } }, res);
+    assert.equal(outStatus, 200, `verifyToken failed unexpectedly: ${JSON.stringify(outBody)}`);
+    assert.equal(outBody?.success, true);
+    assert.equal(outBody?.data?.token, "stub.jwt.token");
+    assert.equal(outBody?.data?.user?.email, "merchant@example.com");
+    assert.equal(createdUsers.length, 1);
+    assert.equal(cookies[0]?.o?.partitioned, true);
+  }
   const dbSrc = fs.readFileSync(path.resolve("server/config/db.js"), "utf8");
   assert.ok(dbSrc.includes('{ phone: { $type: "null" } }') && dbSrc.includes('{ email: { $type: "null" } }'), "db.js fixUserIndexes must unset stray null phone/email values");
 
