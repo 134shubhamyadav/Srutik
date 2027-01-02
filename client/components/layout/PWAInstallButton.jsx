@@ -33,8 +33,8 @@ export default function PWAInstallButton({ compact = false, showAlways = false }
         onClick={handleClick}
         className={
           compact
-            ? "w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors cursor-pointer whitespace-nowrap"
-            : "w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#4285F4] hover:bg-[#3367D6] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            ? "w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-white/20 bg-white/10 text-xs font-semibold text-[#EAF6FF] hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+            : "w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
         }
       >
         <Download size={14} />

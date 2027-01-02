@@ -239,7 +239,7 @@ export default function BottomNavigation() {
           {ownerLock?.enabled && ownerUnlocked && (
             <button
               onClick={lockOwnerDesk}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/10 border border-white/15 hover:bg-white/15 text-xs font-semibold text-[#EAF6FF] cursor-pointer transition-colors"
             >
               <Lock size={13} /> {t("lockOwnerDesk", "Lock Owner Desk")}
             </button>
