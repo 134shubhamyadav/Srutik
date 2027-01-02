@@ -417,7 +417,8 @@ const NAME_STOPWORDS = new Set([
   "शादी", "दवाई", "राशन", "सामान", "माल", "बैलेंस", "कट", "पहले", "जिसमें", "उसमें", "तो", "फिर", "लिए", "वास्ते",
   "लिया", "लिए", "ली", "दिया", "दिए", "दिये", "दे", "देगा", "देंगे", "देने", "वाला", "वाले", "वाली", "वाल", "वापस", "लौटाएगा", "लौटाने",
   "कर", "करो", "करेगा", "लिखो", "लिख", "है", "हैं", "था", "थी", "थे", "गया", "गई", "गए", "आया", "आए", "मिला", "मिले", "जमा", "बाकी",
-  "ग्राहक", "नकद", "कैश", "राशि", "से", "को", "ने", "का", "के", "की", "में", "पर",
+  "ग्राहक", "व्यापारी", "थोक", "होलसेल", "सप्लायर", "डिस्ट्रीब्यूटर", "नकद", "कैश", "राशि", "से", "को", "ने", "का", "के", "की", "में", "पर",
+  "vyapari", "supplier", "wholesaler", "wholesale", "distributor", "vendor",
   "एक", "दो", "दोन", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "बीस", "पचास", "सौ", "शंभर", "हजार", "हज़ार", "लाख", "करोड़",
 ]);
 
@@ -1197,22 +1198,47 @@ function ruleBasedParse(text, baseDate = new Date()) {
   const amount = extractAmount(processed);
   const customerName = extractCustomerName(processed);
   const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
-  const cls = classifyType(processed, customerName);
+  // Detect Supplier / Vyapari / Wholesaler intent so it NEVER lands in the normal Customer ledger.
+  const isSupplierIntent =
+    /\b(?:vyapari|supplier|wholesal(?:e|er)|distributor|vendor|stockist)\b/i.test(raw) ||
+    /व्यापारी|सप्लायर|होलसेल|थोक\s*विक्रेता|थोक|डिस्ट्रीब्यूटर/u.test(raw);
+  const supplierPaymentCue =
+    /\b(?:paid|payment|pay\s*kiya|bhugtan|diya|diye|chukaya|settle)\b/i.test(raw) ||
+    /भुगतान|पे\s*किया|पेमेंट|चुकाया|चुका\s*दिया|जमा\s*किया/u.test(raw);
+  const supplierPurchaseCue =
+    /\b(?:udhaar\s*chhod[ae]|udhar\s*chhod[ae]|wholesale|maal\s*liya|stock\s*liya|purchase|bill|pending|baaki|baki)\b/i.test(raw) ||
+    /उधार\s*छोड़[ाेे]|बाकी|होलसेल|थोक|माल\s*लिया|खरीद|स्टॉक/u.test(raw);
+  const supplierAction = isSupplierIntent
+    ? supplierPurchaseCue && !/भुगतान|पे\s*किया|पेमेंट|paid|bhugtan/iu.test(raw)
+      ? "purchase"
+      : supplierPaymentCue
+      ? "payment"
+      : "purchase"
+    : null;
+
+  const cls = classifyType(processed, isSupplierIntent ? null : customerName);
   const paymentMode =
-    cls.type === "payment" || cls.isCashbook ? detectPaymentMode(processed) || "cash" : null;
+    isSupplierIntent
+      ? supplierAction === "payment"
+        ? detectPaymentMode(processed) || "cash"
+        : null
+      : cls.type === "payment" || cls.isCashbook
+      ? detectPaymentMode(processed) || "cash"
+      : null;
   const purposeNote = extractPurposeNote(raw);
 
-  const resolvedType = cls.type;
-  const needsClarification =
-    amount === null ||
-    !resolvedType ||
-    cls.ambiguous ||
-    (!cls.isCashbook && !customerName);
+  const resolvedType = isSupplierIntent ? (supplierAction === "payment" ? "payment" : "credit") : cls.type;
+  const needsClarification = isSupplierIntent
+    ? amount === null
+    : amount === null ||
+      !resolvedType ||
+      cls.ambiguous ||
+      (!cls.isCashbook && !customerName);
 
   let confidence = 0.25;
   if (amount !== null) confidence += 0.30;
   if (resolvedType && !cls.ambiguous) confidence += 0.25;
-  if (cls.isCashbook || customerName) confidence += 0.15;
+  if (isSupplierIntent || cls.isCashbook || customerName) confidence += 0.15;
   if (dueDate) confidence += 0.05;
   confidence = Math.min(0.95, parseFloat(confidence.toFixed(2)));
 
@@ -1224,12 +1250,15 @@ function ruleBasedParse(text, baseDate = new Date()) {
   }
 
   return {
-    customerName: cls.isCashbook ? null : customerName,
+    customerName: isSupplierIntent || cls.isCashbook ? null : customerName,
+    supplierName: isSupplierIntent ? customerName || null : null,
+    isSupplierIntent,
+    supplierAction,
     amount,
     type: resolvedType,
     paymentMode,
-    isCashbook: cls.isCashbook,
-    isAdvance: cls.isAdvance,
+    isCashbook: isSupplierIntent ? false : cls.isCashbook,
+    isAdvance: isSupplierIntent ? false : cls.isAdvance,
     isQuery: false,
     isMultiEntry: false,
     items: [],
