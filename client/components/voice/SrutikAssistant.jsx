@@ -1420,17 +1420,6 @@ export default function SrutikAssistant({
                     onDone={handleResetReceiptFlow}
                   />
                 )}
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  <span className="truncate">{t("assistantFooterHint", "Only shop & ledger questions are answered")}</span>
-                  <button
-                    type="button"
-                    onClick={() => { closeAssistant(); router.push("/voice"); }}
-                    className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
-                  >
-                    {t("assistantFullVoice", "Full voice recorder →")}
-                  </button>
-                </div>
               </div>
             </motion.div>
           </motion.div>
