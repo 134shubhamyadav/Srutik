@@ -3470,6 +3470,143 @@ test("Relative due dates (parso/tarso), compound multi-receipt PnCs, purpose not
   }
 });
 
+test("Relative due dates (parso/tarso), compound multi-receipt PnCs, purpose notes, and /confirm dueDate URL sync", async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevBackend = process.env.BACKEND_API_URL;
+  process.env.NODE_ENV = "test";
+  delete process.env.BACKEND_API_URL;
+
+  try {
+    const { routeMod, mockMod } = await loadFallbackRoute("pnc-route-test");
+    const { parseVoiceTranscript, parseVoiceBatchTranscript } = mockMod;
+    const store = mockMod.getStore();
+    resetFallbackStore(store);
+
+    const owner = { _id: "u-pnc-1", name: "PnC Owner", phone: "9820000099", shopName: "PnC Store", language: "hi", createdAt: new Date().toISOString() };
+    store.users.push(owner);
+    const token = mockMod.signSessionToken({ id: owner._id, role: "owner", actorName: owner.name });
+
+    // Base date: 2026-12-26 IST (+05:30)
+    const base = new Date("2026-12-26T06:00:00Z");
+
+    // 1. Hindi parso due date: "सुनील ने ₹4000 लिया है परसों वापस देगा" -> 2026-12-28 (+2 days)
+    const parsoServer = ruleBasedParse("सुनील ने ₹4000 लिया है परसों वापस देगा", base);
+    assert.equal(parsoServer.customerName, "सुनील");
+    assert.equal(parsoServer.amount, 4000);
+    assert.equal(parsoServer.type, "credit");
+    assert.equal(parsoServer.dueDate, "2026-12-28");
+    assert.equal(parsoServer.needsClarification, false);
+
+    const parsoClient = parseVoiceTranscript("सुनील ने ₹4000 लिया है परसों वापस देगा", null, base);
+    assert.equal(parsoClient.customerName, "सुनील");
+    assert.equal(parsoClient.amount, 4000);
+    assert.equal(parsoClient.type, "credit");
+    assert.equal(parsoClient.dueDate, "2026-12-28");
+    assert.equal(parsoClient.needsClarification, false);
+
+    // Check tarso (+3d) and agle hafte (+7d)
+    assert.equal(ruleBasedParse("Ramesh 1500 tarso de dega", base).dueDate, "2026-12-29");
+    assert.equal(ruleBasedParse("Suresh ne 2000 liya agle hafte dega", base).dueDate, "2027-01-02");
+
+    // 2. Purpose preservation ("Shadi ke liye") + utility word on customer credit ("petrol ke liye")
+    const shadi = ruleBasedParse("sunil ne Shadi ke liye 10000 ka udhar liya", base);
+    assert.equal(shadi.customerName, "Sunil");
+    assert.equal(shadi.amount, 10000);
+    assert.equal(shadi.type, "credit");
+    assert.match(shadi.note || "", /Shadi ke liye/i);
+    assert.equal(shadi.needsClarification, false);
+
+    const petrolCredit = parseVoiceTranscript("Ramesh ne petrol ke liye 500 udhaar liye", null, base);
+    assert.equal(petrolCredit.customerName, "Ramesh");
+    assert.equal(petrolCredit.amount, 500);
+    assert.equal(petrolCredit.type, "credit");
+    assert.match(petrolCredit.note || "", /petrol ke liye/i);
+
+    // 3. Compound balance deduction: 4000 credit + 1000 payment (other) -> exact net ₹3000 remaining
+    const balCutText = "sunil ne 4000 ka udhar liya jisme uske phele ke 1000 ka balance cut gaya toh baki udhar 3000";
+    const balCutServer = ruleBasedParse(balCutText, base);
+    assert.equal(balCutServer.isMultiEntry, true);
+    assert.equal(balCutServer.items.length, 2);
+    assert.equal(balCutServer.items[0].customerName, "Sunil");
+    assert.equal(balCutServer.items[0].type, "credit");
+    assert.equal(balCutServer.items[0].amount, 4000);
+    assert.equal(balCutServer.items[1].customerName, "Sunil");
+    assert.equal(balCutServer.items[1].type, "payment");
+    assert.equal(balCutServer.items[1].amount, 1000);
+    assert.equal(balCutServer.items[1].paymentMode, "other");
+    assert.equal(balCutServer.netRemaining, 3000);
+
+    const balCutBatch = parseVoiceBatchTranscript(balCutText);
+    assert.equal(balCutBatch.isBatch, true);
+    assert.equal(balCutBatch.items.length, 2);
+    assert.equal(balCutBatch.netRemaining, 3000);
+
+    // 4. Part UPI + remaining udhaar
+    const upiSplit = parseVoiceTranscript("Sunil ne 5000 ka saman liya 2000 UPI diya baki 3000 udhaar", null, base);
+    assert.equal(upiSplit.isMultiEntry, true);
+    assert.equal(upiSplit.items.length, 2);
+    assert.equal(upiSplit.items[0].type, "credit");
+    assert.equal(upiSplit.items[0].amount, 5000);
+    assert.equal(upiSplit.items[1].type, "payment");
+    assert.equal(upiSplit.items[1].amount, 2000);
+    assert.equal(upiSplit.items[1].paymentMode, "upi");
+    assert.equal(upiSplit.netRemaining, 3000);
+
+    // 5. Carry-forward without double counting ("purana 1000 tha aaj 2000 liya total 3000")
+    const carryFwd = ruleBasedParse("Sunil ka purana 1000 tha aaj 2000 liya total 3000", base);
+    assert.equal(carryFwd.isMultiEntry, false);
+    assert.equal(carryFwd.customerName, "Sunil");
+    assert.equal(carryFwd.type, "credit");
+    assert.equal(carryFwd.amount, 2000);
+
+    // 6. Discount deduction ("5000 ka maal 500 chhut baki 4500")
+    const disc = ruleBasedParse("Sunil ko 5000 ka maal 500 chhut baki 4500", base);
+    assert.equal(disc.isMultiEntry, false);
+    assert.equal(disc.type, "credit");
+    assert.equal(disc.amount, 4500);
+
+    // 7. Split installment due dates
+    const splitInst = parseVoiceTranscript("Sunil ne 4000 liya 2000 kal dega aur 2000 agle hafte", null, base);
+    assert.equal(splitInst.isMultiEntry, true);
+    assert.equal(splitInst.items.length, 2);
+    assert.equal(splitInst.items[0].amount, 2000);
+    assert.equal(splitInst.items[0].dueDate, "2026-12-27");
+    assert.equal(splitInst.items[1].amount, 2000);
+    assert.equal(splitInst.items[1].dueDate, "2027-01-02");
+
+    // 8. End-to-end API route /voice/parse-batch handles compound deduction + customer inheritance
+    const compoundRoute = await callRoute(routeMod, "POST", "voice/parse-batch", {
+      token,
+      body: { text: balCutText },
+    });
+    assert.equal(compoundRoute.status, 200);
+    assert.equal(compoundRoute.body.data.isBatch, true);
+    assert.equal(compoundRoute.body.data.items.length, 2);
+    assert.equal(compoundRoute.body.data.netRemaining, 3000);
+
+    const sharedCustRoute = await callRoute(routeMod, "POST", "voice/parse-batch", {
+      token,
+      body: { text: "Sunil ne 4000 udhaar liya aur 1000 jama kiya" },
+    });
+    assert.equal(sharedCustRoute.status, 200);
+    assert.equal(sharedCustRoute.body.data.items[0].customerName, "Sunil");
+    assert.equal(sharedCustRoute.body.data.items[1].customerName, "Sunil");
+    assert.equal(sharedCustRoute.body.data.items[1].type, "payment");
+
+    // 9. UI sync invariants: /confirm reads dueDate & transactionDate params; AssistantReceiptCard shows dueDate; SrutikAssistant renders multiReceipts
+    const confirmSrc = fs.readFileSync(path.resolve("client/app/confirm/page.js"), "utf8");
+    assert.ok(confirmSrc.includes("searchParams.get('dueDate')") && confirmSrc.includes("searchParams.get('transactionDate')"), "/confirm must read dueDate & transactionDate query params");
+    const cardSrc = fs.readFileSync(path.resolve("client/components/voice/AssistantReceiptCard.jsx"), "utf8");
+    assert.ok(cardSrc.includes("dueDateDisplay") && cardSrc.includes('type="date"'), "AssistantReceiptCard must render and edit dueDate");
+    const asstSrc = fs.readFileSync(path.resolve("client/components/voice/SrutikAssistant.jsx"), "utf8");
+    assert.ok(asstSrc.includes("multiReceipts") && asstSrc.includes("handleConfirmSaveMultiReceipts") && asstSrc.includes("transactionDate: receipt.transactionDate"), "SrutikAssistant must preview/save compound multiReceipts and pass transactionDate/note to /confirm");
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevBackend === undefined) delete process.env.BACKEND_API_URL;
+    else process.env.BACKEND_API_URL = prevBackend;
+  }
+});
+
 test("BLOCKED live infrastructure: MongoDB Atlas Customer partial index & Express backend integration", { skip: "BLOCKED: server/node_modules, live MongoDB Atlas, and live Firebase Auth are unavailable in this container." }, () => {
   // Intentionally skipped — must be executed against staging MongoDB Atlas & Firebase Auth before production release.
 });
