@@ -457,6 +457,7 @@ export default function VoicePage() {
             Number(item.confidence || 0) >= 0.85
         );
 
+      let netSummary = "";
       try {
         const res = await (localUnambiguous
           ? Promise.race([
@@ -467,6 +468,7 @@ export default function VoicePage() {
             ])
           : apiClient.parseVoiceBatch(trimmed, speechLangCode));
         if (res?.success && res?.data) {
+          netSummary = res.data.netSummary || "";
           if (res.data.isBatch && Array.isArray(res.data.items) && res.data.items.length > 1) {
             multiItems = res.data.items;
           } else if (Array.isArray(res.data.items) && res.data.items.length === 1) {
@@ -474,6 +476,7 @@ export default function VoicePage() {
           }
         }
       } catch {
+        netSummary = localBatch.netSummary || "";
         if (localBatch.isBatch && Array.isArray(localBatch.items) && localBatch.items.length > 1) {
           multiItems = localBatch.items;
         } else if (Array.isArray(localBatch.items) && localBatch.items[0]) {
@@ -496,7 +499,7 @@ export default function VoicePage() {
         setProgress(100);
 
         if (multiItems) {
-          setBatchSummary(res?.data?.netSummary || "");
+          setBatchSummary(netSummary);
           setBatchItems(
             multiItems.map((item, idx) => {
               const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type)

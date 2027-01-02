@@ -65,7 +65,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
               </span>
             )}
             {formattedDue && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 whitespace-nowrap">
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800/60 whitespace-nowrap">
                 {t("dueShort", "Due")} {formattedDue}
               </span>
             )}
@@ -122,7 +122,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
           </p>
           <div className="flex items-center justify-end gap-1 mt-0.5">
             <StatusIcon size={9} className={tx.status === "paid" ? "text-emerald-500" : tx.status === "overdue" ? "text-rose-500" : "text-amber-600"} />
-            <span className={`text-[9px] font-bold uppercase tracking-wide ${tx.status === "paid" ? "text-emerald-600" : tx.status === "overdue" ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}`}>
+            <span className={`text-[9px] font-bold uppercase tracking-wide ${tx.status === "paid" ? "text-emerald-700 dark:text-emerald-400" : tx.status === "overdue" ? "text-rose-700 dark:text-rose-400" : "text-amber-900 dark:text-amber-300"}`}>
               {statusLabel}
             </span>
           </div>
@@ -953,7 +953,7 @@ export default function CustomerDetail() {
                   type="button"
                   onClick={handleSaveCreditLimit}
                   disabled={savingLimit}
-                  className="px-3 py-2.5 sm:py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
                 >
                   {savingLimit ? "..." : t("custSaveLimit", "Save Limit")}
                 </button>
@@ -1072,7 +1072,7 @@ export default function CustomerDetail() {
               type="text"
               value={promiseNote}
               onChange={(e) => setPromiseNote(e.target.value)}
-              placeholder="Note (e.g. Salary day)"
+              placeholder={t("promiseNotePlaceholder", "Note (e.g. Salary day)")}
               className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#4285F4]"
             />
           </div>
@@ -1362,6 +1362,8 @@ export default function CustomerDetail() {
               exit={{ y: 40, opacity: 0 }}
               transition={{ type: "spring", damping: 28, stiffness: 260 }}
               onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
               className="relative z-10 w-full max-w-lg sm:rounded-2xl bg-white dark:bg-slate-900 rounded-t-[24px] p-5 pb-10 sm:pb-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] overflow-y-auto"
             >
               <div className="w-12 h-1 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto mb-5" />
@@ -1370,7 +1372,7 @@ export default function CustomerDetail() {
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("reminderMsgStyle", "Message Style")}</label>
+                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block mb-1.5">{t("reminderMsgStyle", "Message Style")}</label>
                   <div className="flex gap-2">
                     {[
                       { id: "friendly", label: t("toneFriendly", "Friendly") },
@@ -1393,7 +1395,7 @@ export default function CustomerDetail() {
                 </div>
 
                 <div>
-                  <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">{t("noteLabel", "Message")}</label>
+                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block mb-1.5">{t("noteLabel", "Message")}</label>
                   <textarea
                     rows={6}
                     value={reminderMsg}

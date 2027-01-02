@@ -818,11 +818,11 @@ function classifyType(text, customerName) {
     return { type: "credit", isAdvance: false, isCashbook: false, ambiguous: false };
   }
 
-  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh se 500 liye", "Ramesh gave me 500 yesterday")
+  // Explicit payment RECEIVED from customer ("रमेश ने ₹500 वापस दिए", "Suresh se 500 liye", "Suresh se 1000 rupaye mil gaye", "Ramesh gave me 500 yesterday")
   const hasSeLiyePayment =
     !hasExplicitUdhaar &&
-    (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|aaye|aaya|vasul|vasuli)\b/i.test(lower) ||
-      /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|आए|आया|वसूले|वसूल)(?=$|[\s.,!?।])/u.test(lower));
+    (/\bse\s+(?:[\w₹.,\s]+\s+)?(?:liya|liye|li|mile|mila|mil\s*(?:gaya|gaye|gayi|gya)|aaye|aaya|vasul|vasuli)\b/i.test(lower) ||
+      /(?:^|[\s\u0900-\u097F])से\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:लिया|लिए|ली|मिले|मिला|मिल\s*(?:गया|गए|गई)|आए|आया|वसूले|वसूल|प्राप्त)(?=$|[\s.,!?।])/u.test(lower));
 
   const hasEnglishReceiptFromCustomer =
     /\b(?:gave|paid|sent|returned|transferred)\s+(?:me|us)\b/i.test(lower) ||
@@ -831,8 +831,8 @@ function classifyType(text, customerName) {
   const hasPaymentReceived =
     hasSeLiyePayment ||
     hasEnglishReceiptFromCustomer ||
-    /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
-    /जमा|वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)|वसूली|मिला|आया|चुका\s*(?:दिया|दिए)|चुकता|भुगतान|परत\s*(?:दिले|आले)|आले/u.test(lower) ||
+    /\b(?:jama\s*(?:kiya|kiye|hua|hui|kar|zale)?|wapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|vapas\s*(?:kiya|kiye|diya|diye|aaya|aaye|mila|mile)|chuka\s*diya|chukta\s*kiya|vasuli|vasul|bharpai|mil\s*(?:gaya|gaye|gayi|gya)|mila|mile|aaya|aale|received|paid\s+me|paid\s+back|settled?|settle\s*kar\s*do|adjust\s*kar\s*do|cleared|kadun\s*aale)\b/u.test(lower) ||
+    /जमा|वापस\s*(?:दिया|दिए|दिये|किया|किए|किये|मिला|मिले|आया|आए|लौटाया|लौटाए)|वसूली|मिल\s*(?:गया|गए|गई)|मिला|मिले|आया|प्राप्त|चुका\s*(?:दिया|दिए)|चुकता|भुगतान|परत\s*(?:दिले|आले)|आले/u.test(lower) ||
     (/\bne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja|bheje|jama|wapas|vapas)\b/i.test(lower) && !/\bne\s+(?:[\w₹.,\s]+\s+)?(?:udhaar|udhar|credit)\s+(?:liya|liye|diya|diye)\b/i.test(lower)) ||
     /(?:^|[\s\u0900-\u097F])(?:ने|जी\s*ने)\s+(?:[\u0900-\u097F\d₹rs.,\s]+)?(?:दिया|दिए|दिये|भेजा|भेजे|दिला|दिले)(?=$|[\s.,!?।])/u.test(lower);
 

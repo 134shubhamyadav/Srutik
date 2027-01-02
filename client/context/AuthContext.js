@@ -333,7 +333,9 @@ export function AuthProvider({ children }) {
     if (loading) return;
 
     const publicRoutes = ["/", "/login", "/terms", "/privacy"];
+    const legalRoutes = ["/terms", "/privacy"];
     const isPassbook = typeof pathname === "string" && pathname.startsWith("/passbook/");
+    const isLegal = legalRoutes.includes(pathname);
     const isPublic = publicRoutes.includes(pathname) || isPassbook;
     const needsSetup = Boolean(user && (user.onboardingIncomplete || (!user.phone && user.email)));
 
@@ -341,7 +343,7 @@ export function AuthProvider({ children }) {
       router.replace("/");
     } else if (user && needsSetup && !isPublic) {
       router.replace("/");
-    } else if (user && isPublic && !isPassbook && !needsSetup) {
+    } else if (user && isPublic && !isPassbook && !isLegal && !needsSetup) {
       router.replace("/dashboard");
     }
   }, [user, loading, pathname, router]);

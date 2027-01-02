@@ -947,8 +947,8 @@ export default function ShopReportPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={monthlyTrend} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
-                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#78716C" }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: "#78716C" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                       <Tooltip content={<CurrencyTooltip />} />
                       <Bar dataKey="collected" name={ic.collected} fill={CHART_COLORS.collected} radius={[6, 6, 0, 0]} />
                       <Bar dataKey="pending" name={ic.pending} fill={CHART_COLORS.pending} radius={[6, 6, 0, 0]} />
@@ -963,8 +963,8 @@ export default function ShopReportPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={agingBuckets} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
-                      <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: "#78716C" }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: "#78716C" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                      <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                       <Tooltip content={<CurrencyTooltip />} />
                       <Bar dataKey="amount" name={ic.balance} radius={[6, 6, 0, 0]}>
                         {agingBuckets.map((_, idx) => (
@@ -1110,8 +1110,8 @@ export default function ShopReportPage() {
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={shopOverview.cashflow7d?.daily || []} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
-                          <XAxis dataKey="day" tick={{ fontSize: 12, fill: "#78716C" }} axisLine={false} tickLine={false} />
-                          <YAxis tick={{ fontSize: 11, fill: "#78716C" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                          <XAxis dataKey="day" tick={{ fontSize: 12, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
+                          <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                           <Tooltip content={<CurrencyTooltip />} />
                           <Bar dataKey="predictedInflow" name={ic.expectedCashInBar} fill="#1D4ED8" radius={[6, 6, 0, 0]} />
                           <Bar dataKey="predictedOutflow" name={ic.expectedExpenseBar} fill="#D97706" radius={[6, 6, 0, 0]} />
@@ -1171,7 +1171,7 @@ export default function ShopReportPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 text-[10px]">
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">
                             <th className="py-2 pr-3 font-bold">{ic.colCustomer}</th>
                             <th className="py-2 px-3 font-bold">{ic.colGroup}</th>
                             <th className="py-2 px-3 font-bold text-right">{ic.colTimelyChance}</th>
@@ -1202,7 +1202,7 @@ export default function ShopReportPage() {
                                   ? `${s.expectedRecoveryDays} ${ic.daysUnit}`
                                   : "—"}
                               </td>
-                              <td className="py-2.5 pl-3 text-slate-500 dark:text-slate-400">{s.bestReminderWindow}</td>
+                              <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-300">{s.bestReminderWindow && s.bestReminderWindow !== "—" ? s.bestReminderWindow : t("insufficientDataHint", "2+ payments needed")}</td>
                             </tr>
                           ))}
                         </tbody>

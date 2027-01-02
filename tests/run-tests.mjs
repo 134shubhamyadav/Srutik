@@ -2196,7 +2196,7 @@ test("Login 502 recovery: proxy polls /api/health through upstream 502/503 cold 
     assert.ok(dbSrc.includes("waitForDbConnection") && dbSrc.includes("scheduleReconnect"));
     const authCtrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
     assert.ok(authCtrlSrc.includes("DB_CONNECTING") && authCtrlSrc.includes("waitForDbConnection"));
-    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8").replace(/\r\n/g, "\n");
     assert.ok(apiClientSrc.includes("warmUpBackend") && apiClientSrc.includes("/auth/verify-token"));
 
     // Runtime verification of apiClient.warmUpBackend() (catches ReferenceError on warmUpPromise)
@@ -2517,7 +2517,7 @@ test("Bill photo scan: proxy wakes cold-starting backend and retries POST /api/b
     // Verify server payload limit, client timeout, and confirm warmup/retry/local-OCR UI wiring
     const srvSrc = fs.readFileSync(path.resolve("server/server.js"), "utf8");
     assert.ok(srvSrc.includes('limit: "6mb"'), "server.js must allow 6mb JSON payloads for compressed bills");
-    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8").replace(/\r\n/g, "\n");
     assert.ok(apiClientSrc.includes("timeoutMs: 32_000"), "apiClient.scanBill must allow bounded 32s budget");
     assert.ok(apiClientSrc.includes("maxAttempts: 1"), "apiClient.scanBill must not double-hang on retries");
     const scannerSrc = fs.readFileSync(path.resolve("server/services/billScannerService.js"), "utf8");
@@ -2691,7 +2691,7 @@ test("Sign-in resilience: authErrors translates all Firebase/backend codes acros
   const loginSrc = fs.readFileSync(path.resolve("client/app/login/page.js"), "utf8");
   const authCtxSrc = fs.readFileSync(path.resolve("client/context/AuthContext.js"), "utf8");
   const fbSrc = fs.readFileSync(path.resolve("client/lib/firebase.js"), "utf8");
-  const ctrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8");
+  const ctrlSrc = fs.readFileSync(path.resolve("server/controllers/authController.js"), "utf8").replace(/\r\n/g, "\n");
   const routeSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
 
   assert.ok(fbSrc.includes("browserLocalPersistence") && fbSrc.includes("setPersistence"), "Firebase client must configure browserLocalPersistence");
@@ -3169,7 +3169,7 @@ test("Dashboard concurrent GET cold-start recovery: shares one /api/health wakeu
       `4 concurrent dashboard GETs must share one /api/health warmup loop (expected 3 probes, got ${healthCalls})`
     );
 
-    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8");
+    const apiClientSrc = fs.readFileSync(path.resolve("client/lib/apiClient.js"), "utf8").replace(/\r\n/g, "\n");
     assert.ok(apiClientSrc.includes("58_000") && apiClientSrc.includes('endpoint.startsWith("/auth/me")\n      ? 10_000'), "apiClient must allow 58s for cold-start GETs while keeping /auth/me at 10s");
     const routeSrc = fs.readFileSync(path.resolve("client/app/api/[...path]/route.js"), "utf8");
     assert.ok(routeSrc.includes("waitForUpstreamReadyShared") && routeSrc.includes("54_000"), "Proxy route must share warmup and allow 54s budget");

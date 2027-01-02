@@ -1253,9 +1253,10 @@ export default function SettingsPage() {
                   className="w-[120px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
                 />
                 <select
+                  aria-label={t("staffRoleLabel", "Staff Role")}
                   value={newStaffRole}
                   onChange={(e) => setNewStaffRole(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  className="px-3 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
                 >
                   <option value="munim">{t("munimRoleOpt", "Staff")}</option>
                   <option value="owner">{t("coOwnerRoleOpt", "Co-Owner")}</option>
@@ -1689,21 +1690,26 @@ export default function SettingsPage() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="pointer-events-auto w-full max-w-lg bg-white dark:bg-slate-800 rounded-t-[32px] sm:rounded-2xl p-6 pb-10 sm:pb-6 shadow-2xl border-t sm:border border-slate-100 dark:border-slate-700/50 max-h-[90vh] overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+              className="pointer-events-auto w-full max-w-lg bg-white dark:bg-slate-800 rounded-t-[32px] sm:rounded-2xl shadow-2xl border-t sm:border border-slate-100 dark:border-slate-700/50 max-h-[88vh] flex flex-col overflow-hidden"
             >
-              <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-6" />
-              <div className="flex justify-between items-center mb-1">
-                <h3 className="text-lg font-bold text-slate-800 dark:text-white">{t("editShopDetails", "Edit Shop Details")}</h3>
-                <button 
-                  onClick={() => setIsEditingProfile(false)}
-                  className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-500 cursor-pointer border-0"
-                >
-                  <X size={16} />
-                </button>
+              <div className="px-6 pt-5 pb-3 shrink-0">
+                <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-5" />
+                <div className="flex justify-between items-center mb-1">
+                  <h3 className="text-lg font-bold text-slate-800 dark:text-white">{t("editShopDetails", "Edit Shop Details")}</h3>
+                  <button 
+                    onClick={() => setIsEditingProfile(false)}
+                    aria-label={t("close", "Close")}
+                    className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer border-0"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{S.editShopSub}</p>
               </div>
-              <p className="text-xs text-slate-500 mb-6 font-medium">{S.editShopSub}</p>
 
-              <div className="space-y-4 mb-6">
+              <div className="space-y-4 px-6 pb-4 overflow-y-auto flex-1 min-h-0">
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">{t("shopNameLabel", "Shop Name")}</label>
                   <input
@@ -1829,7 +1835,7 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="flex gap-3">
+              <div className="flex gap-3 px-6 pt-3 pb-8 sm:pb-5 border-t border-slate-100 dark:border-slate-700/60 bg-white dark:bg-slate-800 shrink-0">
                 <button
                   onClick={() => setIsEditingProfile(false)}
                   className="flex-1 py-3.5 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors bg-transparent"
