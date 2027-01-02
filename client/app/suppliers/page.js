@@ -751,7 +751,7 @@ export default function SuppliersPage() {
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-slate-500 dark:text-slate-400">{t("toPayTitle", "Net To Pay")}</p>
-                      <p className="text-xl font-bold text-red-600 tabular-nums">
+                      <p className={`text-xl font-bold tabular-nums ${Number(detail.supplier.totalPayable || 0) > 0 ? "text-red-600" : "text-[#2E5D2C]"}`}>
                         ₹{Number(detail.supplier.totalPayable || 0).toLocaleString("en-IN")}
                       </p>
                     </div>

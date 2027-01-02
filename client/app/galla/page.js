@@ -698,13 +698,13 @@ export default function GallaClosePage() {
             <button
               onClick={handleOpenDigest}
               disabled={digestBusy}
-              className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#2E5D2C] hover:bg-[#1B3B1A] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
             >
               <Share2 size={14} /> {digestBusy ? c.preparing : t("gallaCloseReport", "Evening WhatsApp Report")}
             </button>
             <button
               onClick={() => window.print()}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A1F44] hover:bg-[#0D3E7C] dark:bg-white text-white dark:text-[#0A1F44] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Printer size={14} /> {t("gallaPrint", "Print")}
             </button>
@@ -851,7 +851,7 @@ export default function GallaClosePage() {
                 />
                 <button
                   onClick={handleSaveSnapshot}
-                  className="w-full py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {savedNotice ? <CheckCircle2 size={15} /> : <Save size={15} />}
                   {savedNotice ? `${t("dailyCashDrawer", "Daily Cash")}: ${t("entrySaved", "Saved!")}` : `${t("save", "Save")} ${t("dailyCashDrawer", "Daily Cash")}`}

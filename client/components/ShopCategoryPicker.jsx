@@ -54,8 +54,8 @@ export default function ShopCategoryPicker({
   };
 
   const selectCls = compact
-    ? "w-full appearance-none bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-2 pl-3 pr-8 text-xs font-semibold text-slate-800 dark:text-white outline-none focus:border-[#1579E6] cursor-pointer"
-    : "w-full appearance-none bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-3 pl-3.5 pr-9 text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-[#1579E6] cursor-pointer";
+    ? "w-full min-h-[44px] appearance-none bg-[#F4F9FD] dark:bg-slate-700 border border-[#CBE2F5] dark:border-slate-600 rounded-xl py-2.5 pl-3 pr-9 text-xs font-semibold text-[#0A1F44] dark:text-white outline-none focus:border-[#1579E6] cursor-pointer"
+    : "w-full min-h-[44px] appearance-none bg-white dark:bg-slate-700 border border-[#CBE2F5] dark:border-slate-600 rounded-xl py-3 pl-3.5 pr-9 text-sm font-semibold text-[#0A1F44] dark:text-white outline-none focus:border-[#1579E6] cursor-pointer";
 
   const labelCls = compact
     ? "block text-[10px] font-bold text-slate-500 mb-1"
@@ -126,6 +126,7 @@ export default function ShopCategoryPicker({
               value={category}
               required={required}
               onChange={(e) => handleCategoryChange(e.target.value)}
+              style={{ WebkitAppearance: "none", MozAppearance: "none", appearance: "none", backgroundImage: "none" }}
               className={selectCls}
             >
               <option value="">{copy.selectCategory}</option>
@@ -153,6 +154,7 @@ export default function ShopCategoryPicker({
               required={required && Boolean(selectedCategory)}
               disabled={!selectedCategory}
               onChange={(e) => handleSubcategoryChange(e.target.value)}
+              style={{ WebkitAppearance: "none", MozAppearance: "none", appearance: "none", backgroundImage: "none" }}
               className={`${selectCls} disabled:opacity-60 disabled:cursor-not-allowed`}
             >
               <option value="">

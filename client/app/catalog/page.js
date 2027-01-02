@@ -1252,7 +1252,7 @@ export default function CatalogAndPlansPage() {
           <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl w-fit">
             <button
               onClick={() => setTab("catalog")}
-              className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
                 tab === "catalog" ? "bg-[#1579E6] text-white" : "text-slate-600"
               }`}
             >
@@ -1260,7 +1260,7 @@ export default function CatalogAndPlansPage() {
             </button>
             <button
               onClick={() => setTab("subscriptions")}
-              className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
                 tab === "subscriptions" ? "bg-[#1579E6] text-white" : "text-slate-600"
               }`}
             >
@@ -1283,7 +1283,7 @@ export default function CatalogAndPlansPage() {
         </div>
 
         {tab === "catalog" && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             {[
               { id: "all", label: `${c.all} (${items.length})` },
               { id: "expiring", label: `${c.expiringSoon} (${expiryStats.expiringSoon})` },
