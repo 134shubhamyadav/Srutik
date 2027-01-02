@@ -447,6 +447,10 @@ export default function SuppliersPage() {
   const handleCreateSupplier = async (e) => {
     e.preventDefault();
     if (!newSup.name.trim() || busy) return;
+    if (newSup.phone.trim() && !/^[6-9]\d{9}$/.test(newSup.phone.trim())) {
+      setFormError(t("errInvalidPhone10", "Enter a valid 10-digit Indian mobile number."));
+      return;
+    }
     setFormError("");
     setBusy(true);
     try {
@@ -470,6 +474,10 @@ export default function SuppliersPage() {
   const handleUpdateSupplier = async (e) => {
     e.preventDefault();
     if (!editingSup || !editingSup.name.trim() || busy) return;
+    if (editingSup.phone.trim() && !/^[6-9]\d{9}$/.test(editingSup.phone.trim())) {
+      setEditError(t("errInvalidPhone10", "Enter a valid 10-digit Indian mobile number."));
+      return;
+    }
     setEditError("");
     setBusy(true);
     try {
@@ -494,6 +502,35 @@ export default function SuppliersPage() {
     }
   };
 
+  const handleDeleteSupplier = async (sup) => {
+    if (!sup?._id || busy) return;
+    if (typeof window !== "undefined" && !window.confirm(t("confirmDeleteSupplier", `Delete supplier "${sup.name}" and its ledger entries?`))) {
+      return;
+    }
+    setEditError("");
+    setBusy(true);
+    try {
+      const res = await apiClient.deleteSupplier(sup._id);
+      if (res?.success) {
+        setEditingSup(null);
+        setSuppliers((prev) => prev.filter((s) => s._id !== sup._id));
+        if (selectedId === sup._id) {
+          setSelectedId(null);
+          setDetail(null);
+        }
+        setToast(t("supplierDeletedToast", "Supplier deleted."));
+        setTimeout(() => setToast(""), 2500);
+        await loadSuppliers();
+      } else {
+        setEditError(res?.message || L.errUpdate);
+      }
+    } catch (err) {
+      setEditError(err?.message || L.errUpdate);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddEntry = async (e) => {
     e.preventDefault();
     if (!selectedId || !Number(entryForm.amount) || busy) return;
@@ -509,6 +546,22 @@ export default function SuppliersPage() {
       };
       const res = await apiClient.addSupplierEntry(selectedId, payload);
       if (res?.success) {
+        const updatedSup = res.data?.supplier;
+        const createdEntry = res.data?.entry;
+        if (updatedSup) {
+          setSuppliers((prev) =>
+            prev.map((s) => (s._id === updatedSup._id ? { ...s, ...updatedSup } : s))
+          );
+          setDetail((prev) =>
+            prev && prev.supplier?._id === updatedSup._id
+              ? {
+                  ...prev,
+                  supplier: { ...prev.supplier, ...updatedSup },
+                  entries: createdEntry ? [createdEntry, ...(prev.entries || [])] : prev.entries,
+                }
+              : prev
+          );
+        }
         setEntryForm((prev) => ({ type: "purchase", amount: "", note: "", invoiceRef: "", paymentMode: prev.paymentMode || "cash" }));
         setToast(entryForm.type === "purchase" ? L.toastBillSaved : L.toastPaySaved);
         setTimeout(() => setToast(""), 2500);
@@ -545,7 +598,7 @@ export default function SuppliersPage() {
                 setFormError("");
                 setShowAdd(true);
               }}
-              className="px-3.5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <Plus size={15} /> {t("addSupplier", "Add Supplier")}
             </button>
@@ -682,9 +735,9 @@ export default function SuppliersPage() {
                             });
                           }}
                           aria-label="Edit supplier"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#1D4ED8] hover:bg-blue-50 dark:hover:bg-slate-800 cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] -my-2 rounded-xl text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Pencil size={14} />
+                          <Pencil size={16} />
                         </button>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
@@ -718,7 +771,7 @@ export default function SuppliersPage() {
                             : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                         }`}
                       >
-                        + {t("stockBillBtn", "Stock Bill")}
+                        {t("stockBillBtn", "+ Stock Bill")}
                       </button>
                       <button
                         type="button"
@@ -729,7 +782,7 @@ export default function SuppliersPage() {
                             : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                         }`}
                       >
-                        - {t("paymentGivenBtn", "Payment")}
+                        {t("paymentGivenBtn", "- Payment")}
                       </button>
                     </div>
 
@@ -919,6 +972,8 @@ export default function SuppliersPage() {
           className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <form
+            role="dialog"
+            aria-modal="true"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleUpdateSupplier}
             className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl"
@@ -970,13 +1025,23 @@ export default function SuppliersPage() {
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              {busy ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes")}
-            </button>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[44px] py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {busy ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleDeleteSupplier(editingSup)}
+                className="w-full min-h-[44px] py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {t("deleteSupplierBtn", "Delete Supplier")}
+              </button>
+            </div>
           </form>
         </div>
       )}

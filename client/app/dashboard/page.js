@@ -1994,7 +1994,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => router.push("/suppliers")}
-                className="h-9 px-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               >
                 {t.suppliers}
               </button>
@@ -3151,6 +3151,8 @@ export default function Dashboard() {
                 className="fixed inset-0 bg-slate-950 z-[80]"
               />
               <motion.div
+                role="dialog"
+                aria-modal="true"
                 initial={{ opacity: 0, scale: 0.96, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 12 }}

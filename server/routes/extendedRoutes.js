@@ -921,16 +921,32 @@ router.get("/reports/eod-digest", requireRole("owner"), requireOwnerUnlocked, as
   const udhaar = sumR((e) => e.type === "credit");
   const totalPending = customers.reduce((s, c) => s + Number(c.totalOwed || 0), 0);
   const totalPayable = suppliers.reduce((s, sp) => s + Number(sp.totalPayable || 0), 0);
+  const netBalance = totalPending - totalPayable;
+  const netLabel = `${netBalance >= 0 ? "+" : "-"}₹${Math.abs(netBalance).toLocaleString("en-IN")}`;
+  const isHindi = owner?.language === "hi";
+  const shopTitle = owner?.shopName || "Srutik Store";
 
-  const digestText = [
-    `*${owner?.shopName || "Srutik Store"}: Day Close Report (${targetDate} IST)*`,
-    `Cash Collected: ₹${(cash + sales).toLocaleString("en-IN")}`,
-    `UPI + Bank: ₹${(upi + bank).toLocaleString("en-IN")}`,
-    `Expenses: ₹${expense.toLocaleString("en-IN")}`,
-    `Udhaar Given: ₹${udhaar.toLocaleString("en-IN")}`,
-    `Total Receivable: ₹${totalPending.toLocaleString("en-IN")}`,
-    `Total Payable: ₹${totalPayable.toLocaleString("en-IN")}`,
-  ].join("\n");
+  const digestText = isHindi
+    ? [
+        `*${shopTitle}: दुकान बंद रिपोर्ट (${targetDate} IST)*`,
+        `नकद वसूली: ₹${(cash + sales).toLocaleString("en-IN")}`,
+        `UPI + बैंक: ₹${(upi + bank).toLocaleString("en-IN")}`,
+        `खर्च: ₹${expense.toLocaleString("en-IN")}`,
+        `उधार दिया: ₹${udhaar.toLocaleString("en-IN")}`,
+        `कुल लेना है (ग्राहक): ₹${totalPending.toLocaleString("en-IN")}`,
+        `कुल देना है (व्यापारी): ₹${totalPayable.toLocaleString("en-IN")}`,
+        `शुद्ध दुकान बैलेंस: ${netLabel}`,
+      ].join("\n")
+    : [
+        `*${shopTitle}: Day Close Report (${targetDate} IST)*`,
+        `Cash Collected: ₹${(cash + sales).toLocaleString("en-IN")}`,
+        `UPI + Bank: ₹${(upi + bank).toLocaleString("en-IN")}`,
+        `Expenses: ₹${expense.toLocaleString("en-IN")}`,
+        `Udhaar Given: ₹${udhaar.toLocaleString("en-IN")}`,
+        `Total Receivable: ₹${totalPending.toLocaleString("en-IN")}`,
+        `Total Payable: ₹${totalPayable.toLocaleString("en-IN")}`,
+        `Net Shop Balance: ${netLabel}`,
+      ].join("\n");
 
   res.json({
     success: true,
@@ -939,7 +955,7 @@ router.get("/reports/eod-digest", requireRole("owner"), requireOwnerUnlocked, as
       digestText,
       message: digestText,
       whatsappUrl: generateWhatsAppLink(owner?.phone, digestText),
-      stats: { cash, upi, bank, sales, expense, udhaar, totalPending, totalPayable },
+      stats: { cash, upi, bank, sales, expense, udhaar, totalPending, totalPayable, netBalance },
     },
   });
 }));
