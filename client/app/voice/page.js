@@ -349,6 +349,7 @@ export default function VoicePage() {
 
   // Batch multi-entry review state
   const [batchItems, setBatchItems] = useState([]);
+  const [batchSummary, setBatchSummary] = useState("");
   const [savingBatch, setSavingBatch] = useState(false);
   const [batchError, setBatchError] = useState("");
 
@@ -495,6 +496,7 @@ export default function VoicePage() {
         setProgress(100);
 
         if (multiItems) {
+          setBatchSummary(res?.data?.netSummary || "");
           setBatchItems(
             multiItems.map((item, idx) => {
               const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item.type)
@@ -522,6 +524,7 @@ export default function VoicePage() {
           return;
         }
 
+        setBatchSummary("");
         setBatchItems([]);
         const isSupplierIntent = Boolean(
           resultData.isSupplierIntent ||
@@ -1087,6 +1090,12 @@ export default function VoicePage() {
               <span className="text-[11px] font-semibold text-slate-500">{uiT("voiceEditBeforeSave", "Edit before saving")}</span>
             </div>
 
+            {batchSummary && (
+              <div className="text-xs font-bold text-[#1D4ED8] bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 rounded-xl px-3 py-2">
+                {batchSummary}
+              </div>
+            )}
+
             {batchError && (
               <div className="text-xs font-semibold text-rose-600 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2">
                 {batchError}
@@ -1395,6 +1404,19 @@ export default function VoicePage() {
                   />
                 </div>
               )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {uiT("noteOptional", "Note / Reason (Optional)")}
+              </label>
+              <input
+                type="text"
+                value={parsed.note || ""}
+                onChange={(e) => setParsed((p) => ({ ...p, note: e.target.value }))}
+                placeholder={uiT("notePlaceholder", "e.g. Shadi ke liye, weekly kirana...")}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+              />
             </div>
 
             <div className="flex gap-2.5 pt-1">

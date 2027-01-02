@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mic, X, Send, Sparkles, ArrowRight, Volume2, VolumeX, Square } from "lucide-react";
+import { Mic, X, Send, Sparkles, ArrowRight, Volume2, VolumeX, Square, CheckCircle2, XCircle, Loader2, Layers } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { enqueueOfflineEntry } from "@/lib/offlineQueue";
 import {
@@ -86,6 +86,8 @@ export default function SrutikAssistant({
   const [reply, setReply] = useState(null);
   const [voiceParsed, setVoiceParsed] = useState(null);
   const [receipt, setReceipt] = useState(null);
+  const [multiReceipts, setMultiReceipts] = useState([]);
+  const [multiSummary, setMultiSummary] = useState("");
   const [receiptSaving, setReceiptSaving] = useState(false);
   const [receiptCancelling, setReceiptCancelling] = useState(false);
   const [receiptError, setReceiptError] = useState("");
@@ -689,8 +691,131 @@ export default function SrutikAssistant({
     }
   };
 
+  const handleConfirmSaveMultiReceipts = async () => {
+    if (!multiReceipts.length || multiReceipts[0]?.stage !== "preview" || receiptSaving) return;
+    const copy = getReceiptCopy(activeLang);
+    for (let i = 0; i < multiReceipts.length; i += 1) {
+      const it = multiReceipts[i];
+      const isCb = it.type === "cashbook_in" || it.type === "cashbook_out";
+      if (!Number(it.amount) || Number(it.amount) <= 0) {
+        setReceiptError(`Receipt #${i + 1}: Please enter a valid positive amount.`);
+        return;
+      }
+      if (!isCb && !String(it.customerName || "").trim()) {
+        setReceiptError(`Receipt #${i + 1}: Please enter a customer name.`);
+        return;
+      }
+    }
+
+    const payloadEntries = multiReceipts.map((it) => {
+      const isCb = it.type === "cashbook_in" || it.type === "cashbook_out";
+      const party = isCb ? (it.customerName || "").trim() || "Cash Entry" : (it.customerName || "").trim();
+      return {
+        customerName: isCb ? undefined : party,
+        amount: Number(it.amount),
+        type: it.type,
+        paymentMode: it.type === "credit" ? null : it.paymentMode || "cash",
+        paymentMethod: it.type === "credit" ? "cash" : it.paymentMode || "cash",
+        transactionDate: it.transactionDate || null,
+        dueDate: it.type === "payment" ? null : it.dueDate || null,
+        note: it.note?.trim() || `${it.type} entry`,
+        status: it.type === "credit" ? "pending" : "paid",
+        needsClarification: false,
+      };
+    });
+
+    setReceiptSaving(true);
+    setReceiptError("");
+    const totalAmtText = payloadEntries.reduce((s, x) => s + x.amount, 0).toLocaleString("en-IN");
+    const firstParty = multiReceipts[0]?.customerName || "Customer";
+
+    try {
+      const res = await apiClient.createEntriesBatch(payloadEntries);
+      if (res?.success) {
+        const savedList = res.data?.items || res.data?.entries || [];
+        const msg =
+          multiSummary ||
+          copy.savedMsg(firstParty, totalAmtText);
+        setMultiReceipts((prev) =>
+          prev.map((it, idx) => ({
+            ...it,
+            stage: "saved",
+            entryId: savedList[idx]?.entry?._id || savedList[idx]?._id || null,
+            receiptId: savedList[idx]?.receipt?.receiptId || `BATCH-${idx + 1}`,
+            queuedOffline: false,
+            timestamp: formatISTNow(),
+          }))
+        );
+        setReply({
+          intent: "receipt_saved",
+          language: activeLang,
+          answer: msg,
+          highlights: [],
+          actions: [{ label: t("assistantOpenLedger", "View Full Ledger"), href: "/history" }],
+        });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("srutik:ledger-updated"));
+        }
+        say(msg, activeLang);
+      } else {
+        setReceiptError(res?.message || copy.saveErrorMsg());
+        say(copy.saveErrorMsg(), activeLang);
+      }
+    } catch (err) {
+      if (err?.isNetworkError) {
+        payloadEntries.forEach((p) =>
+          enqueueOfflineEntry({
+            ...p,
+            voiceTranscript: input || "Voice multi-receipt",
+          })
+        );
+        const msg = copy.savedOfflineMsg(firstParty, totalAmtText);
+        setMultiReceipts((prev) =>
+          prev.map((it) => ({
+            ...it,
+            stage: "saved",
+            receiptId: "OFFLINE",
+            queuedOffline: true,
+            timestamp: formatISTNow(),
+          }))
+        );
+        setReply({
+          intent: "receipt_saved_offline",
+          language: activeLang,
+          answer: msg,
+          highlights: [],
+          actions: [],
+        });
+        say(msg, activeLang);
+      } else {
+        setReceiptError(err?.message || copy.saveErrorMsg());
+        say(copy.saveErrorMsg(), activeLang);
+      }
+    } finally {
+      setReceiptSaving(false);
+    }
+  };
+
+  const handleCancelMultiReceipts = () => {
+    const copy = getReceiptCopy(activeLang);
+    const msg = copy.previewCancelledMsg();
+    setMultiReceipts((prev) => prev.map((it) => ({ ...it, stage: "cancelled" })));
+    setVoiceParsed(null);
+    setReceiptError("");
+    setReply({
+      intent: "receipt_cancelled",
+      language: activeLang,
+      answer: msg,
+      highlights: [],
+      actions: [],
+    });
+    say(msg, activeLang);
+  };
+
   const handleResetReceiptFlow = () => {
     setReceipt(null);
+    setMultiReceipts([]);
+    setMultiSummary("");
     setVoiceParsed(null);
     setReceiptError("");
     setReply(null);
@@ -703,6 +828,18 @@ export default function SrutikAssistant({
     if (!q || loading) return;
 
     // Hands-free voice confirm/cancel shortcuts when a receipt is active
+    if (multiReceipts.length > 0 && multiReceipts[0]?.stage === "preview") {
+      if (CONFIRM_CMD_RE.test(q)) {
+        setInput("");
+        await handleConfirmSaveMultiReceipts();
+        return;
+      }
+      if (CANCEL_CMD_RE.test(q)) {
+        setInput("");
+        handleCancelMultiReceipts();
+        return;
+      }
+    }
     if (receipt?.stage === "preview") {
       if (CONFIRM_CMD_RE.test(q)) {
         setInput("");
@@ -732,6 +869,8 @@ export default function SrutikAssistant({
       if (quickQuery) {
         const aiRes = await apiClient.askSrutikAI(q, useLang).catch(() => null);
         setReceipt(null);
+        setMultiReceipts([]);
+        setMultiSummary("");
         if (aiRes?.success && aiRes.data) {
           setVoiceParsed(null);
           setReply(aiRes.data);
@@ -743,6 +882,54 @@ export default function SrutikAssistant({
       const voiceRes = await apiClient.parseVoice(q, useLang).catch(() => null);
       const parsed = voiceRes?.success ? voiceRes.data : null;
       const looksLikeQuery = Boolean(parsed?.isQuery);
+
+      // Show Multi-Receipt Preview immediately for compound transactions (e.g. deduction / installments)
+      if (!looksLikeQuery && parsed?.isMultiEntry && Array.isArray(parsed.items) && parsed.items.length >= 2) {
+        const replyLang = useLang;
+        const langPack = UI_TRANSLATIONS[replyLang] || {};
+        const nowStr = formatISTNow();
+        const drafts = parsed.items.map((it, idx) => {
+          const itemType = it.type || "credit";
+          const isCb = itemType === "cashbook_in" || itemType === "cashbook_out";
+          return {
+            id: `mr-${Date.now()}-${idx}`,
+            stage: "preview",
+            customerName: it.customerName || (isCb ? langPack.cashbook || "Cash Entry" : parsed.customerName || ""),
+            amount: Number(it.amount || 0),
+            type: itemType,
+            paymentMode: it.paymentMode || null,
+            transactionDate: it.transactionDate || parsed.transactionDate || null,
+            dueDate: itemType === "payment" ? null : it.dueDate || parsed.dueDate || null,
+            note: it.note || "",
+            raw: it.raw || q,
+            entryId: null,
+            receiptId: null,
+            queuedOffline: false,
+            timestamp: nowStr,
+          };
+        });
+        const validDrafts = drafts.filter((d) => d.amount > 0);
+        if (validDrafts.length >= 2) {
+          const summaryTxt = parsed.netSummary || `${validDrafts.length} receipts ready`;
+          const previewMsg =
+            replyLang === "hi"
+              ? `${validDrafts.length} रसीद प्रीव्यू तैयार हैं (${summaryTxt})। सेव करने के लिए "कन्फर्म" दबाएँ।`
+              : `${validDrafts.length} receipt previews ready (${summaryTxt}). Tap Confirm All to save.`;
+          setVoiceParsed(parsed);
+          setReceipt(null);
+          setMultiReceipts(validDrafts);
+          setMultiSummary(parsed.netSummary || "");
+          setReply({
+            intent: "receipt_preview",
+            language: replyLang,
+            answer: previewMsg,
+            highlights: [],
+            actions: [],
+          });
+          say(previewMsg, replyLang);
+          return;
+        }
+      }
 
       // Show Preview Receipt immediately from parseVoice without blocking on askSrutikAI
       if (!looksLikeQuery && !parsed?.isMultiEntry && !parsed?.isSupplierIntent && parsed?.amount > 0) {
@@ -774,11 +961,14 @@ export default function SrutikAssistant({
         const localizedNote = rawHasNonAscii && noteLooksEnglishOnly ? q : parsed.note || q;
 
         setVoiceParsed(parsed);
+        setMultiReceipts([]);
+        setMultiSummary("");
         setReceipt({
           stage: "preview",
           customerName: partyName,
           amount: Number(parsed.amount),
           type,
+          paymentMode: type === "credit" ? null : parsed.paymentMode || null,
           transactionDate: parsed.transactionDate || null,
           dueDate: type === "payment" ? null : parsed.dueDate || null,
           note: localizedNote,
@@ -805,6 +995,8 @@ export default function SrutikAssistant({
 
       // Show standard Srutik AI reply (or off-topic refusal)
       setReceipt(null);
+      setMultiReceipts([]);
+      setMultiSummary("");
       if (aiRes?.success && aiRes.data) {
         setReply(aiRes.data);
         if (isOffTopic || looksLikeQuery) {
@@ -1000,7 +1192,7 @@ export default function SrutikAssistant({
                 )}
 
                 {/* Localized Quick Chips (hidden when previewing/showing receipt to keep focus clear) */}
-                {!receipt && (
+                {!receipt && multiReceipts.length === 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {quickChips.map((chip) => (
                       <button
@@ -1072,7 +1264,7 @@ export default function SrutikAssistant({
                     )}
 
                     {/* Standard navigation / supplier action buttons (when no receipt card handles saving) */}
-                    {!receipt && (
+                    {!receipt && multiReceipts.length === 0 && (
                       <div className="flex flex-wrap gap-2 pt-1">
                         {!reply.offTopic && voiceParsed?.isSupplierIntent && voiceParsed?.amount > 0 && (
                           <button
@@ -1098,6 +1290,80 @@ export default function SrutikAssistant({
                       </div>
                     )}
                   </motion.div>
+                )}
+
+                {/* Multi-Receipt Compound Flow (deductions, balance cuts, split installments) */}
+                {!loading && multiReceipts.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8] min-w-0">
+                        <Layers size={14} className="shrink-0" />
+                        <span className="truncate">
+                          {multiSummary || `${multiReceipts.length} Receipts`}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold text-slate-600 shrink-0 tabular-nums">
+                        {multiReceipts.length}x
+                      </span>
+                    </div>
+
+                    {multiReceipts.map((item, idx) => (
+                      <AssistantReceiptCard
+                        key={item.id}
+                        receipt={item}
+                        shopName={shopName}
+                        compactMulti={true}
+                        indexLabel={`#${idx + 1}`}
+                        onRemoveDraft={
+                          multiReceipts.length > 1 && item.stage === "preview"
+                            ? () => setMultiReceipts((prev) => prev.filter((x) => x.id !== item.id))
+                            : null
+                        }
+                        onUpdateDraft={(patch) =>
+                          setMultiReceipts((prev) =>
+                            prev.map((x) => (x.id === item.id ? { ...x, ...patch } : x))
+                          )
+                        }
+                        onDone={handleResetReceiptFlow}
+                      />
+                    ))}
+
+                    {receiptError && (
+                      <p className="text-xs font-medium text-red-600 px-1">{receiptError}</p>
+                    )}
+
+                    {multiReceipts[0]?.stage === "preview" ? (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={receiptSaving}
+                          onClick={handleConfirmSaveMultiReceipts}
+                          className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {receiptSaving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={15} />}
+                          {receiptSaving
+                            ? t("assistantSaving", "Saving...")
+                            : `${t("assistantConfirmSave", "Confirm & Save")} (${multiReceipts.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={receiptSaving}
+                          onClick={handleCancelMultiReceipts}
+                          className="h-10 px-3.5 rounded-xl bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <XCircle size={14} /> {t("cancel", "Cancel")}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleResetReceiptFlow}
+                        className="w-full h-10 px-4 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {t("assistantDone", "Done")}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {/* Interactive Preview Receipt → Official Saved Receipt → Cancelled Card */}
@@ -1144,7 +1410,9 @@ export default function SrutikAssistant({
                         name: receipt.customerName || "",
                         amount: String(receipt.amount || ""),
                         type: receipt.type || "credit",
+                        transactionDate: receipt.transactionDate || "",
                         dueDate: receipt.dueDate || "",
+                        note: receipt.note || "",
                         transcript: receipt.raw || input,
                       }).toString();
                       router.push(`/confirm?${qs}`);

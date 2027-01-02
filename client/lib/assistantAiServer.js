@@ -58,58 +58,153 @@ function buildVoicePrompt(text) {
   const today = toISTDateKey(now);
   const tomorrow = addDaysIST(1, now);
   const dayAfter = addDaysIST(2, now);
+  const threeDays = addDaysIST(3, now);
+  const nextWeek = addDaysIST(7, now);
   const yesterday = addDaysIST(-1, now);
   const dayBefore = addDaysIST(-2, now);
   return `You are a structured transaction extractor for an Indian shopkeeper digital khata app.
 Today's IST date is: ${today}
 Tomorrow's IST date is: ${tomorrow}
 Day after tomorrow's IST date is: ${dayAfter}
+Three days later (tarso) IST date is: ${threeDays}
+Next week IST date is: ${nextWeek}
 Yesterday's IST date is: ${yesterday}
 Extract JSON ONLY (no markdown):
 {
   "customerName": "<clean person/customer name in the same script WITHOUT ne/ko/la/ka/ki/ke/ji/kadun suffixes, or null>",
   "amount": <positive number in rupees or null if not stated>,
   "type": "<credit | payment | cashbook_in | cashbook_out | null>",
-  "paymentMode": "<cash | upi | bank | null>",
+  "paymentMode": "<cash | upi | bank | other | null>",
   "transactionDate": "<YYYY-MM-DD in IST or null>",
   "dueDate": "<YYYY-MM-DD in IST or null>",
-  "note": "<brief factual description in the same script/language as the transcript, or null>",
+  "note": "<purpose/item reason or brief factual description in the same script/language as the transcript, or null>",
   "isQuery": <boolean>,
+  "isMultiEntry": <boolean>,
+  "netRemaining": <number or null>,
+  "netSummary": "<short breakdown summary if compound/multi-receipt, or null>",
+  "items": [
+    {
+      "customerName": "<string or null>",
+      "amount": <number>,
+      "type": "<credit | payment | cashbook_in | cashbook_out>",
+      "paymentMode": "<cash | upi | bank | other | null>",
+      "transactionDate": "<YYYY-MM-DD in IST>",
+      "dueDate": "<YYYY-MM-DD in IST or null>",
+      "note": "<string or null>"
+    }
+  ],
   "needsClarification": <boolean>,
   "confidence": <0.0 to 1.0>
 }
 Rules:
-- If the transcript is a question, GST/percentage tax calculation, balance inquiry, or summary query ("3000 par 18% GST kitna hoga", "aaj ka galla batao"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "needsClarification": true.
-- Never put generic placeholders like "customer", "ग्राहक", "unknown", or verbs in "customerName". Extract the actual person's name carefully.
+- If the transcript is a question, GST/percentage tax calculation, balance inquiry, or summary query ("3000 par 18% GST kitna hoga", "aaj ka galla batao"), set "isQuery": true, "amount": null, "type": null, "customerName": null, "items": [], "needsClarification": true.
+- Never put generic placeholders like "customer", "ग्राहक", "unknown", "shadi", or verbs in "customerName". Extract the actual person's name carefully.
+- CRITICAL for Purpose/Reason: If a reason/event/item is stated (e.g. "sunil ne Shadi ke liye 10000 ka udhar liya", "Ramesh ne dawai ke liye 500 liye"), set "customerName": "Sunil", "amount": 10000, "type": "credit", and preserve the purpose in "note" (e.g. "Shadi ke liye"). NEVER put purpose words like "Shadi" in customerName!
 - CRITICAL for Hindi/Indian speech WITHOUT "ne" or "ko": Shopkeepers often speak the customer name directly at the start before the amount or verb! Examples:
   * "आयुष्मान ₹2000 लिया है परसों वापस देने वाला है" -> customerName: "आयुष्मान", amount: 2000, type: "credit", transactionDate: "${today}", dueDate: "${dayAfter}", needsClarification: false
+  * "सुनील ने ₹4000 लिया है परसों वापस देगा" -> customerName: "सुनील", amount: 4000, type: "credit", transactionDate: "${today}", dueDate: "${dayAfter}", needsClarification: false
   * "सुरेश 500 उधार ले गया" -> customerName: "सुरेश", amount: 500, type: "credit"
   * "राहुल ₹300 वापस दिया" -> customerName: "राहुल", amount: 300, type: "payment"
-  * Even if speech dictation cuts off slightly at the end (e.g. "आयुष्मान ₹2000 लिया है परसों वापस देने वाल"), extract customerName "आयुष्मान", amount 2000, type "credit", dueDate "${dayAfter}".
+- CRITICAL for Compound / Multi-Receipt PnC sentences: When ONE sentence includes balance deductions, part cash/UPI + remaining credit, installments, or multiple people, set "isMultiEntry": true and populate "items": [...]:
+  * Prior balance cut / adjustment ("sunil ne 4000 ka udhar liya jisme uske phele ke 1000 ka balance cut gaya toh baki udhar 3000"):
+    set "isMultiEntry": true, "netRemaining": 3000, "netSummary": "₹4,000 − ₹1,000 = ₹3,000", "items": [
+      { "customerName": "Sunil", "amount": 4000, "type": "credit", "note": "नया उधार (₹4,000)" },
+      { "customerName": "Sunil", "amount": 1000, "type": "payment", "paymentMode": "other", "note": "पिछला ₹1,000 बैलेंस कटौती · शेष उधार ₹3,000" }
+    ].
+  * Partial cash/UPI + remaining credit ("Sunil ne 5000 ka saman liya 2000 UPI diya baki 3000 udhaar"):
+    set "isMultiEntry": true, "netRemaining": 3000, "netSummary": "₹5,000 − ₹2,000 = ₹3,000", "items": [
+      { "customerName": "Sunil", "amount": 5000, "type": "credit", "note": "कुल बिल / सामान (₹5,000)" },
+      { "customerName": "Sunil", "amount": 2000, "type": "payment", "paymentMode": "upi", "note": "तुरंत UPI भुगतान · शेष उधार ₹3,000" }
+    ].
+  * Old pending + new addition ("Sunil ka purana 1000 tha aaj 2000 liya total 3000"): output ONLY 1 entry for the new 2000 credit.
 - Keep "note" in the SAME language/script as the transcript.
 - "X ne Y diya/diye/wapas diya/wapas diye/wapas kiye/jama kiye" or "X gave/paid/sent/returned me Y" -> payment received from X ("payment").
-- "X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X लिया है ... वापस देने वाला है" -> credit given to X ("credit").
-- Future promise like "X will give/pay/return me Y tomorrow", "X will give me day after tomorrow", or "X लिया है परसों वापस देने वाला है" -> "credit" with transactionDate ${today} and dueDate ${tomorrow} (or ${dayAfter} for day after tomorrow).
+- "X ko Y diye/udhaar diya" or "I gave X Y" or "X ne Y ka udhaar liya" or "X लिया है ... वापस देगा/देने वाला है" -> credit given to X ("credit").
+- Future promise like "X will give/pay/return me Y tomorrow", "X kal/parso dega", or "X लिया है परसों वापस देगा" -> "credit" with transactionDate ${today} and dueDate ${tomorrow} (or ${dayAfter} for parso/परसों).
 - "kal" with past verb or "yesterday" -> transactionDate ${yesterday} (dueDate: null); "day before yesterday" or past "parso" -> transactionDate ${dayBefore} (dueDate: null).
-- "kal" with future promise or "tomorrow" -> dueDate ${tomorrow}; "day after tomorrow" or future "parso" -> dueDate ${dayAfter}.
-- "X din baad" / "चार दिन बाद" -> add X days to ${today}.
+- "kal" with future promise or "tomorrow" -> dueDate ${tomorrow}; "day after tomorrow" or future "parso" -> dueDate ${dayAfter}; "tarso" -> ${threeDays}; "X din baad" -> add X days to ${today}.
 Transcript: "${String(text).replace(/"/g, '\\"')}"`;
+}
+
+function normalizeVoiceSubItem(item, rawText, defaultTxDate) {
+  if (!item || typeof item !== "object") return null;
+  const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
+  const type = validTypes.includes(item.type) ? item.type : null;
+  const isCashbook = type === "cashbook_in" || type === "cashbook_out";
+  let amount = item.amount;
+  if (typeof amount === "string") amount = parseFloat(amount.replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const customerName = isCashbook ? null : sanitizeCustomerName(item.customerName);
+  if (!type || (!isCashbook && !customerName)) return null;
+  const validModes = ["cash", "upi", "bank", "other"];
+  const paymentMode =
+    type === "payment" || isCashbook
+      ? validModes.includes(item.paymentMode)
+        ? item.paymentMode
+        : "cash"
+      : null;
+  const rawTxDate = item.transactionDate ? String(item.transactionDate).trim() : "";
+  const rawDueDate = item.dueDate ? String(item.dueDate).trim() : "";
+  return {
+    customerName,
+    amount: Math.round(amount * 100) / 100,
+    type,
+    paymentMode,
+    isCashbook,
+    transactionDate: /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : defaultTxDate,
+    dueDate: type === "payment" ? null : /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate) ? rawDueDate : null,
+    note: item.note ? String(item.note).trim().slice(0, 500) : null,
+    needsClarification: false,
+    confidence: 0.9,
+    raw: rawText,
+  };
 }
 
 function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
   if (!parsed || typeof parsed !== "object") return null;
+  const todayKey = toISTDateKey(new Date());
   if (parsed.isQuery) {
     return {
       customerName: null,
       amount: null,
       type: null,
       paymentMode: null,
-      transactionDate: toISTDateKey(new Date()),
+      transactionDate: todayKey,
       dueDate: null,
       note: null,
       isCashbook: false,
       isSupplierIntent: false,
       isQuery: true,
+      isMultiEntry: false,
+      items: [],
+      needsClarification: true,
+      confidence: 0.9,
+      source,
+      raw: rawText,
+    };
+  }
+
+  const normalizedItems = Array.isArray(parsed.items)
+    ? parsed.items.map((it) => normalizeVoiceSubItem(it, rawText, todayKey)).filter(Boolean)
+    : [];
+  if (normalizedItems.length >= 2) {
+    const lead = normalizedItems[0];
+    return {
+      customerName: lead.customerName,
+      amount: lead.amount,
+      type: lead.type,
+      paymentMode: lead.paymentMode,
+      transactionDate: lead.transactionDate,
+      dueDate: lead.dueDate,
+      note: parsed.netSummary ? String(parsed.netSummary).trim() : lead.note,
+      isCashbook: lead.isCashbook,
+      isSupplierIntent: false,
+      isQuery: false,
+      isMultiEntry: true,
+      items: normalizedItems.map((it) => ({ ...it, source })),
+      netRemaining:
+        Number(parsed.netRemaining) > 0 ? Math.round(Number(parsed.netRemaining) * 100) / 100 : null,
+      netSummary: parsed.netSummary ? String(parsed.netSummary).trim() : null,
       needsClarification: true,
       confidence: 0.9,
       source,
@@ -125,7 +220,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
   if (!Number.isFinite(amount) || amount <= 0) amount = null;
 
   const customerName = isCashbook ? null : sanitizeCustomerName(parsed.customerName);
-  const validModes = ["cash", "upi", "bank"];
+  const validModes = ["cash", "upi", "bank", "other"];
   const paymentMode =
     type === "payment" || isCashbook
       ? validModes.includes(parsed.paymentMode)
@@ -143,7 +238,7 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
 
   const rawTxDate = parsed.transactionDate ? String(parsed.transactionDate).trim() : "";
   const rawDueDate = parsed.dueDate ? String(parsed.dueDate).trim() : "";
-  const validTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : toISTDateKey(new Date());
+  const validTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate) ? rawTxDate : todayKey;
   const validDueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate) ? rawDueDate : null;
 
   return {
@@ -157,6 +252,8 @@ function normalizeVoiceAiOutput(parsed, rawText, source, userId) {
     isCashbook,
     isSupplierIntent,
     isQuery: false,
+    isMultiEntry: Boolean(parsed.isMultiEntry),
+    items: [],
     needsClarification: Boolean(parsed.needsClarification || amount === null || !type || (!isCashbook && !customerName)),
     confidence:
       typeof parsed.confidence === "number"
@@ -196,6 +293,7 @@ function isCompleteVoiceAiResult(res) {
   return Boolean(
     res &&
       (res.isQuery ||
+        (res.isMultiEntry && Array.isArray(res.items) && res.items.length >= 2) ||
         (Number(res.amount) > 0 &&
           ["credit", "payment", "cashbook_in", "cashbook_out"].includes(res.type) &&
           (res.isCashbook || Boolean(sanitizeCustomerName(res.customerName)))))
@@ -206,6 +304,44 @@ function mergeVoiceFallback(primary, secondary) {
   if (!primary) return secondary;
   if (!secondary) return primary;
   if (primary.isQuery) return primary;
+
+  const primaryItems = Array.isArray(primary.items) && primary.items.length >= 2 ? primary.items : null;
+  const secondaryItems = Array.isArray(secondary.items) && secondary.items.length >= 2 ? secondary.items : null;
+  const mergedItems = primaryItems || secondaryItems;
+  if (mergedItems) {
+    const filledItems = mergedItems.map((it, idx) => {
+      const fb = secondaryItems?.[idx] || secondary;
+      const itType = it.type || fb?.type || null;
+      return {
+        ...it,
+        customerName:
+          itType === "cashbook_in" || itType === "cashbook_out"
+            ? null
+            : sanitizeCustomerName(it.customerName) || sanitizeCustomerName(fb?.customerName) || null,
+        dueDate: itType === "payment" ? null : it.dueDate || (idx === 0 ? secondary.dueDate : fb?.dueDate) || null,
+        transactionDate: it.transactionDate || secondary.transactionDate || toISTDateKey(new Date()),
+      };
+    });
+    const lead = filledItems[0];
+    return {
+      ...secondary,
+      ...primary,
+      customerName: lead.customerName,
+      amount: lead.amount,
+      type: lead.type,
+      paymentMode: lead.paymentMode,
+      isCashbook: lead.isCashbook,
+      isMultiEntry: true,
+      items: filledItems,
+      netRemaining: primary.netRemaining ?? secondary.netRemaining ?? null,
+      netSummary: primary.netSummary || secondary.netSummary || null,
+      transactionDate: lead.transactionDate,
+      dueDate: lead.dueDate,
+      note: primary.netSummary || secondary.netSummary || primary.note || secondary.note,
+      needsClarification: true,
+    };
+  }
+
   const mergedType = primary.type || secondary.type || null;
   const isCashbook = mergedType === "cashbook_in" || mergedType === "cashbook_out";
   const mergedAmount = Number(primary.amount) > 0 ? primary.amount : Number(secondary.amount) > 0 ? secondary.amount : null;
@@ -213,6 +349,12 @@ function mergeVoiceFallback(primary, secondary) {
     ? null
     : sanitizeCustomerName(primary.customerName) || sanitizeCustomerName(secondary.customerName) || null;
   const mergedDue = mergedType === "payment" ? null : primary.dueDate || secondary.dueDate || null;
+  const genericNotes = new Set(["credit entry", "payment received", "credit", "payment", ""]);
+  const primaryNoteClean = String(primary.note || "").trim();
+  const mergedNote =
+    !primaryNoteClean || genericNotes.has(primaryNoteClean.toLowerCase())
+      ? secondary.note || primary.note || null
+      : primary.note;
   const needsClarification = Boolean(
     primary.isMultiEntry ||
       secondary.isMultiEntry ||
@@ -229,6 +371,7 @@ function mergeVoiceFallback(primary, secondary) {
     isCashbook,
     transactionDate: primary.transactionDate || secondary.transactionDate || toISTDateKey(new Date()),
     dueDate: mergedDue,
+    note: mergedNote,
     needsClarification,
   };
 }

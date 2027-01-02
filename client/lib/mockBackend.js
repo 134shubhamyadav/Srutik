@@ -544,20 +544,25 @@ const NAME_STOPWORDS = new Set([
   "i", "me", "my", "he", "she", "we", "they", "you", "him", "her", "us", "our", "your", "them",
   "back", "rupees", "rupee", "rs", "inr", "bucks", "money", "cash",
   "credit", "payment", "udhar", "udhaar", "aadhar", "loan",
-  "aaj", "kal", "parso", "parson", "parsoo", "today", "tomorrow", "yesterday", "pichle", "agle",
+  "aaj", "kal", "parso", "parson", "parsoo", "tarso", "tarson", "narso", "today", "tomorrow", "yesterday", "pichle", "agle",
   "din", "days", "day", "week", "month", "ago", "later", "after", "before",
   "of", "on", "at", "in", "to", "for", "from", "by", "and", "or", "the", "a", "an", "with",
   "so", "like", "ok", "okay", "please", "hello", "hey", "sir", "madam", "person", "customer", "someone", "somebody", "some", "that", "this", "these", "those",
   "took", "takes", "take", "give", "gave", "given", "pay", "paid", "return", "returned", "send", "sent", "got", "will", "would", "going", "need", "needs", "has",
   "have", "had", "is", "are", "was", "were", "owes", "borrow", "borrowed", "lent", "expense", "income", "sales",
+  "shadi", "shaadi", "wedding", "dawai", "medicine", "rashan", "ration", "fees", "fee", "bijli", "saman", "maal",
+  "jisme", "usme", "toh", "to", "phir", "fir", "phele", "pehle", "pahle", "cut", "kat", "adjust", "discount", "chhut", "liye", "waste",
+  "somvar", "mangalvar", "budhvar", "guruvar", "shukravar", "shanivar", "ravivar",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
   "main", "maine", "mene", "mujhe", "mujhse", "mera", "meri",
-  "vah", "vo", "wo", "usne", "uska", "unka", "unhe",
+  "vah", "vo", "wo", "usne", "uske", "uska", "unka", "unhe",
   "mi", "tumi", "tyane", "tila", "aami", "amhi", "aaple", "yah", "ye",
   "aaya", "aale", "diya", "diye", "mila", "ji", "bhai", "saheb",
   "ek", "do", "teen", "char", "chaar", "paanch", "panch", "chhe", "saat", "aath", "nau", "das",
   "sau", "hazaar", "hazar", "hajaar", "lakh", "crore", "hundred", "thousand",
   "one", "two", "three", "four", "five", "paise", "paisa", "amount", "total", "balance", "baaki", "baki",
-  "आज", "कल", "परसों", "परसो", "अभी", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
+  "आज", "कल", "परसों", "परसो", "तरसों", "नरसों", "अभी", "उधार", "पैसे", "रुपये", "रुपए", "रुपया", "खर्च", "खर्चा", "चाय", "दूध", "किराया", "बिक्री", "गल्ला",
+  "शादी", "दवाई", "राशन", "सामान", "माल", "बैलेंस", "कट", "पहले", "जिसमें", "उसमें", "तो", "फिर", "लिए", "वास्ते",
   "लिया", "लिए", "ली", "दिया", "दिए", "दिये", "दे", "देगा", "देंगे", "देने", "वाला", "वाले", "वाली", "वाल", "वापस", "लौटाएगा", "लौटाने",
   "कर", "करो", "करेगा", "लिखो", "लिख", "है", "हैं", "था", "थी", "थे", "गया", "गई", "गए", "आया", "आए", "मिला", "मिले", "जमा", "बाकी",
   "ग्राहक", "नकद", "कैश", "राशि", "से", "को", "ने", "का", "के", "की", "में", "पर",
@@ -721,39 +726,84 @@ function extractCustomerName(text) {
   return null;
 }
 
-function extractDatesIST(text, baseDate = new Date()) {
+export function extractPurposeNote(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+  const afterSubject = raw.replace(
+    /^(?:[A-Za-z\u0900-\u097F]+(?:\s+(?:ji|bhai|saheb|जी|भाई|साहब))?\s+(?:ne|ko|se|ka|ke|ki|ने|को|से|का|के|की)\s+)/iu,
+    ""
+  );
+  const hindiReason = afterSubject.match(
+    /([A-Za-z\u0900-\u097F][\w\u0900-\u097F\s]{1,36}?)\s+(?:ke\s+liye|k\s+liye|ke\s+waste|ke\s+vaaste|ka\s+saman|ka\s+maal|ka\s+bill|के\s+लिए|के\s+वास्ते|का\s+सामान|का\s+माल|की\s+दवाई)(?=$|[\s,।.!?])/iu
+  );
+  if (hindiReason) {
+    const clean = hindiReason[0].trim();
+    const cleanedTokens = clean.split(/\s+/).filter((tok) => !/^(?:jisme|usme|aur|and)$/i.test(tok));
+    if (cleanedTokens.length >= 2) {
+      return cleanedTokens
+        .map((w, idx) => (idx === 0 && /^[a-z]/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+        .join(" ");
+    }
+  }
+  const engReason = afterSubject.match(
+    /\bfor\s+([A-Za-z][A-Za-z\s]{1,30}?)(?=\s+(?:\d|₹|rs|inr|rupees?|credit|udhaar|udhar|on|tomorrow|kal|parso|due|$))/i
+  );
+  if (engReason) {
+    return `For ${engReason[1].trim()}`;
+  }
+  return null;
+}
+
+export function extractDatesIST(text, baseDate = new Date()) {
   const lower = String(text || "").toLowerCase();
   const todayKey = toISTDateKey(baseDate);
   let transactionDate = todayKey;
   let dueDate = null;
+
+  const isFutureCue =
+    /\b(?:milenge|milega|dega|de\s*dega|dedega|dunga|denge|bhej\s*dega|chuka\s*dega|lauta\s*dega|vapas\s*karega|wapas\s*karega|vapas\s*de\s*dega|wapas\s*de\s*dega|wapas\s*dene\s*wal[ae]?|vapas\s*dene\s*wal[ae]?|dene\s*wal[ae]?|lautaega|lautayega|deil|karel|tak\s*dena|dena\s*hai|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दे\s*देगा|भेज\s*देगा|चुका\s*देगा|लौटा\s*देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा|वापस\s*देने\s*वाल[ाेी]?|देने\s*वाल[ाेी]?|लौटाने\s*वाल[ाेी]?|वापस\s*देगा|देना\s*है/u.test(lower);
+  const isPastCue =
+    /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|था|थी|थे|दिले|घेतले/u.test(lower);
 
   const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (iso) {
     return { transactionDate: iso[1], dueDate: iso[1] };
   }
 
-  const tarikh = lower.match(/\b(\d{1,2})\s*(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)\b/);
-  if (tarikh) {
-    const day = parseInt(tarikh[1], 10);
-    if (day >= 1 && day <= 31) {
-      const [y, m, d] = todayKey.split("-").map(Number);
-      const isFuture = /\b(dega|dunga|milenge|milega|vapas\s*karega|wapas\s*karega|will\s+(?:give|pay|return|send)|dena\s*hai)\b/.test(lower);
-      let year = y;
-      let month = m;
-      if (isFuture && day < d) {
-        month += 1;
-        if (month > 12) { month = 1; year += 1; }
+  const dmy = text.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
+  if (dmy) {
+    const day = parseInt(dmy[1], 10);
+    const month = parseInt(dmy[2], 10);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      const [curY, curM, curD] = todayKey.split("-").map(Number);
+      let year = dmy[3] ? (dmy[3].length === 2 ? 2000 + parseInt(dmy[3], 10) : parseInt(dmy[3], 10)) : curY;
+      if (!dmy[3] && isFutureCue && (month < curM || (month === curM && day < curD))) {
+        year += 1;
       }
       const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      if (isFuture) dueDate = dateStr;
+      if (isFutureCue) dueDate = dateStr;
       else transactionDate = dateStr;
     }
   }
 
-  const isFutureCue =
-    /\b(?:milenge|milega|dega|dunga|denge|vapas\s*karega|wapas\s*karega|wapas\s*dene\s*wal[ae]?|vapas\s*dene\s*wal[ae]?|dene\s*wal[ae]?|lautaega|lautayega|deil|karel|tak\s*dena|pay\s*back|return|will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return)|has\s+to\s+(?:give|pay|return))\b|मिलेगा|मिलेंगे|देगा|दूँगा|देंगे|वापस\s*करेगा|लौटाएगा|वापस\s*देने\s*वाल[ाेी]?|देने\s*वाल[ाेी]?|लौटाने\s*वाल[ाेी]?|वापस\s*देगा/u.test(lower);
-  const isPastCue =
-    /\b(?:liya|liye|gaye|diya|diye|kiya|kiye|aaya|aaye|mila|mile|jama|kharida|becha|kharch|hua|hui|tha|thi|the|ghetle|dile|gave|paid|took|borrowed|returned|received|sent)\b|लिया|दिया|दिए|दिये|आया|मिला|जमा|खर्च|हुआ|दिले|घेतले/u.test(lower);
+  const tarikh = lower.match(/(\d{1,2})\s*(?:tarikh|tareekh|tariq|तारीख|tarke\s*la|tarakhela|तारखेला)/u);
+  if (tarikh) {
+    const day = parseInt(tarikh[1], 10);
+    if (day >= 1 && day <= 31) {
+      const [y, m, d] = todayKey.split("-").map(Number);
+      let year = y;
+      let month = m;
+      if (isFutureCue && day < d) {
+        month += 1;
+        if (month > 12) { month = 1; year += 1; }
+      }
+      const maxDay = new Date(year, month, 0).getDate();
+      const clampedDay = Math.min(day, maxDay);
+      const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+      if (isFutureCue) dueDate = dateStr;
+      else transactionDate = dateStr;
+    }
+  }
 
   const hasDayBeforeYesterday = /\bday\s+before\s+yesterday\b/i.test(lower);
   const hasDayAfterTomorrow = /\bday\s+after\s+tomorrow\b/i.test(lower);
@@ -767,9 +817,9 @@ function extractDatesIST(text, baseDate = new Date()) {
 
   const hasKal = /\bkal\b/u.test(datesClean) || /(?:^|[\s,।.])कल(?=$|[\s,।.!?])/u.test(datesClean);
   if (hasKal) {
-    if (isFutureCue && !isPastCue) {
+    if (isFutureCue) {
       dueDate = addDaysIST(1, baseDate);
-    } else if (isPastCue && !isFutureCue) {
+    } else if (isPastCue) {
       transactionDate = addDaysIST(-1, baseDate);
     } else {
       dueDate = addDaysIST(1, baseDate);
@@ -793,6 +843,14 @@ function extractDatesIST(text, baseDate = new Date()) {
     }
   }
 
+  if (/\b(?:tarso|tarson|tarsoo)\b|तरसों|तरसो/u.test(datesClean)) {
+    if (isPastCue && !isFutureCue) transactionDate = addDaysIST(-3, baseDate);
+    else dueDate = addDaysIST(3, baseDate);
+  } else if (/\b(?:narso|narsoo)\b|नरसों|नरसो/u.test(datesClean)) {
+    if (isPastCue && !isFutureCue) transactionDate = addDaysIST(-4, baseDate);
+    else dueDate = addDaysIST(4, baseDate);
+  }
+
   let daysText = lower;
   const numWords = {
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -806,22 +864,52 @@ function extractDatesIST(text, baseDate = new Date()) {
     daysText = daysText.replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "g"), `$1${digit}`);
   }
   const daysAfter =
-    daysText.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|later|nantar|sat|बाद|में|नंतर)(?=$|[\s.,!?।])/u) ||
+    daysText.match(/(\d+)\s*(?:din|day|days|divas|दिन|दिवस)\s*(?:baad|mein|me|tak|ke\s*baad|later|nantar|sat|बाद|में|तक|नंतर)(?=$|[\s.,!?।])/u) ||
     daysText.match(/\b(?:after|in)\s+(\d+)\s+(?:days?|din|divas)\b/);
   if (daysAfter) {
     dueDate = addDaysIST(parseInt(daysAfter[1], 10), baseDate);
   }
-  if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|अगले\s+हफ्ते/u.test(lower)) {
+  const weeksMatch = daysText.match(/(\d+)\s*(?:hafta|hafte|weeks?|हफ्ते|सप्ताह)\s*(?:baad|mein|me|tak|बाद|में|तक)?(?=$|[\s.,!?।])/u);
+  if (weeksMatch) {
+    dueDate = addDaysIST(parseInt(weeksMatch[1], 10) * 7, baseDate);
+  } else if (/\b(?:next\s*week|agle\s*hafte|hafte\s*mein|pudhchya\s*aathavdyat)\b|अगले\s+हफ्ते/u.test(lower)) {
     dueDate = addDaysIST(7, baseDate);
   }
   if (/\b(?:pichle\s*hafte|last\s*week)\b|पिछले\s+हफ्ते/u.test(lower)) {
     transactionDate = addDaysIST(-7, baseDate);
   }
+  const monthsMatch = daysText.match(/(\d+)\s*(?:mahina|mahine|months?|महीना|महीने)\s*(?:baad|mein|me|tak|बाद|में|तक)?(?=$|[\s.,!?।])/u);
+  if (monthsMatch) {
+    dueDate = addDaysIST(parseInt(monthsMatch[1], 10) * 30, baseDate);
+  } else if (/\b(?:next\s*month|agle\s*mahine|pudhchya\s*mahinyat)\b|अगले\s+महीने/u.test(lower)) {
+    dueDate = addDaysIST(30, baseDate);
+  }
+
+  const weekdayMap = [
+    ["ravivar|sunday|रविवार|itwar|इतवार", 0],
+    ["somvar|somwar|monday|सोमवार", 1],
+    ["mangalvar|mangalwar|tuesday|मंगलवार", 2],
+    ["budhvar|budhwar|wednesday|बुधवार", 3],
+    ["guruvar|guruwar|brihaspativar|thursday|गुरुवार", 4],
+    ["shukravar|shukrawar|friday|शुक्रवार", 5],
+    ["shanivar|shaniwar|saturday|शनिवार", 6],
+  ];
+  for (const [pattern, targetDay] of weekdayMap) {
+    if (new RegExp(`(?:^|[\\s,])${pattern}(?=$|[\\s,।.!?])`, "iu").test(lower)) {
+      const istMid = new Date(`${todayKey}T12:00:00+05:30`);
+      const curDay = istMid.getUTCDay();
+      let delta = (targetDay - curDay + 7) % 7;
+      if (delta === 0) delta = 7;
+      if (isPastCue && !isFutureCue) transactionDate = addDaysIST(delta - 7, baseDate);
+      else dueDate = addDaysIST(delta, baseDate);
+      break;
+    }
+  }
 
   return { transactionDate, dueDate };
 }
 
-function detectType(text) {
+function detectType(text, customerName = null) {
   const t = text.toLowerCase();
   const hasWord = (w) => {
     if (/[^\x00-\x7F]/.test(w)) return t.includes(w);
@@ -830,16 +918,21 @@ function detectType(text) {
   };
   const hasExplicitUdhaar =
     /\b(?:udhaar|udhar|credit|baaki|baki|lene\s+hain|lena\s+hai|owes|borrow|lent|took\s+credit|udhaar\s+likho)\b|उधार|बाकी|लेने\s+हैं/u.test(t);
+  const hasNamedCustomerCreditIntent =
+    Boolean(customerName) &&
+    (/\b(?:ne|ko|ke\s+liye)\b|ने|को|के\s+लिए/u.test(t)) &&
+    (/\b(?:liya|liye|le\s+gaya|udhaar|udhar|dega|vapas|wapas)\b|लिया|लिए|उधार|देगा|वापस/u.test(t)) &&
+    !/\b(?:kharch|kharcha|expense|spent|bikri|sales|galla)\b|खर्च|खर्चा|बिक्री|गल्ला/u.test(t);
 
-  if ((CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) && !hasExplicitUdhaar) {
+  if ((CASHBOOK_OUT_WORDS.some(hasWord) || REGIONAL_VOICE_KEYWORDS.expense.some(hasWord)) && !hasExplicitUdhaar && !hasNamedCustomerCreditIntent) {
     return "cashbook_out";
   }
-  if ((CASHBOOK_IN_WORDS.some(hasWord) || t.includes("बेचा") || t.includes("बेची") || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) && !hasExplicitUdhaar) {
+  if ((CASHBOOK_IN_WORDS.some(hasWord) || t.includes("बेचा") || t.includes("बेची") || REGIONAL_VOICE_KEYWORDS.income.some(hasWord)) && !hasExplicitUdhaar && !hasNamedCustomerCreditIntent) {
     return "cashbook_in";
   }
 
   const hasFuturePromiseRegex =
-    /\b(?:will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return))\b/i.test(t) ||
+    /\b(?:will\s+(?:definitely\s+)?(?:give|pay|return|send|clear|settle)|(?:is|are)\s+going\s+to\s+(?:give|pay|return|send)|has\s+to\s+(?:give|pay|return)|needs\s+to\s+(?:give|pay|return)|de\s*dega|dedega|bhej\s*dega|chuka\s*dega)\b|दे\s*देगा|भेज\s*देगा|चुका\s*देगा|लौटा\s*देगा/iu.test(t) ||
     FUTURE_RETURN_PHRASES.some(hasWord);
   const hasPastReceiptBeforePromise =
     /\b(?:ne\s+(?:[\w₹.,\s]+\s+)?(?:diya|diye|bheja)|jama\s+kiye?|wapas\s+kiye?|gave\s+(?:me|us)|paid\s+(?:me|us)|sent\s+(?:me|us)|returned\s+(?:me|to\s+me))\b/u.test(t) ||
@@ -875,9 +968,9 @@ function detectType(text) {
 
 export function detectPaymentMode(text) {
   const t = String(text || "").toLowerCase();
-  if (/\b(?:upi|gpay|google\s*pay|phone\s*pe|paytm|bhim|online|qr)\b/.test(t)) return "upi";
-  if (/\b(?:bank|neft|rtgs|imps|cheque|check|transfer|account)\b/.test(t)) return "bank";
-  if (/\b(?:cash|nakad|rokda|rokh)\b|नकद|कैश/.test(t)) return "cash";
+  if (/\b(?:upi|gpay|google\s*pay|phone\s*pe|phonepe|paytm|bhim|online|qr)\b/.test(t) || /यूपीआई|फोनपे|गूगल\s*पे|पेटीएम/u.test(t)) return "upi";
+  if (/\b(?:bank|neft|rtgs|imps|cheque|check|transfer|account)\b/.test(t) || /बैंक|चेक|ट्रांसफर/u.test(t)) return "bank";
+  if (/\b(?:cash|nakad|rokda|rokh)\b|नकद|कैश/u.test(t)) return "cash";
   return null;
 }
 
@@ -890,7 +983,7 @@ export function isNonEntryQuery(text) {
     /\d+\s*%/.test(lower) ||
     /\b(?:gst|cgst|sgst|igst|percent|percentage|tax\s+on|inclusive|exclusive)\b/i.test(lower) ||
     /जीएसटी|सीजीएसटी|एसजीएसटी|प्रतिशत|ટકા|শতাংশ|జీఎస్టీ|ஜிஎஸ்டி|ಜಿಎಸ್‌ಟಿ|ਜੀਐਸਟੀ|ജിഎസ്ടി|ଜିଏସଟି/u.test(raw);
-  if (hasPercentOrGst) return true;
+  if (hasPercentOrGst && !/\b(?:udhaar|udhar|baki|baaki|diya|liya)\b|उधार|बाकी|लिया|दिया/u.test(lower)) return true;
 
   const hasExplicitRecordCommand =
     /\b(?:likho|likh|add\s+entry|save\s+entry|record\s+entry|entry\s+kar|udhaar\s+likho)\b|लिखो|लिख\s+दो|लिख\s+दीं|एंट्री\s+कर/u.test(lower);
@@ -902,6 +995,187 @@ export function isNonEntryQuery(text) {
     /\b(?:how\s+much|how\s+many|what\s+is|what's|who\s+owes|which\s+customer|tell\s+me|show\s+me|check\s+balance|summary|forecast|predict|report|kitna|kitne|kitni|kiska|kiske|kisko|kon|kaun|kya\s+|batao|bataiye|dikhao|sanga|kone|kiti|ketla|koto|entha|evvalavu|eshtu|kinna|ethra|ketna|kete)\b/i.test(lower) ||
     /(?:कितना|कितने|कितनी|क्या|कौन|किसका|किसके|किसको|बताओ|बताइए|बताएं|बताएँ|दिखाओ|सांगा|किती|कोणाकडे|કેટલા|કોના|જણાવો|কত|কার|বলুন|ఎంత|ఎవరి|చెప్పండి|எவ்வளவு|யாரிடம்|சொல்லுங்கள்|ಎಷ್ಟು|ಯಾರ|ತಿಳಿಸಿ|ਕਿੰਨਾ|ਕਿਸ|ਦੱਸੋ|എത്ര|ആരിൽ|പറയൂ|केतना|केकरा|बताव|କେତେ|କାହା|କୁହନ୍ତୁ)/u.test(raw)
   );
+}
+
+function splitCompoundClauses(raw) {
+  return String(raw || "")
+    .split(
+      /(?:,|\n|;|\band\b|\baur\b|\bani\b|\bjisme(?:\s+se)?\b|\busme(?:\s+se)?\b|\btoh\b|\bphir\b|\bout\s+of\s+which\b|और|तथा|आणि|जिसमें(?:\s+से)?|उसमें(?:\s+से)?|तो(?=\s)|(?=\s*(?:\bbaki\b|\bbaaki\b|\bremaining\b|\brest\b|बाकी|शेष)\b)|(?<=\b(?:liya|liye|diya|diye|mila|mile|jama|dega|chhut|discount|paid|cut\s*gaya|kat\s*gaya|adjust|ka\s+maal|ka\s+saman|ka\s+bill)|लिया|लिए|दिया|दिए|मिला|जमा|देगा|छूट)\s+(?=(?:₹\s*)?\d[\d,]*(?!\s*(?:din|days?|hafta|hafte|weeks?|tarikh|tareekh|mahine|months?|%|percent))))/iu
+    )
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+}
+
+function extractCompoundClient(raw, processed, baseDate = new Date()) {
+  const lower = processed.toLowerCase();
+  const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
+  const sharedName = extractCustomerName(processed);
+  const purposeNote = extractPurposeNote(raw);
+
+  // PnC 1: Old pending + today's addition = total
+  const carryForwardMatch = lower.match(
+    /(?:purana|pichla|phele\s*ka|pehle\s*ka|old|previous|पहले\s*का|पुराना|पिछला)[^\d₹]*(\d[\d,]*)[^\d]*(?:aaj|new|aur|today|आज|नया)[^\d₹]*(\d[\d,]*)[^\d]*(?:total|kul|milakar|कुल|मिलाकर)[^\d₹]*(\d[\d,]*)/iu
+  );
+  if (carryForwardMatch) {
+    const oldAmt = parseFloat(carryForwardMatch[1].replace(/,/g, ""));
+    const newAmt = parseFloat(carryForwardMatch[2].replace(/,/g, ""));
+    const totalAmt = parseFloat(carryForwardMatch[3].replace(/,/g, ""));
+    if (oldAmt > 0 && newAmt > 0 && Math.abs(oldAmt + newAmt - totalAmt) <= 1) {
+      return {
+        isCompoundSingle: true,
+        item: {
+          customerName: sharedName,
+          amount: Math.round(newAmt * 100) / 100,
+          type: "credit",
+          paymentMode: null,
+          transactionDate,
+          dueDate,
+          note: `आज नया उधार ₹${newAmt.toLocaleString("en-IN")} (पिछला ₹${oldAmt.toLocaleString("en-IN")} मिलाकर कुल ₹${totalAmt.toLocaleString("en-IN")})`,
+        },
+      };
+    }
+  }
+
+  // PnC 2: Gross Credit − Prior balance cut / part cash or UPI / return / discount
+  const clauses = splitCompoundClauses(processed);
+  const amountsWithClause = clauses
+    .map((seg) => ({ seg, amount: extractAmount(seg) }))
+    .filter((x) => Number(x.amount) > 0);
+  const hasDeductionStructure =
+    /\b(?:jisme|usme|out\s+of\s+which|balance\s*(?:cut|kat|adjust|less|deduct|minus)|(?:cut|kat)\s*(?:gaya|gaye|gayi|hua)|adjust|chhut|discount|wapas\s*kar|jama|cash\s*(?:diya|diye|paid)|upi\s*(?:kiya|diya|paid)|baki\s*(?:udhar|udhaar)?|baaki|remaining|rest)\b|जिसमें|उसमें|कट\s*(?:गया|गए|गई)|समायोजन|छूट|जमा|वापस\s*कर|बाकी|शेष/iu.test(lower);
+
+  if (amountsWithClause.length >= 2 && hasDeductionStructure && (!/\b(?:and|aur|ani)\b|और|तथा|आणि/iu.test(lower) || /\b(?:jisme|usme|balance\s*cut|cut\s*gaya|kat\s*gaya|baki\s*udhar|baaki\s*udhaar|toh\s*baki|toh\s*baaki)\b|जिसमें|कट\s*गया|बाकी\s*उधार|तो\s*बाकी/iu.test(lower))) {
+    const gross = amountsWithClause[0].amount;
+    const second = amountsWithClause[1].amount;
+    const third = amountsWithClause[2]?.amount ?? null;
+    const mathValid3 = third !== null && Math.abs(gross - second - third) <= 1 && gross > second;
+    const secondIsRemainderMention =
+      amountsWithClause.length === 2 &&
+      (/\b(?:baki|baaki|remaining|rest)\b|बाकी|शेष/iu.test(amountsWithClause[1].seg) &&
+        !/\b(?:cut|adjust|jama|cash|upi|paid|diya|discount|chhut|wapas)\b|कट|जमा|छूट|वापस/iu.test(amountsWithClause[1].seg));
+
+    if (mathValid3 || (gross > second && !secondIsRemainderMention)) {
+      const deductAmt = second;
+      const netRem = mathValid3 ? third : Math.round((gross - deductAmt) * 100) / 100;
+      const midLower = amountsWithClause[1].seg.toLowerCase();
+      const isDiscount = /\b(?:discount|chhut|less|kam)\b|छूट|कम/iu.test(midLower);
+
+      if (isDiscount) {
+        return {
+          isCompoundSingle: true,
+          item: {
+            customerName: sharedName,
+            amount: netRem,
+            type: "credit",
+            paymentMode: null,
+            transactionDate,
+            dueDate,
+            note: `₹${gross.toLocaleString("en-IN")} बिल − ₹${deductAmt.toLocaleString("en-IN")} छूट = शेष ₹${netRem.toLocaleString("en-IN")} उधार`,
+          },
+        };
+      }
+
+      const detectedMode = detectPaymentMode(midLower);
+      const isInstantCashOrUpi =
+        Boolean(detectedMode) &&
+        !/\b(?:phele|pehle|pahle|purana|balance\s*cut|cut\s*gaya|kat\s*gaya|old|पहले|पुराना|कट)\b/iu.test(lower);
+      const paymentMode = isInstantCashOrUpi ? detectedMode : "other";
+      const isReturnGoods = /\b(?:wapas|vapas|return)\b|वापस/iu.test(midLower);
+
+      const creditNote = purposeNote
+        ? `${purposeNote} · कुल उधार ₹${gross.toLocaleString("en-IN")}`
+        : `नया उधार (₹${gross.toLocaleString("en-IN")})`;
+      const adjustNote = isReturnGoods
+        ? `सामान वापसी कटौती (₹${deductAmt.toLocaleString("en-IN")}) · शेष उधार ₹${netRem.toLocaleString("en-IN")}`
+        : isInstantCashOrUpi
+        ? `तुरंत ${paymentMode.toUpperCase()} भुगतान · शेष उधार ₹${netRem.toLocaleString("en-IN")}`
+        : `पिछला ₹${deductAmt.toLocaleString("en-IN")} बैलेंस कटौती / समायोजन · शेष उधार ₹${netRem.toLocaleString("en-IN")}`;
+
+      return {
+        isCompoundMulti: true,
+        items: [
+          {
+            customerName: sharedName,
+            amount: Math.round(gross * 100) / 100,
+            type: "credit",
+            paymentMode: null,
+            isCashbook: false,
+            transactionDate,
+            dueDate,
+            note: creditNote,
+            needsClarification: !sharedName,
+            confidence: sharedName ? 0.9 : 0.65,
+            source: "rule-based",
+            raw,
+          },
+          {
+            customerName: sharedName,
+            amount: Math.round(deductAmt * 100) / 100,
+            type: "payment",
+            paymentMode,
+            isCashbook: false,
+            transactionDate,
+            dueDate: null,
+            note: adjustNote,
+            needsClarification: !sharedName,
+            confidence: sharedName ? 0.9 : 0.65,
+            source: "rule-based",
+            raw,
+          },
+        ],
+        netRemaining: netRem,
+        netSummary: `₹${gross.toLocaleString("en-IN")} − ₹${deductAmt.toLocaleString("en-IN")} = ₹${netRem.toLocaleString("en-IN")} शेष उधार`,
+      };
+    }
+  }
+
+  // PnC 3: Split Installments ("4000 liya, 2000 kal dega aur 2000 agle hafte")
+  if (amountsWithClause.length === 3) {
+    const g = amountsWithClause[0].amount;
+    const p1 = amountsWithClause[1].amount;
+    const p2 = amountsWithClause[2].amount;
+    const d1 = extractDatesIST(amountsWithClause[1].seg, baseDate);
+    const d2 = extractDatesIST(amountsWithClause[2].seg, baseDate);
+    if (Math.abs(p1 + p2 - g) <= 1 && (d1.dueDate || d2.dueDate)) {
+      return {
+        isCompoundMulti: true,
+        items: [
+          {
+            customerName: sharedName,
+            amount: Math.round(p1 * 100) / 100,
+            type: "credit",
+            paymentMode: null,
+            isCashbook: false,
+            transactionDate,
+            dueDate: d1.dueDate || dueDate,
+            note: `किस्त 1/2 · कुल ₹${g.toLocaleString("en-IN")}`,
+            needsClarification: !sharedName,
+            confidence: sharedName ? 0.88 : 0.6,
+            source: "rule-based",
+            raw: amountsWithClause[1].seg,
+          },
+          {
+            customerName: sharedName,
+            amount: Math.round(p2 * 100) / 100,
+            type: "credit",
+            paymentMode: null,
+            isCashbook: false,
+            transactionDate,
+            dueDate: d2.dueDate || dueDate,
+            note: `किस्त 2/2 · कुल ₹${g.toLocaleString("en-IN")}`,
+            needsClarification: !sharedName,
+            confidence: sharedName ? 0.88 : 0.6,
+            source: "rule-based",
+            raw: amountsWithClause[2].seg,
+          },
+        ],
+        netRemaining: g,
+        netSummary: `₹${p1.toLocaleString("en-IN")} + ₹${p2.toLocaleString("en-IN")} = ₹${g.toLocaleString("en-IN")} (2 किस्तें)`,
+      };
+    }
+  }
+
+  return null;
 }
 
 export function parseVoiceTranscript(text, userId = null, baseDate = new Date()) {
@@ -918,6 +1192,8 @@ export function parseVoiceTranscript(text, userId = null, baseDate = new Date())
       isCashbook: false,
       isSupplierIntent: false,
       isQuery: true,
+      isMultiEntry: false,
+      items: [],
       needsClarification: true,
       confidence: 0.9,
       source: "rule-based",
@@ -926,15 +1202,57 @@ export function parseVoiceTranscript(text, userId = null, baseDate = new Date())
   }
 
   const processed = preProcessText(text);
+  const compound = extractCompoundClient(raw, processed, baseDate);
+  if (compound?.isCompoundMulti && Array.isArray(compound.items) && compound.items.length >= 2) {
+    const lead = compound.items[0];
+    return {
+      customerName: lead.customerName || null,
+      amount: lead.amount,
+      type: lead.type,
+      paymentMode: lead.paymentMode,
+      transactionDate: lead.transactionDate,
+      dueDate: lead.dueDate,
+      note: compound.netSummary || lead.note,
+      isCashbook: false,
+      isSupplierIntent: false,
+      isQuery: false,
+      isMultiEntry: true,
+      items: compound.items,
+      netRemaining: compound.netRemaining ?? null,
+      netSummary: compound.netSummary ?? null,
+      needsClarification: true,
+      confidence: 0.88,
+      source: "rule-based",
+      raw: text,
+    };
+  }
+
+  if (compound?.isCompoundSingle && compound.item) {
+    const it = compound.item;
+    return {
+      ...it,
+      isCashbook: false,
+      isSupplierIntent: false,
+      isQuery: false,
+      isMultiEntry: false,
+      items: [],
+      needsClarification: Boolean(!it.amount || !it.type || !it.customerName),
+      confidence: it.customerName && it.amount ? 0.9 : 0.65,
+      source: "rule-based",
+      raw: text,
+    };
+  }
+
   const amount = extractAmount(processed);
   const customerName = extractCustomerName(processed);
-  const type = detectType(processed);
+  const type = detectType(processed, customerName);
   const paymentMode =
     type === "payment" || type === "cashbook_in" || type === "cashbook_out"
       ? detectPaymentMode(processed) || "cash"
       : null;
   const { transactionDate, dueDate } = extractDatesIST(processed, baseDate);
   const resolvedDueDate = type === "payment" ? null : dueDate || null;
+  const purposeNote = extractPurposeNote(raw);
 
   let isSupplierIntent = REGIONAL_VOICE_KEYWORDS.supplier.some((k) => processed.toLowerCase().includes(k));
   if (!isSupplierIntent && userId && customerName) {
@@ -963,17 +1281,18 @@ export function parseVoiceTranscript(text, userId = null, baseDate = new Date())
   if (resolvedDueDate) confidence += 0.05;
   if (isMultiEntry) confidence = Math.min(confidence, 0.45);
   return {
-    customerName: customerName || null,
+    customerName: type === "cashbook_in" || type === "cashbook_out" ? null : customerName || null,
     amount: amount && amount > 0 ? amount : null,
     type,
     paymentMode,
     transactionDate,
     dueDate: resolvedDueDate,
-    note: isMultiEntry ? `Multiple entries detected — review separately: ${raw}` : null,
+    note: isMultiEntry ? `Multiple entries detected — review separately: ${raw}` : purposeNote || raw,
     isCashbook: type === "cashbook_in" || type === "cashbook_out",
     isSupplierIntent,
     isQuery: false,
     isMultiEntry,
+    items: [],
     needsClarification,
     confidence: Math.min(0.9, confidence),
     source: "rule-based",
@@ -992,21 +1311,52 @@ export function parseVoiceBatchTranscript(text) {
 
   if (segments.length <= 1) {
     const single = parseVoiceTranscript(raw);
+    if (single?.isMultiEntry && Array.isArray(single.items) && single.items.length > 1) {
+      return {
+        isBatch: true,
+        items: single.items,
+        netRemaining: single.netRemaining ?? null,
+        netSummary: single.netSummary ?? null,
+      };
+    }
     return { isBatch: false, items: [single] };
   }
 
+  const wholeSingle = parseVoiceTranscript(raw);
+  if (
+    wholeSingle?.isMultiEntry &&
+    Array.isArray(wholeSingle.items) &&
+    wholeSingle.items.length >= 2 &&
+    (wholeSingle.netRemaining !== null || wholeSingle.netSummary)
+  ) {
+    return {
+      isBatch: true,
+      items: wholeSingle.items,
+      netRemaining: wholeSingle.netRemaining ?? null,
+      netSummary: wholeSingle.netSummary ?? null,
+    };
+  }
+
+  let lastCustomer = null;
   const items = segments.slice(0, 10).map((seg) => {
     const item = parseVoiceTranscript(seg);
+    const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+    const isCashbook = validType && (item.type === "cashbook_in" || item.type === "cashbook_out");
+    const resolvedName = isCashbook ? null : String(item?.customerName || "").trim() || lastCustomer || null;
+    if (String(item?.customerName || "").trim() && !isCashbook) {
+      lastCustomer = String(item.customerName).trim();
+    }
     const missingAmount = !(Number(item?.amount || 0) > 0);
-    const missingType = !["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+    const missingType = !validType;
     const missingCustomer =
       !missingType &&
       (item.type === "credit" || item.type === "payment") &&
-      !String(item.customerName || "").trim();
+      !resolvedName;
     return {
       ...item,
+      customerName: resolvedName,
       raw: item.raw || seg,
-      needsClarification: Boolean(item.needsClarification || missingAmount || missingType || missingCustomer),
+      needsClarification: Boolean(missingAmount || missingType || missingCustomer),
     };
   });
 

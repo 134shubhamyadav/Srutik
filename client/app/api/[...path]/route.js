@@ -291,11 +291,75 @@ async function proxyToCanonicalBackend(request, segments) {
         .filter((s) => s.length >= 2);
       if (parts.length <= 1) {
         const single = await enhanceVoiceParseWithAI(cleanText, authCtx.id);
+        if (single?.isMultiEntry && Array.isArray(single.items) && single.items.length > 1) {
+          return json({
+            success: true,
+            data: {
+              isBatch: true,
+              items: single.items,
+              netRemaining: single.netRemaining ?? null,
+              netSummary: single.netSummary ?? null,
+            },
+          });
+        }
         return json({ success: true, data: { isBatch: false, items: [single] } });
       }
-      const items = await Promise.all(
-        parts.slice(0, 10).map(async (seg) => enhanceVoiceParseWithAI(seg, authCtx.id))
+      const wholeParsed = parseVoiceTranscript(cleanText, authCtx.id);
+      if (
+        wholeParsed?.isMultiEntry &&
+        Array.isArray(wholeParsed.items) &&
+        wholeParsed.items.length >= 2 &&
+        (wholeParsed.netRemaining !== null || wholeParsed.netSummary)
+      ) {
+        const aiWhole = await enhanceVoiceParseWithAI(cleanText, authCtx.id);
+        if (aiWhole?.isMultiEntry && Array.isArray(aiWhole.items) && aiWhole.items.length >= 2) {
+          return json({
+            success: true,
+            data: {
+              isBatch: true,
+              items: aiWhole.items,
+              netRemaining: aiWhole.netRemaining ?? wholeParsed.netRemaining ?? null,
+              netSummary: aiWhole.netSummary ?? wholeParsed.netSummary ?? null,
+            },
+          });
+        }
+        return json({
+          success: true,
+          data: {
+            isBatch: true,
+            items: wholeParsed.items,
+            netRemaining: wholeParsed.netRemaining ?? null,
+            netSummary: wholeParsed.netSummary ?? null,
+          },
+        });
+      }
+      const rawItems = await Promise.all(
+        parts.slice(0, 10).map(async (seg) => ({
+          seg,
+          item: await enhanceVoiceParseWithAI(seg, authCtx.id),
+        }))
       );
+      let lastCustomer = null;
+      const items = rawItems.map(({ seg, item }) => {
+        const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+        const isCashbook = validType && (item.type === "cashbook_in" || item.type === "cashbook_out");
+        const resolvedName = isCashbook ? null : String(item?.customerName || "").trim() || lastCustomer || null;
+        if (String(item?.customerName || "").trim() && !isCashbook) {
+          lastCustomer = String(item.customerName).trim();
+        }
+        const missingAmount = !(Number(item?.amount || 0) > 0);
+        const missingType = !validType;
+        const missingCustomer =
+          !missingType &&
+          (item.type === "credit" || item.type === "payment") &&
+          !resolvedName;
+        return {
+          ...item,
+          customerName: resolvedName,
+          raw: item?.raw || seg,
+          needsClarification: Boolean(missingAmount || missingType || missingCustomer),
+        };
+      });
       return json({ success: true, data: { isBatch: items.length > 1, items } });
     } catch {
       return null;
@@ -1233,24 +1297,75 @@ async function handle(request, { params }) {
       .filter((s) => s.length >= 2);
     if (parts.length <= 1) {
       const single = await enhanceVoiceParseWithAI(raw, userId);
+      if (single?.isMultiEntry && Array.isArray(single.items) && single.items.length > 1) {
+        return json({
+          success: true,
+          data: {
+            isBatch: true,
+            items: single.items,
+            netRemaining: single.netRemaining ?? null,
+            netSummary: single.netSummary ?? null,
+          },
+        });
+      }
       return json({ success: true, data: { isBatch: false, items: [single] } });
     }
-    const items = await Promise.all(
-      parts.slice(0, 10).map(async (seg) => {
-        const item = await enhanceVoiceParseWithAI(seg, userId);
-        const missingAmount = !(Number(item?.amount || 0) > 0);
-        const missingType = !["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
-        const missingCustomer =
-          !missingType &&
-          (item.type === "credit" || item.type === "payment") &&
-          !String(item.customerName || "").trim();
-        return {
-          ...item,
-          raw: item?.raw || seg,
-          needsClarification: Boolean(item?.needsClarification || missingAmount || missingType || missingCustomer),
-        };
-      })
+    const wholeParsed = parseVoiceTranscript(raw, userId);
+    if (
+      wholeParsed?.isMultiEntry &&
+      Array.isArray(wholeParsed.items) &&
+      wholeParsed.items.length >= 2 &&
+      (wholeParsed.netRemaining !== null || wholeParsed.netSummary)
+    ) {
+      const aiWhole = await enhanceVoiceParseWithAI(raw, userId);
+      if (aiWhole?.isMultiEntry && Array.isArray(aiWhole.items) && aiWhole.items.length >= 2) {
+        return json({
+          success: true,
+          data: {
+            isBatch: true,
+            items: aiWhole.items,
+            netRemaining: aiWhole.netRemaining ?? wholeParsed.netRemaining ?? null,
+            netSummary: aiWhole.netSummary ?? wholeParsed.netSummary ?? null,
+          },
+        });
+      }
+      return json({
+        success: true,
+        data: {
+          isBatch: true,
+          items: wholeParsed.items,
+          netRemaining: wholeParsed.netRemaining ?? null,
+          netSummary: wholeParsed.netSummary ?? null,
+        },
+      });
+    }
+    const rawItems = await Promise.all(
+      parts.slice(0, 10).map(async (seg) => ({
+        seg,
+        item: await enhanceVoiceParseWithAI(seg, userId),
+      }))
     );
+    let lastCustomer = null;
+    const items = rawItems.map(({ seg, item }) => {
+      const validType = ["credit", "payment", "cashbook_in", "cashbook_out"].includes(item?.type);
+      const isCashbook = validType && (item.type === "cashbook_in" || item.type === "cashbook_out");
+      const resolvedName = isCashbook ? null : String(item?.customerName || "").trim() || lastCustomer || null;
+      if (String(item?.customerName || "").trim() && !isCashbook) {
+        lastCustomer = String(item.customerName).trim();
+      }
+      const missingAmount = !(Number(item?.amount || 0) > 0);
+      const missingType = !validType;
+      const missingCustomer =
+        !missingType &&
+        (item.type === "credit" || item.type === "payment") &&
+        !resolvedName;
+      return {
+        ...item,
+        customerName: resolvedName,
+        raw: item?.raw || seg,
+        needsClarification: Boolean(missingAmount || missingType || missingCustomer),
+      };
+    });
     return json({ success: true, data: { isBatch: items.length > 1, items } });
   }
 

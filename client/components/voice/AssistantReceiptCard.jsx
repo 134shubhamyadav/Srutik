@@ -11,8 +11,22 @@ import {
   Receipt,
   Loader2,
   RotateCcw,
+  Calendar,
+  Trash2,
 } from "lucide-react";
 import { useT } from "@/lib/i18n";
+
+function formatISTDateShort(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey).trim())) return "";
+  const d = new Date(`${String(dateKey).trim()}T12:00:00+05:30`);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+}
 
 const TYPE_META = {
   credit: {
@@ -230,6 +244,9 @@ export default function AssistantReceiptCard({
   saving = false,
   cancelling = false,
   error = "",
+  compactMulti = false,
+  indexLabel = "",
+  onRemoveDraft = null,
   onUpdateDraft,
   onConfirmSave,
   onCancel,
@@ -241,8 +258,20 @@ export default function AssistantReceiptCard({
 
   if (!receipt) return null;
 
-  const { stage, customerName, amount, type, note, receiptId, entryId, queuedOffline, timestamp } =
-    receipt;
+  const {
+    stage,
+    customerName,
+    amount,
+    type,
+    paymentMode,
+    transactionDate,
+    dueDate,
+    note,
+    receiptId,
+    entryId,
+    queuedOffline,
+    timestamp,
+  } = receipt;
   const meta = getReceiptTypeMeta(type);
   const typeLabelMap = {
     credit: t("assistantTypeCredit", meta.label),
@@ -262,15 +291,18 @@ export default function AssistantReceiptCard({
   const isCancelled = stage === "cancelled";
   const isCashbook = type === "cashbook_in" || type === "cashbook_out";
   const missingCustomerName = !isCashbook && !String(customerName || "").trim();
+  const dueDateDisplay = type === "credit" ? formatISTDateShort(dueDate) : "";
+  const txDateDisplay = formatISTDateShort(transactionDate);
 
   const handleWhatsAppShare = () => {
     const lines = [
       `*${shopName}*`,
       receiptId ? `${t("receiptLabel", "Receipt No")}: ${receiptId}` : t("assistantSavedHeader", "Digital Receipt"),
       `${timestamp}`,
-      `${customerName}`,
+      `${customerName || "Cash Entry"}`,
       `${typeLabelMap[type] || meta.label}`,
       `₹${formattedAmt}`,
+      dueDateDisplay ? `${t("dueDateLabel", "Due Date")}: ${dueDateDisplay}` : null,
       note ? `${t("assistantNoteLabel", "Note:")} ${note}` : null,
     ].filter(Boolean);
     const url = `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
@@ -326,9 +358,26 @@ export default function AssistantReceiptCard({
               : t("assistantCancelledHeader", "Receipt Cancelled")}
           </span>
         </div>
-        <span className="text-[11px] font-semibold text-slate-500 shrink-0 tabular-nums">
-          {receiptId || (isPreview ? t("assistantDraftTag", "DRAFT") : "SRK")}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {indexLabel && (
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-[#1D4ED8] tabular-nums">
+              {indexLabel}
+            </span>
+          )}
+          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+            {receiptId || (isPreview ? t("assistantDraftTag", "DRAFT") : "SRK")}
+          </span>
+          {isPreview && typeof onRemoveDraft === "function" && (
+            <button
+              type="button"
+              onClick={onRemoveDraft}
+              aria-label={t("remove", "Remove")}
+              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Receipt Body */}
@@ -406,6 +455,44 @@ export default function AssistantReceiptCard({
           </div>
         )}
 
+        {/* Due Date / Entry Date / Payment Mode strip */}
+        {(type === "credit" || txDateDisplay || (type !== "credit" && paymentMode)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {txDateDisplay && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">
+                  <Calendar size={11} />
+                  {type === "payment" ? t("paymentDateLabel", "Date") : t("entryDateLabel", "Entry")}: {txDateDisplay}
+                </span>
+              )}
+              {type !== "credit" && paymentMode && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold uppercase">
+                  {paymentMode}
+                </span>
+              )}
+              {!isPreview && dueDateDisplay && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                  <Calendar size={11} />
+                  {t("dueDateLabel", "Due")}: {dueDateDisplay}
+                </span>
+              )}
+            </div>
+            {isPreview && type === "credit" && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                <Calendar size={12} className="text-[#1D4ED8]" />
+                <span>{t("dueDateLabel", "Due")}:</span>
+                <input
+                  type="date"
+                  aria-label={t("dueDateLabel", "Due Date")}
+                  value={dueDate || ""}
+                  onChange={(e) => onUpdateDraft?.({ dueDate: e.target.value || null })}
+                  className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-800 tabular-nums focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
         {note && (
           <div className="text-xs text-slate-600 bg-slate-50/80 rounded-lg px-3 py-1.5 border border-slate-200/70">
             <span className="font-semibold text-slate-500">{t("assistantNoteLabel", "Note:")} </span>
@@ -418,6 +505,7 @@ export default function AssistantReceiptCard({
         )}
 
         {/* Stage Actions */}
+        {!(compactMulti && isPreview) && (
         <div className="pt-2 border-t border-dashed border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center gap-2">
           {isPreview && (
             <>
@@ -507,7 +595,7 @@ export default function AssistantReceiptCard({
             </div>
           )}
 
-          {isCancelled && (
+          {isCancelled && !compactMulti && (
             <button
               type="button"
               onClick={onDone}
@@ -517,6 +605,7 @@ export default function AssistantReceiptCard({
             </button>
           )}
         </div>
+        )}
       </div>
     </motion.div>
   );

@@ -674,29 +674,48 @@ export default function UnifiedTransactionForm() {
       const nameParam = searchParams.get('name');
       const amountParam = searchParams.get('amount');
       const noteParam = searchParams.get('note');
+      const dueDateParam = searchParams.get('dueDate');
+      const txDateParam = searchParams.get('transactionDate');
       const transcriptParam = searchParams.get('transcript');
       const scanParam = searchParams.get('scan');
       if (scanParam === '1' || scanParam === 'true') {
         setScanOpen(true);
       }
 
+      const toDateKeySafe = (val) => {
+        if (!val || val === 'None' || val === 'No due date') return "";
+        const s = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const d = new Date(s);
+        return !isNaN(d.getTime()) ? toISTDateKey(d) || "" : "";
+      };
+
       const modeParam = searchParams.get("mode");
       const validModes = ["cash", "upi", "bank", "other"];
       const validTypes = ["credit", "payment", "cashbook_in", "cashbook_out"];
-      const hasExplicitQuery = Boolean(nameParam || amountParam || transcriptParam || noteParam || (typeParam && validTypes.includes(typeParam)));
+      const hasExplicitQuery = Boolean(nameParam || amountParam || transcriptParam || noteParam || dueDateParam || txDateParam || (typeParam && validTypes.includes(typeParam)));
       const rawIntent = localStorage.getItem('voice_intent');
 
-      if (hasExplicitQuery && (manualParam === 'true' || nameParam || amountParam || transcriptParam)) {
+      if (hasExplicitQuery && (manualParam === 'true' || nameParam || amountParam || transcriptParam || dueDateParam || txDateParam)) {
         setIsVoiceEntry(Boolean(transcriptParam));
         if (transcriptParam) setVoiceRawText(transcriptParam);
         if (nameParam) setCustomerName(nameParam);
         if (amountParam && Number(amountParam) > 0) setAmount(String(amountParam));
         if (noteParam) setNote(noteParam);
         if (modeParam && validModes.includes(modeParam)) setPaymentMode(modeParam);
+        const resolvedType = typeParam && validTypes.includes(typeParam) ? typeParam : transactionType;
         if (typeParam && validTypes.includes(typeParam)) {
           setTransactionType(typeParam);
         }
-        setTransactionDate(toISTDateKey(new Date()));
+        const parsedTxKey = toDateKeySafe(txDateParam);
+        const parsedDueKey = toDateKeySafe(dueDateParam);
+        if (resolvedType === "payment") {
+          setTransactionDate(parsedTxKey || parsedDueKey || toISTDateKey(new Date()));
+          setDueDate("");
+        } else {
+          setTransactionDate(parsedTxKey || toISTDateKey(new Date()));
+          setDueDate(parsedDueKey);
+        }
         localStorage.removeItem('voice_intent');
       } else if (rawIntent && manualParam !== 'true') {
         // Voice path
@@ -718,14 +737,6 @@ export default function UnifiedTransactionForm() {
           setConfidence(parsed.confidence || 0);
           setVoiceRawText(parsed.raw || "");
           setIsVoiceEntry(true);
-
-          const toDateKeySafe = (val) => {
-            if (!val || val === 'None' || val === 'No due date') return "";
-            const s = String(val).trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-            const d = new Date(s);
-            return !isNaN(d.getTime()) ? toISTDateKey(d) || "" : "";
-          };
 
           const parsedTxKey = toDateKeySafe(parsed.transactionDate);
           const parsedDueKey = toDateKeySafe(parsed.dueDate);
