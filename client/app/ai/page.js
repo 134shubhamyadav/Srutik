@@ -546,7 +546,7 @@ export default function SrutikAIPage() {
     shopSnapshot?.portfolioHealth?.avgRepaymentProbability;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] pb-32 lg:pb-12 pt-6 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F9FD] pb-32 lg:pb-12 pt-6 px-4 sm:px-6">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -563,7 +563,7 @@ export default function SrutikAIPage() {
                 onClick={toggleAutoSpeak}
                 className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   autoSpeak
-                    ? "bg-blue-50 text-[#1D4ED8] border-blue-200"
+                    ? "bg-blue-50 text-[#1579E6] border-blue-200"
                     : "bg-white text-slate-600 border-slate-200"
                 }`}
               >
@@ -590,7 +590,7 @@ export default function SrutikAIPage() {
             <motion.div variants={itemVariants} className="h-full">
               <Card className="p-4 h-full flex flex-col justify-between gap-2 hover:border-slate-300">
                 <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-                  <TrendingUp size={14} className="text-[#1D4ED8] shrink-0" />
+                  <TrendingUp size={14} className="text-[#1579E6] shrink-0" />
                   <span className="truncate">{t("expectedThisWeek", "Expected weekly")}</span>
                 </div>
                 <p className="text-xl font-bold text-slate-900 font-display leading-none tabular-nums">
@@ -601,7 +601,7 @@ export default function SrutikAIPage() {
             <motion.div variants={itemVariants} className="h-full">
               <Card className="p-4 h-full flex flex-col justify-between gap-2 hover:border-slate-300">
                 <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-                  <ShieldCheck size={14} className="text-[#1D4ED8] shrink-0" />
+                  <ShieldCheck size={14} className="text-[#1579E6] shrink-0" />
                   <span className="truncate">{t("collectionRate", "Collection rate")}</span>
                 </div>
                 <p className="text-xl font-bold text-slate-900 font-display leading-none tabular-nums">
@@ -645,7 +645,7 @@ export default function SrutikAIPage() {
             <Card className="flex flex-col h-[480px] sm:h-[520px] overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1579E6] flex items-center justify-center shrink-0">
                     <Sparkles size={17} />
                   </div>
                   <div className="min-w-0">
@@ -669,7 +669,7 @@ export default function SrutikAIPage() {
                     <div
                       className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                         m.role === "user"
-                          ? "bg-[#1D4ED8] text-white"
+                          ? "bg-[#1579E6] text-white"
                           : "bg-slate-50 text-slate-800 border border-slate-200"
                       }`}
                     >
@@ -681,8 +681,8 @@ export default function SrutikAIPage() {
                             title={speakingIdx === idx ? A.stopVoice : A.listenLang}
                             className={`p-1.5 rounded-lg border cursor-pointer shrink-0 transition-colors ${
                               speakingIdx === idx
-                                ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                                : "bg-white text-slate-500 border-slate-200 hover:border-[#1D4ED8]"
+                                ? "bg-[#1579E6] text-white border-[#1579E6]"
+                                : "bg-white text-slate-500 border-slate-200 hover:border-[#1579E6]"
                             }`}
                           >
                             {speakingIdx === idx ? <Square size={13} /> : <Volume2 size={14} />}
@@ -712,7 +712,7 @@ export default function SrutikAIPage() {
                             <button
                               key={a.label}
                               onClick={() => router.push(a.href)}
-                              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#1D4ED8] text-xs font-semibold text-slate-800 flex items-center gap-1 cursor-pointer transition-colors"
+                              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#1579E6] text-xs font-semibold text-slate-800 flex items-center gap-1 cursor-pointer transition-colors"
                             >
                               {a.label} <ArrowRight size={12} />
                             </button>
@@ -728,7 +728,7 @@ export default function SrutikAIPage() {
                     animate={{ opacity: 1 }}
                     className="flex items-center gap-2 text-xs text-slate-500"
                   >
-                    <span className="w-2 h-2 rounded-full bg-[#1D4ED8] animate-pulse" />
+                    <span className="w-2 h-2 rounded-full bg-[#1579E6] animate-pulse" />
                     {A.checkingKhata}
                   </motion.div>
                 )}
@@ -759,12 +759,12 @@ export default function SrutikAIPage() {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && sendMessage()}
                   placeholder={t("aiAskPlaceholder", `Ask in ${langMeta.nativeLabel}...`)}
-                  className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                  className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#1579E6]"
                 />
                 <button
                   onClick={() => sendMessage()}
                   disabled={!input.trim() || busy}
-                  className="h-11 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                  className="h-11 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
                 >
                   <Send size={14} /> {t("assistantAskBtn", "Ask")}
                 </button>

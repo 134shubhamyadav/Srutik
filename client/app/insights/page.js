@@ -23,8 +23,8 @@ import OwnerLockGate from "@/components/security/OwnerLockGate";
 import { useT } from "@/lib/i18n";
 
 const CHART_COLORS = {
-  collected: "#1D4ED8",
-  pending: "#D97706",
+  collected: "#5B8F43",
+  pending: "#1579E6",
 };
 
 const INSIGHTS_COPY = {
@@ -872,7 +872,7 @@ export default function ShopReportPage() {
 
   return (
     <OwnerLockGate title={ic.lockTitle} subtitle={ic.lockSub}>
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 lg:px-8 pt-8 text-slate-900 dark:text-white transition-colors">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 lg:px-8 pt-8 text-slate-900 dark:text-white transition-colors">
       <div className="max-w-6xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
@@ -901,7 +901,7 @@ export default function ShopReportPage() {
           </div>
         ) : totalCustCount === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
-            <BarChart2 size={36} className="mx-auto mb-3 text-[#1D4ED8] opacity-40" />
+            <BarChart2 size={36} className="mx-auto mb-3 text-[#1579E6] opacity-40" />
             <p className="text-base font-bold">{ic.emptyTitle}</p>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-sm mx-auto">
               {ic.emptySub}
@@ -913,7 +913,7 @@ export default function ShopReportPage() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
               {[
                 { label: ic.totalToCollect, val: `₹${totalPending.toLocaleString("en-IN")}`, icon: TrendingDown, tint: "text-slate-600" },
-                { label: ic.collectedSoFar, val: `₹${totalCollected.toLocaleString("en-IN")}`, icon: TrendingUp, tint: "text-[#1D4ED8]" },
+                { label: ic.collectedSoFar, val: `₹${totalCollected.toLocaleString("en-IN")}`, icon: TrendingUp, tint: "text-[#1579E6]" },
                 { label: ic.collectionRate, val: `${collectionRate}%`, icon: Target, tint: "text-emerald-700" },
                 { label: ic.avgPayTime, val: `${avgPaymentDelay} ${ic.daysUnit}`, icon: AlertCircle, tint: "text-slate-500" },
               ].map(({ label, val, icon: Icon, tint }) => (
@@ -946,7 +946,7 @@ export default function ShopReportPage() {
                 <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={monthlyTrend} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(10,31,68,0.08)" vertical={false} />
                       <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                       <Tooltip content={<CurrencyTooltip />} />
@@ -962,7 +962,7 @@ export default function ShopReportPage() {
                 <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={agingBuckets} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(10,31,68,0.08)" vertical={false} />
                       <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                       <Tooltip content={<CurrencyTooltip />} />
@@ -970,7 +970,7 @@ export default function ShopReportPage() {
                         {agingBuckets.map((_, idx) => (
                           <Cell
                             key={idx}
-                            fill={idx === 0 ? "#059669" : idx === 1 ? "#D97706" : idx === 2 ? "#EA580C" : "#DC2626"}
+                            fill={idx === 0 ? "#5B8F43" : idx === 1 ? "#D97706" : idx === 2 ? "#EA580C" : "#DC2626"}
                           />
                         ))}
                       </Bar>
@@ -1007,7 +1007,7 @@ export default function ShopReportPage() {
                   <div className="space-y-3 flex-1">
                     <div>
                       <p className="text-xs text-slate-500 dark:text-slate-400">{ic.moneyCollected}</p>
-                      <p className="text-lg font-bold tabular-nums text-[#1D4ED8] dark:text-blue-400">
+                      <p className="text-lg font-bold tabular-nums text-[#1579E6] dark:text-blue-400">
                         ₹{totalCollected.toLocaleString("en-IN")}
                       </p>
                     </div>
@@ -1085,7 +1085,7 @@ export default function ShopReportPage() {
               <div className="space-y-4 pt-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <CalendarCheck size={18} className="text-[#1D4ED8]" />
+                    <CalendarCheck size={18} className="text-[#1579E6]" />
                     <h2 className="text-lg font-bold font-display">{ic.weekSection}</h2>
                   </div>
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1102,19 +1102,19 @@ export default function ShopReportPage() {
                           {ic.expectedCashIn} ₹{Number(shopOverview.cashflow7d?.predictedInflowTotal || 0).toLocaleString("en-IN")}
                         </p>
                       </div>
-                      <span className="text-xs font-bold capitalize text-[#1D4ED8] dark:text-blue-400">
+                      <span className="text-xs font-bold capitalize text-[#1579E6] dark:text-blue-400">
                         {shopOverview.cashflow7d?.trendDirection || ic.steady}
                       </span>
                     </div>
                     <div className="h-56 w-full">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={shopOverview.cashflow7d?.daily || []} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.2)" vertical={false} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(10,31,68,0.08)" vertical={false} />
                           <XAxis dataKey="day" tick={{ fontSize: 12, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} />
                           <YAxis tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                           <Tooltip content={<CurrencyTooltip />} />
-                          <Bar dataKey="predictedInflow" name={ic.expectedCashInBar} fill="#1D4ED8" radius={[6, 6, 0, 0]} />
-                          <Bar dataKey="predictedOutflow" name={ic.expectedExpenseBar} fill="#D97706" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="predictedInflow" name={ic.expectedCashInBar} fill="#5B8F43" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="predictedOutflow" name={ic.expectedExpenseBar} fill="#1579E6" radius={[6, 6, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -1158,7 +1158,7 @@ export default function ShopReportPage() {
                   <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
-                        <Sparkles size={16} className="text-[#1D4ED8]" />
+                        <Sparkles size={16} className="text-[#1579E6]" />
                         <h3 className="text-base font-bold font-display">{ic.habitsTitle}</h3>
                       </div>
                       <span className="text-xs font-bold tabular-nums text-slate-500">

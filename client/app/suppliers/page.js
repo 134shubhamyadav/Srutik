@@ -580,7 +580,7 @@ export default function SuppliersPage() {
 
   return (
     <OwnerLockGate title={L.lockTitle} subtitle={L.lockSub}>
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 pt-6 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 pt-6 px-4 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-5">
         <PageHeader
           title={t("navSuppliers", "Suppliers")}
@@ -598,7 +598,7 @@ export default function SuppliersPage() {
                 setFormError("");
                 setShowAdd(true);
               }}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <Plus size={15} /> {t("addSupplier", "Add Supplier")}
             </button>
@@ -658,7 +658,7 @@ export default function SuppliersPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={L.searchPh}
-            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6]"
           />
         </div>
 
@@ -679,7 +679,7 @@ export default function SuppliersPage() {
                     onClick={() => selectSupplier(sp._id)}
                     className={`p-4 transition-all ${
                       selectedId === sp._id
-                        ? "ring-2 ring-[#1D4ED8]/50 border-[#1D4ED8]"
+                        ? "ring-2 ring-[#1579E6]/50 border-[#1579E6]"
                         : "hover:border-slate-300 dark:hover:border-slate-700"
                     }`}
                   >
@@ -735,7 +735,7 @@ export default function SuppliersPage() {
                             });
                           }}
                           aria-label="Edit supplier"
-                          className="min-w-[44px] min-h-[44px] -my-2 rounded-xl text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer transition-colors"
+                          className="min-w-[44px] min-h-[44px] -my-2 rounded-xl text-slate-600 dark:text-slate-300 hover:text-[#1579E6] hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer transition-colors"
                         >
                           <Pencil size={16} />
                         </button>
@@ -759,7 +759,7 @@ export default function SuppliersPage() {
 
                   <form
                     onSubmit={handleAddEntry}
-                    className="space-y-3 bg-[#F6F8FB] dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-800"
+                    className="space-y-3 bg-[#F4F9FD] dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-800"
                   >
                     <div className="flex gap-2">
                       <button
@@ -801,7 +801,7 @@ export default function SuppliersPage() {
                               onClick={() => setEntryForm((f) => ({ ...f, paymentMode: m.id }))}
                               className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                                 entryForm.paymentMode === m.id
-                                  ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                                  ? "bg-[#1579E6] text-white border-[#1579E6]"
                                   : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
                               }`}
                             >
@@ -827,7 +827,7 @@ export default function SuppliersPage() {
                         placeholder={L.amountPh}
                         value={entryForm.amount}
                         onChange={(e) => setEntryForm((f) => ({ ...f, amount: e.target.value }))}
-                        className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                        className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                       />
                       <input
                         type="text"
@@ -835,14 +835,14 @@ export default function SuppliersPage() {
                         placeholder={L.billNotePh}
                         value={entryForm.note}
                         onChange={(e) => setEntryForm((f) => ({ ...f, note: e.target.value }))}
-                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={busy}
-                      className="w-full min-h-[44px] py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[44px] py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
                       {t("saveEntryBtn", "Save Entry")}
                     </button>
@@ -863,7 +863,7 @@ export default function SuppliersPage() {
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{tx.note}</p>
                               {!isPurchase && tx.paymentMode && (
-                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-[#1D4ED8] border border-blue-200">
+                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-[#1579E6] border border-blue-200">
                                   {tx.paymentMode === "upi" ? t("modeUpi", "UPI") : tx.paymentMode === "bank" ? t("modeBank", "Bank") : t("modeCash", "Cash")}
                                 </span>
                               )}
@@ -927,7 +927,7 @@ export default function SuppliersPage() {
                 placeholder={L.agencyName}
                 value={newSup.name}
                 onChange={(e) => setNewSup((s) => ({ ...s, name: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <div>
@@ -938,7 +938,7 @@ export default function SuppliersPage() {
                 placeholder={L.categoryPh}
                 value={newSup.category}
                 onChange={(e) => setNewSup((s) => ({ ...s, category: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <div>
@@ -951,13 +951,13 @@ export default function SuppliersPage() {
                 placeholder={L.phonePh}
                 value={newSup.phone}
                 onChange={(e) => setNewSup((s) => ({ ...s, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="w-full py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               {L.saveSupplier}
             </button>
@@ -998,7 +998,7 @@ export default function SuppliersPage() {
                 placeholder={L.agencyName}
                 value={editingSup.name}
                 onChange={(e) => setEditingSup((s) => ({ ...s, name: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <div>
@@ -1009,7 +1009,7 @@ export default function SuppliersPage() {
                 placeholder={L.category}
                 value={editingSup.category}
                 onChange={(e) => setEditingSup((s) => ({ ...s, category: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <div>
@@ -1022,14 +1022,14 @@ export default function SuppliersPage() {
                 placeholder={L.phone10Opt}
                 value={editingSup.phone}
                 onChange={(e) => setEditingSup((s) => ({ ...s, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
               />
             </div>
             <div className="flex flex-col gap-2 pt-1">
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[44px] py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[44px] py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {busy ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes")}
               </button>

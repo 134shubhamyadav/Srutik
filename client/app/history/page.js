@@ -483,7 +483,7 @@ export default function HistoryTrashPage() {
 
   return (
     <OwnerLockGate title={h.lockTitle} subtitle={h.lockSub}>
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
       <div className="max-w-3xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -569,7 +569,7 @@ export default function HistoryTrashPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={h.searchPh}
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -580,7 +580,7 @@ export default function HistoryTrashPage() {
                     onClick={() => setTypeFilter(f.id)}
                     className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                       typeFilter === f.id
-                        ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                        ? "bg-[#1579E6] text-white border-[#1579E6]"
                         : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800"
                     }`}
                   >

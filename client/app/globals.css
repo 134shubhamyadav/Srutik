@@ -6,8 +6,23 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --color-primary: #1D4ED8;
-  --color-accent: #047857;
+  /* Glacier Blue — primary brand & trust palette */
+  --color-glacier-950: #0A1F44;
+  --color-glacier-900: #0D3E7C;
+  --color-glacier-600: #1579E6;
+  --color-glacier-400: #5BAFF9;
+  --color-glacier-200: #B9DEFF;
+  --color-glacier-50: #EAF6FF;
+  /* Pistachio — positive cash, received & settled palette */
+  --color-pistachio-950: #1B3B1A;
+  --color-pistachio-800: #2E5D2C;
+  --color-pistachio-600: #5B8F43;
+  --color-pistachio-400: #8FCF6A;
+  --color-pistachio-200: #C7E9A5;
+  --color-pistachio-50: #F3FBE6;
+  /* Semantic bindings */
+  --color-primary: #1579E6;
+  --color-accent: #5B8F43;
   --border-width-3: 3px;
 }
 
@@ -15,15 +30,17 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --primary: #1D4ED8;
-  --accent: #047857;
-  --bg: #F6F8FB;
+  --primary: #1579E6;
+  --primary-dark: #0D3E7C;
+  --accent: #5B8F43;
+  --accent-dark: #2E5D2C;
+  --bg: #F4F9FD;
   --surface: #FFFFFF;
-  --border: #E2E8F0;
-  --text: #0F172A;
-  --muted: #64748B;
+  --border: #D9E9F7;
+  --text: #0A1F44;
+  --muted: #4D627A;
   --glass: rgba(255, 255, 255, 0.94);
-  --glass-border: rgba(226, 232, 240, 0.9);
+  --glass-border: rgba(185, 222, 255, 0.7);
 }
 
 /* High-contrast sunlight mode for bright outdoor shop counters */
@@ -65,14 +82,26 @@ h1, h2, h3, h4, h5 {
 }
 
 .gradient-text {
-  background: linear-gradient(135deg, #1D4ED8, #1E40AF);
+  background: linear-gradient(135deg, #1579E6, #0D3E7C);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
 .gradient-bg {
-  background: linear-gradient(135deg, #1D4ED8, #1E40AF);
+  background: linear-gradient(135deg, #1579E6, #0D3E7C);
+}
+
+.pistachio-bg {
+  background: linear-gradient(135deg, #5B8F43, #2E5D2C);
+}
+
+.glacier-surface {
+  background: #F4F9FD;
+}
+
+select.appearance-none::-ms-expand {
+  display: none;
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

@@ -1071,7 +1071,7 @@ export default function SrutikAssistant({
               className="w-full max-w-xl max-h-full sm:max-h-[86dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
             >
               {/* Single calm Trust Blue active bar */}
-              <div className="h-1 w-full bg-[#1D4ED8] shrink-0 overflow-hidden">
+              <div className="h-1 w-full bg-[#1579E6] shrink-0 overflow-hidden">
                 {listening && (
                   <motion.div
                     initial={{ x: "-100%" }}
@@ -1085,7 +1085,7 @@ export default function SrutikAssistant({
               {/* Pinned Single-Line Header (never clips when content scrolls) */}
               <div className="px-5 pt-4 pb-3 border-b border-slate-100 bg-white shrink-0 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1579E6] flex items-center justify-center shrink-0">
                     <Sparkles size={18} />
                   </div>
                   <div className="min-w-0">
@@ -1104,7 +1104,7 @@ export default function SrutikAssistant({
                     aria-label={autoSpeak ? t("assistantMuted", "Muted") : t("assistantVoiceOn", "Voice On")}
                     className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                       autoSpeak
-                        ? "bg-blue-50 text-[#1D4ED8] border-blue-200"
+                        ? "bg-blue-50 text-[#1579E6] border-blue-200"
                         : "bg-slate-100 text-slate-500 border-slate-200"
                     }`}
                   >
@@ -1143,7 +1143,7 @@ export default function SrutikAssistant({
                       className={`relative z-10 w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center cursor-pointer transition-all shadow-xl ${
                         listening
                           ? "bg-red-600 hover:bg-red-700 text-white shadow-red-500/35 ring-4 ring-red-100"
-                          : "bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-blue-600/30 ring-4 ring-blue-100"
+                          : "bg-[#1579E6] hover:bg-[#0D3E7C] text-white shadow-blue-600/30 ring-4 ring-blue-100"
                       }`}
                     >
                       <Mic size={34} strokeWidth={2.2} />
@@ -1176,7 +1176,7 @@ export default function SrutikAssistant({
                         ? t("assistantOrTypeSaveOrCancel", 'Or type "Save" or "Cancel"...')
                         : langMeta.samplePhrase
                     }
-                    className="flex-1 min-w-0 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+                    className="flex-1 min-w-0 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6]"
                   />
                   <button
                     onClick={() => handleQuery()}
@@ -1188,7 +1188,7 @@ export default function SrutikAssistant({
                 </div>
 
                 {spokenBanner && (
-                  <p className="text-xs text-[#1D4ED8] font-medium">{spokenBanner}</p>
+                  <p className="text-xs text-[#1579E6] font-medium">{spokenBanner}</p>
                 )}
 
                 {/* Localized Quick Chips (hidden when previewing/showing receipt to keep focus clear) */}
@@ -1198,7 +1198,7 @@ export default function SrutikAssistant({
                       <button
                         key={chip}
                         onClick={() => { setInput(chip); handleQuery(chip); }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-[#1D4ED8] text-xs font-medium text-slate-700 cursor-pointer transition-colors text-left"
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-[#1579E6] text-xs font-medium text-slate-700 cursor-pointer transition-colors text-left"
                       >
                         {chip}
                       </button>
@@ -1209,7 +1209,7 @@ export default function SrutikAssistant({
                 {/* Loading State */}
                 {loading && (
                   <div className="p-4 rounded-2xl bg-slate-50 text-xs text-slate-500 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-[#1D4ED8] animate-pulse" />
+                    <span className="w-2 h-2 rounded-full bg-[#1579E6] animate-pulse" />
                     {t("assistantCheckingKhata", "Srutik AI is checking your ledger...")}
                   </div>
                 )}
@@ -1244,8 +1244,8 @@ export default function SrutikAssistant({
                         aria-label={speaking ? t("assistantMuted", "Stop") : t("assistantVoiceOn", "Listen")}
                         className={`p-2 rounded-xl border cursor-pointer shrink-0 transition-colors ${
                           speaking
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#1D4ED8]"
+                            ? "bg-[#1579E6] text-white border-[#1579E6]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#1579E6]"
                         }`}
                       >
                         {speaking ? <Square size={14} /> : <Volume2 size={15} />}
@@ -1272,7 +1272,7 @@ export default function SrutikAssistant({
                               closeAssistant();
                               router.push("/suppliers");
                             }}
-                            className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             {t("assistantOpenSuppliers", "Open Suppliers")} (₹{Number(voiceParsed.amount).toLocaleString("en-IN")}) <ArrowRight size={13} />
                           </button>
@@ -1282,7 +1282,7 @@ export default function SrutikAssistant({
                             <button
                               key={act.label}
                               onClick={() => { closeAssistant(); router.push(act.href); }}
-                              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:border-[#1D4ED8] flex items-center gap-1 cursor-pointer"
+                              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:border-[#1579E6] flex items-center gap-1 cursor-pointer"
                             >
                               {act.label} <ArrowRight size={12} />
                             </button>
@@ -1296,7 +1296,7 @@ export default function SrutikAssistant({
                 {!loading && multiReceipts.length > 0 && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8] min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#1579E6] min-w-0">
                         <Layers size={14} className="shrink-0" />
                         <span className="truncate">
                           {multiSummary || `${multiReceipts.length} Receipts`}

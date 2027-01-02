@@ -273,10 +273,10 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen gap-4 px-4 bg-[#F6F8FB]">
+    <div className="flex flex-col items-center justify-center min-h-screen gap-4 px-4 bg-[#F4F9FD]">
       <div className="w-full max-w-xs flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
         <label htmlFor="simple-login-lang" className="text-xs font-bold text-slate-600 flex items-center gap-1.5 shrink-0">
-          <Globe size={14} className="text-[#1D4ED8]" />
+          <Globe size={14} className="text-[#1579E6]" />
           {L.language}
         </label>
         <div className="relative flex-1 max-w-[170px]">
@@ -284,7 +284,7 @@ export default function LoginPage() {
             id="simple-login-lang"
             value={selectedLang}
             onChange={(e) => handleLanguageChange(e.target.value)}
-            className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg py-1.5 pl-2.5 pr-7 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+            className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg py-1.5 pl-2.5 pr-7 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1579E6] cursor-pointer"
           >
             {SUPPORTED_LANGUAGES.map((lang) => (
               <option key={lang.code} value={lang.code}>

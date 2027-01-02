@@ -527,7 +527,7 @@ export default function SuccessPage() {
   const isCashbookIn = txData.type === 'cashbook_in';
   const isCashbook = isCashbookOut || isCashbookIn;
 
-  let themeColorClass = "text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/40";
+  let themeColorClass = "text-[#1579E6] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/40";
   if (isCashbookOut) {
     themeColorClass = "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/40";
   } else if (isCashbookIn || txData.type === 'payment') {
@@ -539,7 +539,7 @@ export default function SuccessPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex flex-col items-center justify-between px-5 pt-14 pb-12 relative overflow-hidden transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] flex flex-col items-center justify-between px-5 pt-14 pb-12 relative overflow-hidden transition-colors duration-200">
       <div className="flex-1 flex flex-col items-center justify-center text-center w-full max-w-sm">
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }}
@@ -575,7 +575,7 @@ export default function SuccessPage() {
               <p className="text-[10px] font-bold text-slate-400 tracking-normal">{t.transactionCode}</p>
               <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-0.5 break-all">{txData.receiptId || (txData.id ? `REF-${String(txData.id).slice(-6).toUpperCase()}` : (txData.queuedOffline ? "OFFLINE" : "N/A"))}</p>
             </div>
-            <div className={`w-7 h-7 shrink-0 ${isCredit ? "bg-blue-50 text-[#1D4ED8]" : isCashbookOut ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-700"} rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-800`}>
+            <div className={`w-7 h-7 shrink-0 ${isCredit ? "bg-blue-50 text-[#1579E6]" : isCashbookOut ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-700"} rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-800`}>
               <CheckCircle size={14} />
             </div>
           </div>
@@ -603,8 +603,8 @@ export default function SuccessPage() {
           >
             <div className={`border rounded-2xl p-4 text-left ${isCredit ? "bg-blue-50/70 border-blue-200 dark:bg-blue-950/20 dark:border-blue-900/40" : "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-900/40"}`}>
               <div className="flex items-center gap-2 mb-2">
-                <MessageCircle size={13} className={isCredit ? "text-[#1D4ED8] dark:text-blue-400" : "text-emerald-700 dark:text-emerald-400"} />
-                <span className={`text-[10px] font-bold tracking-normal ${isCredit ? "text-[#1D4ED8] dark:text-blue-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+                <MessageCircle size={13} className={isCredit ? "text-[#1579E6] dark:text-blue-400" : "text-emerald-700 dark:text-emerald-400"} />
+                <span className={`text-[10px] font-bold tracking-normal ${isCredit ? "text-[#1579E6] dark:text-blue-300" : "text-emerald-700 dark:text-emerald-300"}`}>
                   {isCredit ? t.whatsappReminder : t.whatsappReceipt}
                 </span>
               </div>
@@ -631,7 +631,7 @@ export default function SuccessPage() {
                 <div className="flex-1 min-w-0 text-left">
                   <p className="text-[10px] font-bold text-slate-400 tracking-normal">{uiT("upiPayLabel", "UPI Payment Link")}</p>
                   {user?.upiId ? (
-                    <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 truncate mt-0.5">{user.upiId}</p>
+                    <p className="text-xs font-bold text-[#1579E6] dark:text-blue-400 truncate mt-0.5">{user.upiId}</p>
                   ) : (
                     <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{uiT("noUpiConfigured", "Add your UPI ID in Settings to share payment links.")}</p>
                   )}
@@ -639,7 +639,7 @@ export default function SuccessPage() {
                 {user?.upiId && (
                   <button
                     onClick={handleCopy}
-                    className="text-[11px] bg-[#F6F8FB] hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-white px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer"
+                    className="text-[11px] bg-[#F4F9FD] hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-white px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer"
                   >
                     {copied ? t.copied : t.copy}
                   </button>
@@ -666,7 +666,7 @@ export default function SuccessPage() {
       >
         <button 
           onClick={() => router.push("/voice")}
-          className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
           {t.recordMore} <ArrowRight size={14} />
         </button>

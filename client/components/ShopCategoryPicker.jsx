@@ -54,8 +54,8 @@ export default function ShopCategoryPicker({
   };
 
   const selectCls = compact
-    ? "w-full appearance-none bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-2 pl-3 pr-8 text-xs font-semibold text-slate-800 dark:text-white outline-none focus:border-[#1D4ED8] cursor-pointer"
-    : "w-full appearance-none bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-3 pl-3.5 pr-9 text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-[#1D4ED8] cursor-pointer";
+    ? "w-full appearance-none bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-2 pl-3 pr-8 text-xs font-semibold text-slate-800 dark:text-white outline-none focus:border-[#1579E6] cursor-pointer"
+    : "w-full appearance-none bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl py-3 pl-3.5 pr-9 text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-[#1579E6] cursor-pointer";
 
   const labelCls = compact
     ? "block text-[10px] font-bold text-slate-500 mb-1"
@@ -74,7 +74,7 @@ export default function ShopCategoryPicker({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={copy.searchPh}
-            className="w-full bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl py-2 pl-9 pr-8 text-xs font-medium text-slate-800 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#1D4ED8]"
+            className="w-full bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl py-2 pl-9 pr-8 text-xs font-medium text-slate-800 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#1579E6]"
           />
           {searchQuery && (
             <button
@@ -106,7 +106,7 @@ export default function ShopCategoryPicker({
                         {item.categoryLabel}
                       </p>
                     </div>
-                    <Tag size={12} className="text-[#1D4ED8] shrink-0" />
+                    <Tag size={12} className="text-[#1579E6] shrink-0" />
                   </button>
                 ))
               )}

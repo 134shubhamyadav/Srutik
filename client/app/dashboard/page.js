@@ -81,12 +81,12 @@ const SHOP_CARD_DESIGNS = [
   {
     id: "navy",
     label: "Royal Blue",
-    grad: "from-[#1D4ED8] via-blue-700 to-blue-900",
-    hexStart: "#1d4ed8",
+    grad: "from-[#1579E6] via-blue-700 to-blue-900",
+    hexStart: "#1579E6",
     hexEnd: "#1e3a8a",
     isLight: false,
     accent: "rings",
-    swatchBg: "bg-gradient-to-br from-[#1D4ED8] to-blue-900",
+    swatchBg: "bg-gradient-to-br from-[#1579E6] to-blue-900",
   },
   {
     id: "forest",
@@ -117,7 +117,7 @@ const SHOP_CARD_DESIGNS = [
     hexEnd: "#f1f5f9",
     isLight: true,
     accent: "top_bar",
-    swatchBg: "bg-white border-t-[3px] border-t-[#1D4ED8]",
+    swatchBg: "bg-white border-t-[3px] border-t-[#1579E6]",
   },
   {
     id: "split_duo",
@@ -127,7 +127,7 @@ const SHOP_CARD_DESIGNS = [
     hexEnd: "#f8fafc",
     isLight: true,
     accent: "left_bar",
-    swatchBg: "bg-white border-l-[6px] border-l-[#1D4ED8]",
+    swatchBg: "bg-white border-l-[6px] border-l-[#1579E6]",
   },
   {
     id: "saffron",
@@ -1357,14 +1357,14 @@ export default function Dashboard() {
       ctx.lineWidth = 1.5;
       ctx.strokeRect(18, 18, 564, 324);
     } else if (design.accent === "top_bar") {
-      ctx.fillStyle = "#1d4ed8";
+      ctx.fillStyle = "#1579E6";
       ctx.fillRect(0, 0, 600, 10);
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 2;
       ctx.strokeRect(1, 1, 598, 358);
     } else if (design.accent === "left_bar") {
       const sideGrad = ctx.createLinearGradient(0, 0, 0, 360);
-      sideGrad.addColorStop(0, "#1d4ed8");
+      sideGrad.addColorStop(0, "#1579E6");
       sideGrad.addColorStop(1, "#1e3a8a");
       ctx.fillStyle = sideGrad;
       ctx.fillRect(0, 0, 36, 360);
@@ -1402,7 +1402,7 @@ export default function Dashboard() {
     ctx.fillRect(508, 36, 52, 52);
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
-    ctx.fillStyle = isLight ? "#1d4ed8" : isGold ? "#fde68a" : "#ffffff";
+    ctx.fillStyle = isLight ? "#1579E6" : isGold ? "#fde68a" : "#ffffff";
     ctx.font = "bold 24px sans-serif";
     ctx.fillText(shopInitial, 534, 62);
     ctx.textAlign = "left";
@@ -1421,7 +1421,7 @@ export default function Dashboard() {
     }
 
     if (cardCategory) {
-      ctx.fillStyle = isLight ? "#1d4ed8" : isGold ? "#fcd34d" : "#ffffff";
+      ctx.fillStyle = isLight ? "#1579E6" : isGold ? "#fcd34d" : "#ffffff";
       ctx.font = "bold 12px sans-serif";
       ctx.fillText(cardCategory.toUpperCase(), contentX, 84 + taglineOffset);
     }
@@ -1515,7 +1515,7 @@ export default function Dashboard() {
     ctx.stroke();
 
     ctx.font = "bold 22px sans-serif";
-    ctx.fillStyle = "#1D4ED8";
+    ctx.fillStyle = "#1579E6";
     ctx.fillText("Total Bill:", 30, 340);
     ctx.fillText(`₹${finalVal.toFixed(2)}`, 250, 340);
 
@@ -1819,7 +1819,7 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28">
+      <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28">
         <div className="max-w-6xl mx-auto px-5 pt-10 pb-4 space-y-4">
           <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
           <div className="h-7 w-52 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
@@ -1844,7 +1844,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] pb-28 lg:pb-12 relative">
+    <div className="min-h-screen bg-[#F4F9FD] pb-28 lg:pb-12 relative">
       <FloatingBlobs />
       <div className="max-w-6xl mx-auto">
         {/* Clean Shop Header */}
@@ -1891,7 +1891,7 @@ export default function Dashboard() {
               className={`mt-3 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
                 syncError
                   ? "bg-amber-50 border-amber-200 text-amber-900"
-                  : "bg-blue-50 border-blue-200 text-[#1D4ED8]"
+                  : "bg-blue-50 border-blue-200 text-[#1579E6]"
               }`}
             >
               <span className="flex items-center gap-2 truncate">
@@ -1943,7 +1943,7 @@ export default function Dashboard() {
                   <button
                     type="button"
                     onClick={() => router.push("/insights")}
-                    className="self-start sm:self-auto text-[13px] font-semibold text-[#1D4ED8] hover:underline tabular-nums whitespace-nowrap cursor-pointer"
+                    className="self-start sm:self-auto text-[13px] font-semibold text-[#1579E6] hover:underline tabular-nums whitespace-nowrap cursor-pointer"
                   >
                     {t.expectedWeek}: ₹{Number(shopOverview.cashflow7d.predictedInflowTotal || 0).toLocaleString("en-IN")} →
                   </button>
@@ -2005,7 +2005,7 @@ export default function Dashboard() {
                 <span className="font-medium text-slate-500">{t.netBalance}</span>
                 <span
                   className={`font-semibold tabular-nums whitespace-nowrap ${
-                    totalPending - supplierPayable >= 0 ? "text-emerald-700" : "text-red-600"
+                    totalPending - supplierPayable >= 0 ? "text-[#2E5D2C]" : "text-red-600"
                   }`}
                 >
                   {totalPending - supplierPayable >= 0 ? "+" : "-"}₹{Math.abs(totalPending - supplierPayable).toLocaleString("en-IN")}
@@ -2015,7 +2015,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={handleOpenReport}
-                className="w-full h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                className="w-full h-11 rounded-xl bg-[#2E5D2C] hover:bg-[#1B3B1A] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <MessageSquareText size={15} /> {t.dukaanReport}
               </button>
@@ -2038,7 +2038,7 @@ export default function Dashboard() {
             {[
               { label: t.giveCredit, icon: ArrowUpRight, color: "text-red-600 bg-red-50 border-red-100", action: "/confirm?manual=true&type=credit" },
               { label: t.getPayment, icon: ArrowDownLeft, color: "text-emerald-700 bg-emerald-50 border-emerald-100", action: "/confirm?manual=true&type=payment" },
-              { label: t.billPhoto || tr("billPhoto", "Bill Photo"), icon: Camera, color: "text-[#1D4ED8] bg-blue-50 border-blue-100", action: "/confirm?scan=1" },
+              { label: t.billPhoto || tr("billPhoto", "Bill Photo"), icon: Camera, color: "text-[#1579E6] bg-blue-50 border-blue-100", action: "/confirm?scan=1" },
               { label: t.suppliers || tr("navSuppliers", "Suppliers"), icon: Truck, color: "text-slate-700 bg-slate-100 border-slate-200", action: "/suppliers" },
               { label: t.rateList || tr("rateList", "Rate List"), icon: BookMarked, color: "text-slate-700 bg-slate-100 border-slate-200", action: "/catalog" },
               { label: tr("dailyCashDrawer", "Daily Cash"), icon: Calculator, color: "text-slate-700 bg-slate-100 border-slate-200", action: "/galla" },
@@ -2065,7 +2065,7 @@ export default function Dashboard() {
           <div className="relative z-10 px-5 mb-6">
             <div className="flex items-center justify-between mb-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 tracking-normal">
-                <Star size={12} className="text-[#1D4ED8] fill-[#1D4ED8]" /> {t.pinnedRegulars}
+                <Star size={12} className="text-[#1579E6] fill-[#1579E6]" /> {t.pinnedRegulars}
               </span>
               {quickToast && (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
@@ -2141,12 +2141,12 @@ export default function Dashboard() {
           <div className="relative z-10 px-5 mb-6">
             <div className="bg-blue-50/70 border border-blue-200 dark:bg-blue-950/20 dark:border-blue-900/40 rounded-2xl p-4">
               <div className="flex items-center justify-between mb-3">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8] dark:text-blue-400">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1579E6] dark:text-blue-400">
                   <CalendarClock size={14} /> {t.promisedToday} ({promisedCustomers.length})
                 </span>
                 <button
                   onClick={() => router.push("/reminders")}
-                  className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
+                  className="text-xs font-bold text-[#1579E6] dark:text-blue-400 hover:underline cursor-pointer"
                 >
                   {d.openReminders}
                 </button>
@@ -2167,7 +2167,7 @@ export default function Dashboard() {
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-bold tabular-nums text-[#1D4ED8] dark:text-blue-400">
+                    <span className="text-xs font-bold tabular-nums text-[#1579E6] dark:text-blue-400">
                       ₹{c.pending.toLocaleString("en-IN")}
                     </span>
                   </div>
@@ -2183,9 +2183,9 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
               { label: t.cashbookLabel, icon: BookOpen, sub: tr("cashbookSub", "Daily Cash In/Out"), type: "cashbook", colorClass: "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400" },
-              { label: t.noteCounter, icon: IndianRupee, sub: tr("noteCounterSub", "Count Drawer Cash"), type: "galla_calc", colorClass: "bg-blue-50 text-[#1D4ED8]" },
-              { label: t.shopCardLabel, icon: CreditCard, sub: tr("shopCardSub", "Share on WhatsApp"), type: "visiting_card", colorClass: "bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] dark:text-blue-400" },
-              { label: t.gstBillLabel, icon: Calculator, sub: tr("gstBillSub", "Instant GST Math"), type: "gst_calc", colorClass: "bg-blue-50 text-[#1D4ED8]" },
+              { label: t.noteCounter, icon: IndianRupee, sub: tr("noteCounterSub", "Count Drawer Cash"), type: "galla_calc", colorClass: "bg-blue-50 text-[#1579E6]" },
+              { label: t.shopCardLabel, icon: CreditCard, sub: tr("shopCardSub", "Share on WhatsApp"), type: "visiting_card", colorClass: "bg-blue-50 dark:bg-blue-950/30 text-[#1579E6] dark:text-blue-400" },
+              { label: t.gstBillLabel, icon: Calculator, sub: tr("gstBillSub", "Instant GST Math"), type: "gst_calc", colorClass: "bg-blue-50 text-[#1579E6]" },
             ].map(({ label, icon: Icon, sub, type, colorClass }) => (
               <motion.button
                 key={type}
@@ -2420,7 +2420,7 @@ export default function Dashboard() {
                             value={cashAmount}
                             onChange={(e) => setCashAmount(e.target.value)}
                             placeholder="0"
-                            className="w-full pl-8 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-900 text-lg font-bold tabular-nums outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100 transition-all"
+                            className="w-full pl-8 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-900 text-lg font-bold tabular-nums outline-none focus:border-[#1579E6] focus:ring-2 focus:ring-blue-100 transition-all"
                           />
                         </div>
 
@@ -2430,7 +2430,7 @@ export default function Dashboard() {
                               key={amt}
                               type="button"
                               onClick={() => setCashAmount(String((parseFloat(cashAmount) || 0) + amt))}
-                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-semibold text-slate-700 hover:text-[#1D4ED8] tabular-nums shrink-0 cursor-pointer transition-colors"
+                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-semibold text-slate-700 hover:text-[#1579E6] tabular-nums shrink-0 cursor-pointer transition-colors"
                             >
                               +₹{amt.toLocaleString("en-IN")}
                             </button>
@@ -2442,7 +2442,7 @@ export default function Dashboard() {
                           value={cashNote}
                           onChange={(e) => setCashNote(e.target.value)}
                           placeholder={cashType === "in" ? d.cashInPlaceholder : d.cashOutPlaceholder}
-                          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 text-xs font-medium outline-none focus:border-[#1D4ED8] transition-colors"
+                          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 text-xs font-medium outline-none focus:border-[#1579E6] transition-colors"
                         />
 
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -2545,7 +2545,7 @@ export default function Dashboard() {
                       {/* Header */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1D4ED8] border border-blue-100 flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1579E6] border border-blue-100 flex items-center justify-center shrink-0">
                             <CreditCard size={18} />
                           </div>
                           <div>
@@ -2566,7 +2566,7 @@ export default function Dashboard() {
                       <div
                         className={`relative overflow-hidden w-full rounded-2xl p-5 bg-gradient-to-br ${activeThemeObj.grad} shadow-lg transition-all duration-300 ${
                           isLight ? "text-slate-900 border border-slate-200" : "text-white"
-                        } ${activeThemeObj.accent === "top_bar" ? "border-t-4 border-t-[#1D4ED8]" : ""}`}
+                        } ${activeThemeObj.accent === "top_bar" ? "border-t-4 border-t-[#1579E6]" : ""}`}
                         style={{ minHeight: 186 }}
                       >
                         {/* Design-specific decorative accents */}
@@ -2580,7 +2580,7 @@ export default function Dashboard() {
                           <div aria-hidden="true" className="pointer-events-none absolute inset-2.5 rounded-xl border border-white/20" />
                         )}
                         {activeThemeObj.accent === "left_bar" && (
-                          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-b from-[#1D4ED8] to-blue-900" />
+                          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-b from-[#1579E6] to-blue-900" />
                         )}
                         {activeThemeObj.accent === "stripes" && (
                           <>
@@ -2608,7 +2608,7 @@ export default function Dashboard() {
                                 <span
                                   className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide mb-1.5 ${
                                     isLight
-                                      ? "bg-blue-50 text-[#1D4ED8] border border-blue-100"
+                                      ? "bg-blue-50 text-[#1579E6] border border-blue-100"
                                       : isGold
                                       ? "bg-amber-400/15 text-amber-200 border border-amber-400/30"
                                       : "bg-white/15 text-white/90"
@@ -2629,7 +2629,7 @@ export default function Dashboard() {
                             <div
                               className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold font-display text-base shrink-0 border ${
                                 isLight
-                                  ? "bg-blue-50 border-blue-100 text-[#1D4ED8]"
+                                  ? "bg-blue-50 border-blue-100 text-[#1579E6]"
                                   : isGold
                                   ? "bg-amber-400/15 border-amber-300/40 text-amber-200"
                                   : "bg-white/15 border-white/20 text-white"
@@ -2649,7 +2649,7 @@ export default function Dashboard() {
                                 <div className="text-right">
                                   <p className={`text-[10px] font-medium ${isLight ? "text-slate-400" : isGold ? "text-amber-200/60" : "text-white/60"}`}>{tr("dashMobileLabel", "Mobile")}</p>
                                   <p className={`font-bold tabular-nums flex items-center gap-1 justify-end ${isLight ? "text-slate-900" : "text-white/95"}`}>
-                                    <Phone size={11} className={isLight ? "text-[#1D4ED8]" : "text-white/70"} />
+                                    <Phone size={11} className={isLight ? "text-[#1579E6]" : "text-white/70"} />
                                     {merchantProfile.phone}
                                   </p>
                                 </div>
@@ -2689,13 +2689,13 @@ export default function Dashboard() {
                                 onClick={() => setCardTheme(th.id)}
                                 className={`group flex flex-col items-center gap-1 p-1.5 rounded-xl border text-[10px] font-semibold cursor-pointer transition-all ${
                                   selected
-                                    ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8] shadow-xs"
+                                    ? "border-[#1579E6] bg-blue-50 text-[#1579E6] shadow-xs"
                                     : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                                 }`}
                               >
                                 <span className={`relative w-full h-7 rounded-md border border-slate-200/70 ${th.swatchBg} flex items-center justify-center shadow-xs`}>
                                   {selected && (
-                                    <span className={`w-4 h-4 rounded-full flex items-center justify-center ${th.isLight ? "bg-[#1D4ED8] text-white" : "bg-white/25 text-white"}`}>
+                                    <span className={`w-4 h-4 rounded-full flex items-center justify-center ${th.isLight ? "bg-[#1579E6] text-white" : "bg-white/25 text-white"}`}>
                                       <Check size={10} />
                                     </span>
                                   )}
@@ -2717,7 +2717,7 @@ export default function Dashboard() {
                               value={cardCategory}
                               onChange={(e) => setCardCategory(e.target.value)}
                               placeholder={d.shopTypePh}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1579E6]"
                             />
                           </div>
                           <div>
@@ -2727,7 +2727,7 @@ export default function Dashboard() {
                               value={cardTagline}
                               onChange={(e) => setCardTagline(e.target.value)}
                               placeholder={d.taglinePh}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1579E6]"
                             />
                           </div>
                         </div>
@@ -2738,7 +2738,7 @@ export default function Dashboard() {
                             value={cardAddress}
                             onChange={(e) => setCardAddress(e.target.value)}
                             placeholder={d.shopAddrPh}
-                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1D4ED8]"
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#1579E6]"
                           />
                         </div>
                       </div>
@@ -2763,7 +2763,7 @@ export default function Dashboard() {
                         </button>
                         <button
                           onClick={handleDownloadCard}
-                          className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
+                          className="py-3 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <Download size={14} /> {tr("dashSaveCard", "Save Card")}
                         </button>
@@ -2792,7 +2792,7 @@ export default function Dashboard() {
                       {/* Header */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1D4ED8] border border-blue-100 flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1579E6] border border-blue-100 flex items-center justify-center shrink-0">
                             <Receipt size={18} />
                           </div>
                           <div>
@@ -2820,7 +2820,7 @@ export default function Dashboard() {
                             onClick={() => setGstType(mode.id)}
                             className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                               gstType === mode.id
-                                ? "bg-white text-[#1D4ED8] shadow-sm"
+                                ? "bg-white text-[#1579E6] shadow-sm"
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
@@ -2841,7 +2841,7 @@ export default function Dashboard() {
                             value={gstBasePrice}
                             onChange={(e) => setGstBasePrice(e.target.value)}
                             placeholder="0"
-                            className="w-full pl-9 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-2xl font-bold font-display text-slate-900 tabular-nums outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100 transition-all"
+                            className="w-full pl-9 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-2xl font-bold font-display text-slate-900 tabular-nums outline-none focus:border-[#1579E6] focus:ring-2 focus:ring-blue-100 transition-all"
                           />
                         </div>
                         <div className="grid grid-cols-4 gap-1.5">
@@ -2850,7 +2850,7 @@ export default function Dashboard() {
                               key={p}
                               type="button"
                               onClick={() => setGstBasePrice(String(p))}
-                              className="py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-semibold text-slate-700 hover:text-[#1D4ED8] tabular-nums cursor-pointer transition-colors"
+                              className="py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-semibold text-slate-700 hover:text-[#1579E6] tabular-nums cursor-pointer transition-colors"
                             >
                               ₹{p.toLocaleString("en-IN")}
                             </button>
@@ -2869,7 +2869,7 @@ export default function Dashboard() {
                                   onClick={() => setGstRate(r)}
                                   className={`py-2.5 rounded-xl border text-center cursor-pointer transition-all ${
                                     active
-                                      ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
+                                      ? "bg-[#1579E6] text-white border-[#1579E6] shadow-sm"
                                       : "bg-white text-slate-700 border-slate-200 hover:border-slate-300"
                                   }`}
                                 >
@@ -2890,7 +2890,7 @@ export default function Dashboard() {
                         <div>
                           <div className="flex h-2 w-full rounded-full overflow-hidden bg-slate-100">
                             <div className="bg-slate-800 transition-all duration-300" style={{ width: `${basePct}%` }} />
-                            <div className="bg-[#1D4ED8] transition-all duration-300" style={{ width: `${100 - basePct}%` }} />
+                            <div className="bg-[#1579E6] transition-all duration-300" style={{ width: `${100 - basePct}%` }} />
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mt-1.5">
                             <span className="flex items-center gap-1">
@@ -2898,7 +2898,7 @@ export default function Dashboard() {
                               {d.itemLabel} ({basePct.toFixed(0)}%)
                             </span>
                             <span className="flex items-center gap-1">
-                              <span className="w-2 h-2 rounded-full bg-[#1D4ED8]" />
+                              <span className="w-2 h-2 rounded-full bg-[#1579E6]" />
                               {d.gstLabel} ({(100 - basePct).toFixed(0)}%)
                             </span>
                           </div>
@@ -2919,13 +2919,13 @@ export default function Dashboard() {
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-500">{tr("dashTotalGst", "Total GST")} ({gstRate}%)</span>
-                            <span className="font-bold text-[#1D4ED8] tabular-nums">₹{taxVal.toFixed(2)}</span>
+                            <span className="font-bold text-[#1579E6] tabular-nums">₹{taxVal.toFixed(2)}</span>
                           </div>
                         </div>
 
                         <div className="flex items-baseline justify-between pt-3 border-t border-dashed border-slate-300">
                           <span className="text-xs font-bold text-slate-900">{tr("dashFinalBill", "Final Total Bill")}</span>
-                          <span className="text-xl font-bold font-display text-[#1D4ED8] tabular-nums">
+                          <span className="text-xl font-bold font-display text-[#1579E6] tabular-nums">
                             ₹{finalVal.toFixed(2)}
                           </span>
                         </div>
@@ -2944,7 +2944,7 @@ export default function Dashboard() {
                         </button>
                         <button
                           onClick={() => handleDownloadBill(baseVal, splitTax, finalVal, gstRate)}
-                          className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
+                          className="py-3 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <Download size={14} /> {tr("dashSaveBill", "Save Bill")}
                         </button>
@@ -3008,12 +3008,12 @@ export default function Dashboard() {
                               if (v === "" || (!isNaN(parseInt(v)) && parseInt(v) >= 0)) item.setter(v);
                             }}
                             placeholder="0"
-                            className="w-12 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-center tabular-nums outline-none focus:border-[#1D4ED8]"
+                            className="w-12 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-center tabular-nums outline-none focus:border-[#1579E6]"
                           />
                           <button
                             type="button"
                             onClick={() => bump(item.setter, item.state, 1)}
-                            className="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] flex items-center justify-center cursor-pointer transition-colors"
+                            className="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1579E6] flex items-center justify-center cursor-pointer transition-colors"
                             aria-label={`Increase ${item.label}`}
                           >
                             <Plus size={12} />
@@ -3102,7 +3102,7 @@ export default function Dashboard() {
                               diff === 0
                                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 : diff > 0
-                                ? "bg-blue-50 text-[#1D4ED8] border border-blue-200"
+                                ? "bg-blue-50 text-[#1579E6] border border-blue-200"
                                 : "bg-rose-50 text-rose-600 border border-rose-200"
                             }`}
                           >
@@ -3126,7 +3126,7 @@ export default function Dashboard() {
                         </button>
                         <button
                           onClick={() => setShowAudit(true)}
-                          className="py-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
+                          className="py-3 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <CheckCircle2 size={14} /> {tr("dashMatchCashbook", "Match Cashbook")}
                         </button>
@@ -3207,7 +3207,7 @@ export default function Dashboard() {
                         href={reportDigest?.whatsappUrl || `https://wa.me/?text=${encodeURIComponent(reportDigest?.message || reportDigest?.digestText || "")}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        className="py-2.5 px-3 rounded-xl bg-[#2E5D2C] hover:bg-[#1B3B1A] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Send size={14} /> {d.sendWa}
                       </a>

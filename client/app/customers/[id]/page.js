@@ -60,7 +60,7 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
           <div className="flex items-center flex-wrap gap-1.5">
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200 line-clamp-2 break-words">{tx.note}</p>
             {tx.paymentMode && tx.type === "payment" && (
-              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8] border border-blue-200 dark:border-blue-900/40">
+              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-[#1579E6] border border-blue-200 dark:border-blue-900/40">
                 {tx.paymentMode}
               </span>
             )}
@@ -87,14 +87,14 @@ function TxRow({ tx, onReceipt, onEdit, onDelete }) {
             <button
               type="button"
               onClick={() => onReceipt?.(tx)}
-              className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1579E6] cursor-pointer"
             >
               <FileText size={11} /> {t("stmtReceiptTitle", "Receipt")}
             </button>
             <button
               type="button"
               onClick={() => onEdit?.(tx)}
-              className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1D4ED8] cursor-pointer"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#1579E6] cursor-pointer"
             >
               <Pencil size={11} /> {t("edit", "Edit")}
             </button>
@@ -621,10 +621,10 @@ export default function CustomerDetail() {
 
   if (!customer) {
     return (
-      <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 relative">
+      <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 relative">
         <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 pt-12 pb-7">
           <div className="flex items-center justify-between mb-6">
-            <button onClick={() => router.back()} className="w-9 h-9 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
+            <button onClick={() => router.back()} className="w-9 h-9 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
               <ArrowLeft size={15} className="text-slate-500" />
             </button>
           </div>
@@ -713,25 +713,25 @@ export default function CustomerDetail() {
   const hasPhone = Boolean(customer.phone && customer.phone !== "No phone number");
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 overflow-x-hidden relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 overflow-x-hidden relative transition-colors duration-200">
       {/* Header */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-5 pt-8 pb-6 relative overflow-hidden">
         <div className="max-w-4xl mx-auto relative">
           <div className="relative z-10">
             <div className="flex items-center justify-between mb-5">
-              <button onClick={() => router.back()} className="w-9 h-9 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
+              <button onClick={() => router.back()} className="w-9 h-9 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
                 <ArrowLeft size={16} className="text-slate-600 dark:text-slate-300" />
               </button>
               <div className="flex gap-2">
-                <button onClick={() => router.push("/voice")} className="w-9 h-9 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
-                  <Mic size={15} className="text-[#1D4ED8]" />
+                <button onClick={() => router.push("/voice")} className="w-9 h-9 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center cursor-pointer">
+                  <Mic size={15} className="text-[#1579E6]" />
                 </button>
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <Avatar initials={customer.avatar} color="from-[#1D4ED8] to-blue-700" size="lg" />
+                <Avatar initials={customer.avatar} color="from-[#1579E6] to-blue-700" size="lg" />
                 <div className="min-w-0">
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight font-display truncate">{customer.name}</h1>
                   <p className="text-slate-500 text-xs mt-0.5 truncate">
@@ -762,7 +762,7 @@ export default function CustomerDetail() {
                     setEditError("");
                     setIsEditing(true);
                   }}
-                  className="px-3 py-2 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+                  className="px-3 py-2 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                 >
                   {t("custEditInfo", "Edit Info")}
                 </button>
@@ -782,9 +782,9 @@ export default function CustomerDetail() {
           {[
             { label: t("custToCollect", "To Collect"), val: `₹${customer.pending.toLocaleString("en-IN")}`, color: "text-red-600", bg: "bg-red-50 border-red-200" },
             { label: t("collected", "Collected"), val: `₹${customer.totalPaid.toLocaleString("en-IN")}`, color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/30" },
-            { label: t("custTotalCredit", "Total Credit"), val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
+            { label: t("custTotalCredit", "Total Credit"), val: `₹${customer.totalCredit.toLocaleString("en-IN")}`, color: "text-[#1579E6] dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/30" },
             ...(customer.advanceBalance > 0
-              ? [{ label: t("advanceLabel", "Advance"), val: `₹${customer.advanceBalance.toLocaleString("en-IN")}`, color: "text-[#1D4ED8] dark:text-blue-300", bg: "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40" }]
+              ? [{ label: t("advanceLabel", "Advance"), val: `₹${customer.advanceBalance.toLocaleString("en-IN")}`, color: "text-[#1579E6] dark:text-blue-300", bg: "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40" }]
               : []),
           ].map(({ label, val, color, bg }) => (
             <div key={label} className={`rounded-2xl px-2 py-3 sm:p-3 border text-center min-w-0 ${bg}`}>
@@ -816,7 +816,7 @@ export default function CustomerDetail() {
             type="button"
             disabled={(customer.pending || 0) <= 0}
             onClick={handleWhatsAppReminder}
-            style={{ backgroundColor: (customer.pending || 0) <= 0 ? "#cbd5e1" : "#059669", color: (customer.pending || 0) <= 0 ? "#64748b" : "#ffffff" }}
+            style={{ backgroundColor: (customer.pending || 0) <= 0 ? "#cbd5e1" : "#5B8F43", color: (customer.pending || 0) <= 0 ? "#64748b" : "#ffffff" }}
             className="py-3 px-2 bg-emerald-600 hover:bg-emerald-700 disabled:cursor-not-allowed text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <img src="/whatsapp-logo.webp" alt="WhatsApp" className="w-3.5 h-3.5 object-contain shrink-0" /> {t("custRemind", "Remind")}
@@ -830,8 +830,8 @@ export default function CustomerDetail() {
               setEntryType("payment");
               setIsRecordingPayment(true);
             }}
-            style={{ backgroundColor: "#1D4ED8", color: "#ffffff" }}
-            className="py-3 px-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
+            style={{ backgroundColor: "#1579E6", color: "#ffffff" }}
+            className="py-3 px-2 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
           >
             <IndianRupee size={13} className="shrink-0" /> {t("custGotPayment", "Got Payment")}
           </button>
@@ -864,7 +864,7 @@ export default function CustomerDetail() {
               setCopiedUpi(false);
               setIsQrOpen(true);
             }}
-            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/40 text-[#1D4ED8] dark:text-blue-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-blue-50/40 transition-colors whitespace-nowrap"
+            className="w-full py-2.5 px-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/40 text-[#1579E6] dark:text-blue-400 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-blue-50/40 transition-colors whitespace-nowrap"
           >
             <QrCode size={13} /> {t("custUpiQr", "UPI QR")}
           </button>
@@ -891,7 +891,7 @@ export default function CustomerDetail() {
           {mlProfile && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-400">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1579E6] dark:text-blue-400">
                   <Sparkles size={13} /> {t("custPaymentReliability", "Payment Reliability")}
                 </span>
                 <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
@@ -911,7 +911,7 @@ export default function CustomerDetail() {
                   {t("custBestRemindTime", "Best time to remind")}: {mlProfile.bestReminderWindow}
                 </p>
               )}
-              <p className="text-[11px] text-[#1D4ED8] dark:text-blue-400 font-medium">
+              <p className="text-[11px] text-[#1579E6] dark:text-blue-400 font-medium">
                 {mlProfile.recommendedAction}
               </p>
             </div>
@@ -945,7 +945,7 @@ export default function CustomerDetail() {
                   type="number"
                   value={creditLimitInput}
                   onChange={(e) => setCreditLimitInput(e.target.value)}
-                  className="w-full pl-6 pr-3 py-2.5 sm:py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full pl-6 pr-3 py-2.5 sm:py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
               <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
@@ -953,14 +953,14 @@ export default function CustomerDetail() {
                   type="button"
                   onClick={handleSaveCreditLimit}
                   disabled={savingLimit}
-                  className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
+                  className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
                 >
                   {savingLimit ? "..." : t("custSaveLimit", "Save Limit")}
                 </button>
                 <button
                   type="button"
                   onClick={() => router.push(`/passbook/${customer.passbookToken}`)}
-                  className="px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1D4ED8] cursor-pointer whitespace-nowrap"
+                  className="px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1579E6] cursor-pointer whitespace-nowrap"
                 >
                   {t("custPassbook", "Passbook")}
                 </button>
@@ -973,12 +973,12 @@ export default function CustomerDetail() {
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 mb-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-              <Split size={13} className="text-[#1D4ED8] shrink-0" /> {t("custPartPayment", "Part Payment / Kisht")} ({installments.length})
+              <Split size={13} className="text-[#1579E6] shrink-0" /> {t("custPartPayment", "Part Payment / Kisht")} ({installments.length})
             </span>
             <button
               type="button"
               onClick={() => setEmiOpen((v) => !v)}
-              className="text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-bold text-[#1579E6] hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               {emiOpen ? t("close", "Close") : t("custSplitParts", "+ Split Into Parts")}
             </button>
@@ -991,12 +991,12 @@ export default function CustomerDetail() {
                 value={emiAmount}
                 onChange={(e) => setEmiAmount(e.target.value)}
                 placeholder="Total ₹"
-                className="px-2.5 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white"
+                className="px-2.5 py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white"
               />
               <select
                 value={emiParts}
                 onChange={(e) => setEmiParts(Number(e.target.value))}
-                className="px-2.5 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
+                className="px-2.5 py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
               >
                 {[2, 3, 4, 6].map((p) => (
                   <option key={p} value={p}>{p} {t("partsLabel", "Parts")}</option>
@@ -1005,7 +1005,7 @@ export default function CustomerDetail() {
               <button
                 type="submit"
                 disabled={creatingEmi}
-                className="py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
+                className="py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer"
               >
                 {creatingEmi ? "..." : t("createSplitBtn", "Create Split")}
               </button>
@@ -1015,10 +1015,10 @@ export default function CustomerDetail() {
           {installments.length > 0 && (
             <div className="space-y-2.5">
               {installments.map((plan) => (
-                <div key={plan._id} className="p-3 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div key={plan._id} className="p-3 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900 dark:text-white">{plan.title}</span>
-                    <span className="font-bold tabular-nums text-[#1D4ED8]">
+                    <span className="font-bold tabular-nums text-[#1579E6]">
                       ₹{Number(plan.totalAmount || 0).toLocaleString("en-IN")}
                     </span>
                   </div>
@@ -1057,7 +1057,7 @@ export default function CustomerDetail() {
         >
           <div className="flex items-center justify-between mb-2.5">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
-              <CalendarClock size={13} className="text-[#1D4ED8]" /> {t("custPromiseTitle", "Payment Vaada (Promise Date)")}
+              <CalendarClock size={13} className="text-[#1579E6]" /> {t("custPromiseTitle", "Payment Vaada (Promise Date)")}
             </span>
             {promiseSaved && <span className="text-[11px] font-bold text-emerald-700">{t("savedStatus", "Saved ✓")}</span>}
           </div>
@@ -1081,7 +1081,7 @@ export default function CustomerDetail() {
               type="button"
               onClick={() => handleSavePromise(false)}
               disabled={savingPromise}
-              className="flex-1 py-2.5 sm:py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="flex-1 py-2.5 sm:py-2 rounded-lg bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               {savingPromise ? t("assistantSaving", "Saving...") : t("custSavePromise", "Save Promise")}
             </button>
@@ -1133,7 +1133,7 @@ export default function CustomerDetail() {
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">{r.sentAt}</span>
                     <span className={`text-[9px] font-bold px-2 py-0.5 rounded border tracking-normal ${
-                      r.status === "delivered" ? "bg-blue-50/70 text-[#1D4ED8] border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/40" :
+                      r.status === "delivered" ? "bg-blue-50/70 text-[#1579E6] border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/40" :
                       r.status === "read" ? "bg-emerald-50/70 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-900/40" : 
                       "bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
                     }`}>{r.status}</span>
@@ -1187,7 +1187,7 @@ export default function CustomerDetail() {
                       setEditName(e.target.value);
                     }}
                     placeholder={t("enterFullName", "Enter full name")}
-                    className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
                 <div>
@@ -1205,7 +1205,7 @@ export default function CustomerDetail() {
                       setEditPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
                     }}
                     placeholder={t("enter10DigitPhone", "Enter 10-digit mobile number")}
-                    className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
               </div>
@@ -1220,7 +1220,7 @@ export default function CustomerDetail() {
                 <button
                   onClick={handleSaveEdit}
                   disabled={savingEdit}
-                  className="flex-1 py-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center transition-colors"
+                  className="flex-1 py-2.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center transition-colors"
                 >
                   {savingEdit ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes ✓")}
                 </button>
@@ -1270,7 +1270,7 @@ export default function CustomerDetail() {
                     type="text"
                     value={customer.name}
                     disabled
-                    className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-500 text-xs font-semibold outline-none cursor-not-allowed"
+                    className="w-full px-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-500 text-xs font-semibold outline-none cursor-not-allowed"
                   />
                 </div>
                 <div>
@@ -1282,7 +1282,7 @@ export default function CustomerDetail() {
                       value={paymentAmount}
                       onChange={(e) => setPaymentAmount(e.target.value)}
                       placeholder="500"
-                      className="w-full pl-8 pr-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-all tabular-nums"
+                      className="w-full pl-8 pr-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-all tabular-nums"
                     />
                   </div>
                 </div>
@@ -1301,8 +1301,8 @@ export default function CustomerDetail() {
                           onClick={() => setPaymentMode(m.id)}
                           className={`py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                             paymentMode === m.id
-                              ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                              : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
+                              ? "bg-[#1579E6] text-white border-[#1579E6]"
+                              : "bg-[#F4F9FD] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                           }`}
                         >
                           {m.label}
@@ -1318,7 +1318,7 @@ export default function CustomerDetail() {
                     value={paymentNotes}
                     onChange={(e) => setPaymentNotes(e.target.value)}
                     placeholder={t("noteLabel", "Note")}
-                    className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-all"
+                    className="w-full px-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-all"
                   />
                 </div>
               </div>
@@ -1334,7 +1334,7 @@ export default function CustomerDetail() {
                   onClick={handleSavePayment}
                   disabled={savingPayment}
                   className={`flex-1 py-2.5 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center outline-none focus:outline-none transition-colors ${
-                    entryType === 'payment' ? 'bg-[#1D4ED8] hover:bg-[#1E40AF]' : 'bg-red-600 hover:bg-red-700'
+                    entryType === 'payment' ? 'bg-[#1579E6] hover:bg-[#0D3E7C]' : 'bg-red-600 hover:bg-red-700'
                   }`}
                 >
                   {savingPayment ? t("savingText", "Saving...") : t("saveEntryBtn", "Save Entry")}
@@ -1384,8 +1384,8 @@ export default function CustomerDetail() {
                         onClick={() => handleToneChange(tone.id)}
                         className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer outline-none focus:outline-none ${
                           reminderTone === tone.id
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
-                            : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
+                            ? "bg-[#1579E6] text-white border-[#1579E6] shadow-sm"
+                            : "bg-[#F4F9FD] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                         }`}
                       >
                         {tone.label}
@@ -1400,7 +1400,7 @@ export default function CustomerDetail() {
                     rows={6}
                     value={reminderMsg}
                     onChange={(e) => setReminderMsg(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors resize-none leading-relaxed font-sans"
+                    className="w-full px-4 py-2.5 bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-colors resize-none leading-relaxed font-sans"
                   />
                 </div>
               </div>
@@ -1489,7 +1489,7 @@ export default function CustomerDetail() {
 
                     <button
                       onClick={copyLink}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       {copiedUpi ? <CheckCircle size={14} /> : <Copy size={14} />}
                       {copiedUpi ? t("linkCopiedStatus", "Link Copied ✓") : t("copyUpiId", "Copy UPI ID")}
@@ -1505,7 +1505,7 @@ export default function CustomerDetail() {
                         setIsQrOpen(false);
                         router.push("/settings");
                       }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer transition-colors"
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer transition-colors"
                     >
                       {t("navSettings", "Settings")}
                     </button>
@@ -1582,8 +1582,8 @@ export default function CustomerDetail() {
                         onClick={() => setEditEntryMode(m.id)}
                         className={`py-1.5 rounded-lg text-xs font-bold uppercase border cursor-pointer ${
                           editEntryMode === m.id
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                            : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
+                            ? "bg-[#1579E6] text-white border-[#1579E6]"
+                            : "bg-[#F4F9FD] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                         }`}
                       >
                         {m.label}
@@ -1598,7 +1598,7 @@ export default function CustomerDetail() {
                   type="text"
                   value={editEntryNote}
                   onChange={(e) => setEditEntryNote(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex gap-2">
@@ -1611,7 +1611,7 @@ export default function CustomerDetail() {
                 <button
                   onClick={handleSaveEntryEdit}
                   disabled={savingEntryEdit}
-                  className="flex-1 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="flex-1 py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   {savingEntryEdit ? t("savingText", "Saving...") : t("saveChangesBtn", "Save Changes ✓")}
                 </button>

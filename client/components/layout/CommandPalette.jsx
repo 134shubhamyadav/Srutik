@@ -203,7 +203,7 @@ export default function CommandPalette({ open, onClose }) {
                         onClick={() => go(p.path)}
                         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer text-left"
                       >
-                        <Icon size={16} className="text-[#1D4ED8] shrink-0" />
+                        <Icon size={16} className="text-[#1579E6] shrink-0" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-slate-800">
                             {t(p.key, p.label)}

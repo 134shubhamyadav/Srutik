@@ -27,7 +27,7 @@ export default function VoiceMicButton({ onClick, isActive = false }) {
         onClick={onClick}
         aria-label="Open Srutik AI Voice Assistant"
         title="Ask Srutik AI by voice"
-        className="relative z-10 w-[70px] h-[70px] rounded-[22px] bg-[#1D4ED8] hover:bg-[#1E40AF] active:bg-[#1E3A8A] shadow-[0_10px_24px_rgba(29,78,216,0.38)] ring-4 ring-white dark:ring-slate-950 flex items-center justify-center cursor-pointer select-none outline-none focus:outline-none focus:ring-4 focus:ring-blue-300 dark:focus:ring-blue-800 transition-colors"
+        className="relative z-10 w-[70px] h-[70px] rounded-[22px] bg-[#1579E6] hover:bg-[#0D3E7C] active:bg-[#1E3A8A] shadow-[0_10px_24px_rgba(29,78,216,0.38)] ring-4 ring-white dark:ring-slate-950 flex items-center justify-center cursor-pointer select-none outline-none focus:outline-none focus:ring-4 focus:ring-blue-300 dark:focus:ring-blue-800 transition-colors"
       >
         {/* Soft highlight reflection */}
         <div className="absolute inset-0.5 rounded-[20px] bg-white/10 pointer-events-none" />

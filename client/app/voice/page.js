@@ -913,7 +913,7 @@ export default function VoicePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex flex-col relative px-4 sm:px-5 pt-6 pb-10">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] flex flex-col relative px-4 sm:px-5 pt-6 pb-10">
       {/* Header */}
       <div className="max-w-xl w-full mx-auto flex items-center justify-between gap-2 mb-5">
         <button
@@ -925,7 +925,7 @@ export default function VoicePage() {
         </button>
 
         <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-2 min-h-[44px]">
-          <Languages size={15} className="text-[#1D4ED8] shrink-0" />
+          <Languages size={15} className="text-[#1579E6] shrink-0" />
           <span className="text-xs font-bold text-slate-800">{activeLangObj.nativeLabel}</span>
         </div>
 
@@ -935,7 +935,7 @@ export default function VoicePage() {
           className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
         >
           {ttsEnabled ? (
-            <Volume2 size={18} className="text-[#1D4ED8]" />
+            <Volume2 size={18} className="text-[#1579E6]" />
           ) : (
             <VolumeX size={18} className="text-slate-400" />
           )}
@@ -974,7 +974,7 @@ export default function VoicePage() {
               ? "bg-slate-200 dark:bg-slate-800 text-slate-500"
               : state === "done"
               ? "bg-emerald-600 text-white"
-              : "bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
+              : "bg-[#1579E6] hover:bg-[#0D3E7C] text-white"
           }`}
         >
           {state === "processing" ? (
@@ -1017,7 +1017,7 @@ export default function VoicePage() {
                 </h2>
                 <div className="w-44 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full mx-auto overflow-hidden">
                   <div
-                    className="h-full bg-[#1D4ED8] rounded-full transition-all duration-150"
+                    className="h-full bg-[#1579E6] rounded-full transition-all duration-150"
                     style={{ width: `${progress}%` }}
                   />
                 </div>
@@ -1087,14 +1087,14 @@ export default function VoicePage() {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
-                <Layers size={14} className="text-[#1D4ED8]" />
+                <Layers size={14} className="text-[#1579E6]" />
                 <span>{uiT("voiceMultipleHeader", "Multiple Entries")} ({batchItems.length})</span>
               </div>
               <span className="text-[11px] font-semibold text-slate-500">{uiT("voiceEditBeforeSave", "Edit before saving")}</span>
             </div>
 
             {batchSummary && (
-              <div className="text-xs font-bold text-[#1D4ED8] bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 rounded-xl px-3 py-2">
+              <div className="text-xs font-bold text-[#1579E6] bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/50 rounded-xl px-3 py-2">
                 {batchSummary}
               </div>
             )}
@@ -1113,7 +1113,7 @@ export default function VoicePage() {
                   key={item.id}
                   className={`p-3 rounded-xl border space-y-2.5 ${
                     itemReady
-                      ? "bg-[#F6F8FB] dark:bg-slate-950 border-slate-200 dark:border-slate-800"
+                      ? "bg-[#F4F9FD] dark:bg-slate-950 border-slate-200 dark:border-slate-800"
                       : "bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-700"
                   }`}
                 >
@@ -1144,7 +1144,7 @@ export default function VoicePage() {
                       value={item.customerName}
                       onChange={(e) => updateBatchItem(item.id, { customerName: e.target.value })}
                       placeholder={item.type?.startsWith("cashbook") ? uiT("voiceCatLabel", "Category / Label") : uiT("voiceCustomer", "Customer")}
-                      className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                      className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                     />
                     <input
                       type="number"
@@ -1152,7 +1152,7 @@ export default function VoicePage() {
                       value={item.amount}
                       onChange={(e) => updateBatchItem(item.id, { amount: e.target.value })}
                       placeholder={uiT("voiceAmtPlaceholder", "₹ Amount")}
-                      className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                      className="px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -1271,7 +1271,7 @@ export default function VoicePage() {
                   );
                   speakInIndianLanguage(spokenLine, speechLangCode);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#1579E6] hover:underline cursor-pointer"
               >
                 <Volume2 size={14} /> {uiT("voiceListen", "Listen")} ({activeLangObj.nativeLabel})
               </button>
@@ -1318,7 +1318,7 @@ export default function VoicePage() {
                   value={parsed.customer}
                   onChange={(e) => setParsed((p) => ({ ...p, customer: e.target.value }))}
                   placeholder={uiT("enterFullName", "Name")}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
               <div>
@@ -1328,14 +1328,14 @@ export default function VoicePage() {
                   value={parsed.amount}
                   onChange={(e) => setParsed((p) => ({ ...p, amount: e.target.value }))}
                   placeholder="0"
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">{uiT("entryTypeCredit", "Entry Type")}</label>
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 {[
                   { id: "credit", label: uiT("assistantShortCredit", "Credit") },
                   { id: "payment", label: uiT("assistantShortPayment", "Payment") },
@@ -1373,8 +1373,8 @@ export default function VoicePage() {
                       onClick={() => setParsed((p) => ({ ...p, paymentMode: m.id }))}
                       className={`py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                         parsed.paymentMode === m.id
-                          ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                          : "bg-[#F6F8FB] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
+                          ? "bg-[#1579E6] text-white border-[#1579E6]"
+                          : "bg-[#F4F9FD] dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800"
                       }`}
                     >
                       {m.label}
@@ -1393,7 +1393,7 @@ export default function VoicePage() {
                   type="date"
                   value={parsed.transactionDate || toISTDateKey(new Date())}
                   onChange={(e) => setParsed((p) => ({ ...p, transactionDate: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
               {parsed.type === "credit" && (
@@ -1403,7 +1403,7 @@ export default function VoicePage() {
                     type="date"
                     value={parsed.dueDate}
                     onChange={(e) => setParsed((p) => ({ ...p, dueDate: e.target.value }))}
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                   />
                 </div>
               )}
@@ -1418,7 +1418,7 @@ export default function VoicePage() {
                 value={parsed.note || ""}
                 onChange={(e) => setParsed((p) => ({ ...p, note: e.target.value }))}
                 placeholder={uiT("notePlaceholder", "e.g. Shadi ke liye, weekly kirana...")}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
               />
             </div>
 
@@ -1435,7 +1435,7 @@ export default function VoicePage() {
               <button
                 onClick={handleConfirm}
                 disabled={!isParsedReady}
-                className="flex-1 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="flex-1 py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Check size={16} /> {t.saveDetails}
               </button>
@@ -1451,7 +1451,7 @@ export default function VoicePage() {
               value={manualText}
               onChange={(e) => setManualText(e.target.value)}
               placeholder={t.typePlaceholder}
-              className="flex-1 px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+              className="flex-1 px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6]"
             />
             <button
               type="submit"
@@ -1470,7 +1470,7 @@ export default function VoicePage() {
               <button
                 type="button"
                 onClick={() => parseAndPresent(activeLangObj.samplePhrase)}
-                className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#1579E6] dark:text-blue-400 hover:underline cursor-pointer"
               >
                 {uiT("voiceTryExample", "Try example")} ({activeLangObj.nativeLabel})
               </button>
@@ -1478,7 +1478,7 @@ export default function VoicePage() {
               <button
                 type="button"
                 onClick={() => parseAndPresent(BATCH_EXAMPLE)}
-                className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs font-bold text-[#1579E6] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <Layers size={13} /> {uiT("voiceTwoEntries", "Two entries together")}
               </button>
@@ -1494,7 +1494,7 @@ export default function VoicePage() {
               <span>{t.demoSimulation}</span>
               <span
                 className={`w-9 h-5 rounded-full p-0.5 flex items-center transition-colors ${
-                  useSimulation ? "bg-[#1D4ED8] justify-end" : "bg-slate-300 dark:bg-slate-700 justify-start"
+                  useSimulation ? "bg-[#1579E6] justify-end" : "bg-slate-300 dark:bg-slate-700 justify-start"
                 }`}
               >
                 <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />

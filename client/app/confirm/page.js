@@ -1125,7 +1125,7 @@ export default function UnifiedTransactionForm() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex flex-col relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] flex flex-col relative transition-colors duration-200">
       <header className="relative z-10 px-4 sm:px-5 pt-6 pb-4 max-w-2xl mx-auto w-full">
         <div className="flex items-center gap-3">
           <button
@@ -1149,7 +1149,7 @@ export default function UnifiedTransactionForm() {
             onClick={() => setScanOpen((v) => !v)}
             className={`h-10 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               scanOpen
-                ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
+                ? "bg-[#1579E6] border-[#1579E6] text-white"
                 : "bg-white border-slate-200 hover:border-slate-300 text-slate-700"
             }`}
           >
@@ -1165,7 +1165,7 @@ export default function UnifiedTransactionForm() {
           <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1579E6] flex items-center justify-center shrink-0">
                   <Sparkles size={15} />
                 </div>
                 <div className="min-w-0">
@@ -1181,7 +1181,7 @@ export default function UnifiedTransactionForm() {
                   setShowManualText(true);
                   handleRunOCR(sample);
                 }}
-                className="text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
+                className="text-[11px] font-bold text-[#1579E6] hover:underline cursor-pointer shrink-0"
               >
                 {uiT("billSample", "Sample")}
               </button>
@@ -1189,7 +1189,7 @@ export default function UnifiedTransactionForm() {
 
             {/* Two clear options: Camera & Album / Gallery */}
             <div className="grid grid-cols-2 gap-2.5">
-              <label className={`h-11 px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
+              <label className={`h-11 px-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
                 <Camera size={15} />
                 <span>{uiT("billTakePhoto", "Take Photo")}</span>
                 <input
@@ -1200,7 +1200,7 @@ export default function UnifiedTransactionForm() {
                   className="hidden"
                 />
               </label>
-              <label className={`h-11 px-3 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
+              <label className={`h-11 px-3 rounded-xl bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${scanLoading ? "opacity-60 pointer-events-none" : ""}`}>
                 <ImageIcon size={15} />
                 <span>{uiT("billAlbumGallery", "Album / Gallery")}</span>
                 <input
@@ -1234,7 +1234,7 @@ export default function UnifiedTransactionForm() {
             )}
 
             {scanLoading && (
-              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-[#1D4ED8] flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-[#1579E6] flex items-center gap-2">
                 <Loader2 size={15} className="animate-spin shrink-0" />
                 <span>{scanStatusText || uiT("billScanningAll", "Scanning all languages and checking every line total...")}</span>
               </div>
@@ -1325,7 +1325,7 @@ export default function UnifiedTransactionForm() {
                   <button
                     type="button"
                     onClick={() => applyScannedBill(ocrInfo)}
-                    className="font-bold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
+                    className="font-bold text-[#1579E6] hover:underline cursor-pointer shrink-0"
                   >
                     {uiT("billReapply", "Re-apply")}
                   </button>
@@ -1350,7 +1350,7 @@ export default function UnifiedTransactionForm() {
                   value={ocrText}
                   onChange={(e) => setOcrText(e.target.value)}
                   placeholder={uiT("billPastePlaceholder", "Paste bill lines (e.g. Sugar 5kg 250, Oil 1L 180, Total: 430)...")}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1579E6]"
                 />
                 <div className="flex justify-end">
                   <button
@@ -1371,7 +1371,7 @@ export default function UnifiedTransactionForm() {
           <div className="space-y-3 mb-4">
             <div className="bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30 rounded-xl p-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#1D4ED8] flex items-center justify-center text-white">
+                <div className="w-8 h-8 rounded-lg bg-[#1579E6] flex items-center justify-center text-white">
                   <Mic size={15} />
                 </div>
                 <div>
@@ -1379,7 +1379,7 @@ export default function UnifiedTransactionForm() {
                   <p className="text-[10px] text-slate-500 mt-0.5 tabular-nums">{t.confidence}: {confidence}%</p>
                 </div>
               </div>
-              <button onClick={() => router.push("/voice")} className="px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-[11px] rounded-lg transition-colors cursor-pointer">
+              <button onClick={() => router.push("/voice")} className="px-3 py-1.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-[11px] rounded-lg transition-colors cursor-pointer">
                 {t.reRecord}
               </button>
             </div>
@@ -1434,7 +1434,7 @@ export default function UnifiedTransactionForm() {
                 if (!isCashbook) setShowDropdown(true);
               }}
               placeholder={isCashbook ? t.categoryPlaceholder : t.customerPlaceholder}
-              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-10 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all relative z-0"
+              className="w-full bg-[#F4F9FD] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-10 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] transition-all relative z-0"
             />
             {!isCashbook && (
               <button
@@ -1472,11 +1472,11 @@ export default function UnifiedTransactionForm() {
                     onClick={() => {
                       setShowDropdown(false);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50/40 dark:hover:bg-blue-950/20 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 cursor-pointer outline-none"
+                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-[#1579E6] hover:bg-blue-50/40 dark:hover:bg-blue-950/20 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0 cursor-pointer outline-none"
                   >
                     <div className="flex items-center justify-between">
                       <span>{uiT("newCustomerLabel", "New Customer")}: &ldquo;{customerName.trim()}&rdquo;</span>
-                      <span className="text-[10px] font-bold text-[#1D4ED8]">{uiT("willBeAdded", "(Will be added)")}</span>
+                      <span className="text-[10px] font-bold text-[#1579E6]">{uiT("willBeAdded", "(Will be added)")}</span>
                     </div>
                   </button>
                 )}
@@ -1497,7 +1497,7 @@ export default function UnifiedTransactionForm() {
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                 placeholder={uiT("phone10DigitPlaceholder", "10-digit Indian mobile (e.g. 9876543210)")}
-                className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+                className="w-full bg-[#F4F9FD] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] transition-all"
               />
             </div>
           )}
@@ -1512,7 +1512,7 @@ export default function UnifiedTransactionForm() {
                   key={c}
                   type="button"
                   onClick={() => selectCustomer(c)}
-                  className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
+                  className="px-2.5 py-1 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
                 >
                   {c}
                 </button>
@@ -1532,7 +1532,7 @@ export default function UnifiedTransactionForm() {
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder={t.amountPlaceholder}
-              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-9 pr-4 text-sm font-bold tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+              className="w-full bg-[#F4F9FD] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-9 pr-4 text-sm font-bold tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] transition-all"
             />
           </div>
 
@@ -1543,7 +1543,7 @@ export default function UnifiedTransactionForm() {
                 key={amt}
                 type="button"
                 onClick={() => selectAmount(amt)}
-                className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold tabular-nums text-slate-700 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
+                className="px-2.5 py-1 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold tabular-nums text-slate-700 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
               >
                 ₹{amt.toLocaleString("en-IN")}
               </button>
@@ -1553,7 +1553,7 @@ export default function UnifiedTransactionForm() {
           {catalogItems.length > 0 && (
             <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1 mb-1.5">
-                <Package size={12} className="text-[#1D4ED8]" />
+                <Package size={12} className="text-[#1579E6]" />
                 <span className="text-[10px] font-bold text-slate-500">{uiT("quickItemRates", "Quick Item Rates")}</span>
               </div>
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -1562,7 +1562,7 @@ export default function UnifiedTransactionForm() {
                     key={item._id}
                     type="button"
                     onClick={() => handlePickSku(item)}
-                    className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-300 whitespace-nowrap cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/40 tabular-nums shrink-0"
+                    className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-[11px] font-bold text-[#1579E6] dark:text-blue-300 whitespace-nowrap cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/40 tabular-nums shrink-0"
                   >
                     + {item.name} · ₹{Number(item.rate || 0).toLocaleString("en-IN")}
                   </button>
@@ -1589,13 +1589,13 @@ export default function UnifiedTransactionForm() {
                 className={`py-2.5 rounded-xl text-center text-xs font-bold border transition-all cursor-pointer ${
                   transactionType === type.id
                     ? type.id === "credit"
-                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                      ? "bg-[#1579E6] border-[#1579E6] text-white shadow-sm"
                       : type.id === "payment"
                       ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
                       : type.id === "cashbook_out"
                       ? "bg-rose-600 border-rose-600 text-white shadow-sm"
-                      : "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
-                    : "bg-[#F6F8FB] dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                      : "bg-[#1579E6] border-[#1579E6] text-white shadow-sm"
+                    : "bg-[#F4F9FD] dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
                 }`}
               >
                 {type.label}
@@ -1620,8 +1620,8 @@ export default function UnifiedTransactionForm() {
                   onClick={() => setPaymentMode(m.id)}
                   className={`min-h-[44px] py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                     paymentMode === m.id
-                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
-                      : "bg-[#F6F8FB] dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      ? "bg-[#1579E6] border-[#1579E6] text-white shadow-sm"
+                      : "bg-[#F4F9FD] dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
                   }`}
                 >
                   {m.label}
@@ -1655,7 +1655,7 @@ export default function UnifiedTransactionForm() {
                     onChange={(e) => setTransactionDate(e.target.value)}
                     className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
                   />
-                  <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
+                  <div className="w-full h-full bg-[#F4F9FD] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
                 </div>
               </div>
             )}
@@ -1683,7 +1683,7 @@ export default function UnifiedTransactionForm() {
                   }}
                   className="absolute inset-0 w-full opacity-0 cursor-pointer z-20"
                 />
-                <div className="w-full h-full bg-[#F6F8FB] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
+                <div className="w-full h-full bg-[#F4F9FD] dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl" />
               </div>
             </div>
 
@@ -1700,7 +1700,7 @@ export default function UnifiedTransactionForm() {
                     key={d.days}
                     type="button"
                     onClick={() => selectDueDate(d.days)}
-                    className="px-2.5 py-1 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
+                    className="px-2.5 py-1 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer hover:bg-slate-200/60"
                   >
                     {d.label}
                   </button>
@@ -1721,7 +1721,7 @@ export default function UnifiedTransactionForm() {
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t.notesPlaceholder}
-              className="w-full bg-[#F6F8FB] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+              className="w-full bg-[#F4F9FD] focus:bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] transition-all"
             />
           </div>
         </div>
@@ -1730,7 +1730,7 @@ export default function UnifiedTransactionForm() {
         <button
           type="submit"
           disabled={confirmed}
-          className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-sm rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer outline-none transition-colors mt-6"
+          className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-sm rounded-xl shadow-sm flex items-center justify-center gap-1.5 cursor-pointer outline-none transition-colors mt-6"
         >
           {confirmed ? (
             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full" />

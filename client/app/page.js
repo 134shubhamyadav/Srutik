@@ -1242,9 +1242,9 @@ export default function OnboardingPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F8FB] text-slate-800 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F9FD] text-slate-800 flex items-center justify-center">
         <div className="text-center">
-          <div className="w-8 h-8 border-2 border-[#1D4ED8] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <div className="w-8 h-8 border-2 border-[#1579E6] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-xs text-slate-500 font-semibold">{O.openingKhata}</p>
         </div>
       </div>
@@ -1252,7 +1252,7 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="relative min-h-[100dvh] w-full bg-[#F6F8FB] text-slate-900 flex flex-col justify-between overflow-x-hidden">
+    <div className="relative min-h-[100dvh] w-full bg-[#F4F9FD] text-slate-900 flex flex-col justify-between overflow-x-hidden">
       {(step === "mobile-input" || step === "otp-verify" || step === "merchant-setup") && (
         <div className="w-full max-w-md mx-auto relative mb-2 shrink-0 rounded-b-3xl overflow-hidden border-b border-slate-200 bg-white">
           <button
@@ -1352,7 +1352,7 @@ export default function OnboardingPage() {
                   <h1 className="text-3xl font-bold tracking-tight font-display text-slate-900">
                     {O.brandName}
                   </h1>
-                  <p className="text-sm font-bold text-[#1D4ED8] mt-1">
+                  <p className="text-sm font-bold text-[#1579E6] mt-1">
                     {O.tagline}
                   </p>
                   <p className="text-xs text-slate-500 mt-1.5 max-w-xs mx-auto leading-relaxed">
@@ -1370,7 +1370,7 @@ export default function OnboardingPage() {
 
                 <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-2.5">
                   <label htmlFor="login-language-select" className="text-xs font-bold text-slate-600 flex items-center gap-2 shrink-0">
-                    <Globe size={15} className="text-[#1D4ED8]" />
+                    <Globe size={15} className="text-[#1579E6]" />
                     {O.language}
                   </label>
                   <div className="relative flex-1 max-w-[200px]">
@@ -1378,7 +1378,7 @@ export default function OnboardingPage() {
                       id="login-language-select"
                       value={language}
                       onChange={(e) => handleLanguageSelect(e.target.value)}
-                      className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-8 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+                      className="w-full appearance-none bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-8 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#1579E6] cursor-pointer"
                     >
                       {SUPPORTED_LANGUAGES.map((lang) => (
                         <option key={lang.code} value={lang.code}>
@@ -1394,7 +1394,7 @@ export default function OnboardingPage() {
 
                 <button
                   onClick={() => { setOtpError(""); setStep("mobile-input"); }}
-                  className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Phone size={16} /> {O.loginPhone}
                 </button>
@@ -1447,7 +1447,7 @@ export default function OnboardingPage() {
                       value={mobileNumber}
                       onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, "").slice(0, 10))}
                       placeholder="98765 43210"
-                      className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-16 pr-4 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-16 pr-4 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6]"
                     />
                   </div>
                   {demoAllowedMode && (
@@ -1461,7 +1461,7 @@ export default function OnboardingPage() {
                             key={num}
                             type="button"
                             onClick={() => { setOtpError(""); setMobileNumber(num); }}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1D4ED8] text-slate-700 font-semibold transition-colors cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-[#1579E6] text-slate-700 font-semibold transition-colors cursor-pointer"
                           >
                             +91 {num.slice(0, 5)} {num.slice(5)} <span className="text-slate-400 font-normal">({O.otpLabel}: {code})</span>
                           </button>
@@ -1474,7 +1474,7 @@ export default function OnboardingPage() {
                 <button
                   type="submit"
                   disabled={mobileNumber.length !== 10 || loadingVerify}
-                  className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {loadingVerify ? O.sending : <>{O.sendOtp} <ChevronRight size={15} /></>}
                 </button>
@@ -1488,7 +1488,7 @@ export default function OnboardingPage() {
                 <h2 className="text-2xl font-bold font-display text-slate-900 mb-1.5">{O.enterOtpTitle}</h2>
                 <p className="text-sm text-slate-500">
                   {O.sentTo} <span className="font-bold text-slate-800">+91 {mobileNumber}</span>
-                  <button onClick={() => setStep("mobile-input")} className="ml-2 text-[#1D4ED8] font-bold hover:underline cursor-pointer">{O.edit}</button>
+                  <button onClick={() => setStep("mobile-input")} className="ml-2 text-[#1579E6] font-bold hover:underline cursor-pointer">{O.edit}</button>
                 </p>
               </div>
 
@@ -1503,7 +1503,7 @@ export default function OnboardingPage() {
                       setOtpError("");
                       setOtp(FIREBASE_TEST_NUMBERS[mobileNumber].split(""));
                     }}
-                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1D4ED8] font-bold hover:bg-blue-100 cursor-pointer"
+                    className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-[#1579E6] font-bold hover:bg-blue-100 cursor-pointer"
                   >
                     {O.fillOtp}
                   </button>
@@ -1527,7 +1527,7 @@ export default function OnboardingPage() {
                       value={digit}
                       onChange={(e) => handleOtpChange(i, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                      className="w-12 h-14 bg-white border border-slate-200 focus:border-[#1D4ED8] rounded-xl text-center text-xl font-bold text-slate-900 focus:outline-none"
+                      className="w-12 h-14 bg-white border border-slate-200 focus:border-[#1579E6] rounded-xl text-center text-xl font-bold text-slate-900 focus:outline-none"
                     />
                   ))}
                 </div>
@@ -1536,7 +1536,7 @@ export default function OnboardingPage() {
                   {resendTimer > 0 ? (
                     <p className="text-xs text-slate-500 font-semibold">{O.resendIn} {resendTimer}{O.secSuffix}</p>
                   ) : (
-                    <button onClick={handleResendOtp} className="text-xs text-[#1D4ED8] font-bold cursor-pointer hover:underline">
+                    <button onClick={handleResendOtp} className="text-xs text-[#1579E6] font-bold cursor-pointer hover:underline">
                       {O.resendCode}
                     </button>
                   )}
@@ -1545,7 +1545,7 @@ export default function OnboardingPage() {
                 <button
                   onClick={() => handleVerifyOtp()}
                   disabled={otp.some((d) => d === "") || isVerifyingOtp}
-                  className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl cursor-pointer transition-colors"
+                  className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl cursor-pointer transition-colors"
                 >
                   {isVerifyingOtp ? (wakingServer ? O.waking : O.verifying) : O.verifyOpen}
                 </button>
@@ -1585,7 +1585,7 @@ export default function OnboardingPage() {
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     placeholder={O.yourNamePh}
-                    className="w-full bg-white border border-slate-200 rounded-xl py-3 px-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full bg-white border border-slate-200 rounded-xl py-3 px-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1579E6]"
                   />
                 </div>
 
@@ -1599,7 +1599,7 @@ export default function OnboardingPage() {
                         value={setupPhone}
                         onChange={(e) => setSetupPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                         placeholder="98765 43210"
-                        className="w-full bg-white border border-slate-200 rounded-xl py-3 pl-14 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                        className="w-full bg-white border border-slate-200 rounded-xl py-3 pl-14 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1579E6]"
                       />
                     </div>
                   </div>
@@ -1614,7 +1614,7 @@ export default function OnboardingPage() {
                       value={shopName}
                       onChange={(e) => setShopName(e.target.value)}
                       placeholder={O.shopNamePh}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-3 pl-10 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full bg-white border border-slate-200 rounded-xl py-3 pl-10 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1579E6]"
                     />
                   </div>
                 </div>
@@ -1639,12 +1639,12 @@ export default function OnboardingPage() {
                     {O.shopLanguage}
                   </label>
                   <div className="relative">
-                    <Globe size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1D4ED8]" />
+                    <Globe size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1579E6]" />
                     <select
                       id="setup-language-select"
                       value={language}
                       onChange={(e) => handleLanguageSelect(e.target.value)}
-                      className="w-full appearance-none bg-white border border-slate-200 rounded-xl py-3 pl-10 pr-10 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+                      className="w-full appearance-none bg-white border border-slate-200 rounded-xl py-3 pl-10 pr-10 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1579E6] cursor-pointer"
                     >
                       {SUPPORTED_LANGUAGES.map((lang) => (
                         <option key={lang.code} value={lang.code}>
@@ -1667,7 +1667,7 @@ export default function OnboardingPage() {
                   !businessSubcategory ||
                   (!user?.phone && setupPhone.length !== 10)
                 }
-                className="w-full py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {O.openMyKhata} <ChevronRight size={16} />
               </button>
@@ -1679,8 +1679,8 @@ export default function OnboardingPage() {
       <div className="relative z-10 text-center pb-5 px-6">
         <p className="text-slate-500 text-xs max-w-xs mx-auto">
           {O.termsPrefix}{" "}
-          <span onClick={() => router.push("/terms")} className="text-[#1D4ED8] underline cursor-pointer">{O.termsLink}</span> {O.andWord}{" "}
-          <span onClick={() => router.push("/privacy")} className="text-[#1D4ED8] underline cursor-pointer">{O.privacyLink}</span>.
+          <span onClick={() => router.push("/terms")} className="text-[#1579E6] underline cursor-pointer">{O.termsLink}</span> {O.andWord}{" "}
+          <span onClick={() => router.push("/privacy")} className="text-[#1579E6] underline cursor-pointer">{O.privacyLink}</span>.
         </p>
       </div>
 

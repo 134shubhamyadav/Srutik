@@ -170,7 +170,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title }
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#1D4ED8] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#1579E6] flex items-center justify-center">
               <ScanLine size={17} />
             </div>
             <div>
@@ -238,13 +238,13 @@ export default function BarcodeScannerModal({ open, onClose, onDetected, title }
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder={t("scanTypePlaceholder", "Type or paste barcode / SKU")}
                 autoFocus={!cameraReady}
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900 outline-none focus:border-[#1D4ED8]"
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900 outline-none focus:border-[#1579E6]"
               />
             </div>
             <button
               type="submit"
               disabled={!manualCode.trim()}
-              className="px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              className="px-4 py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] disabled:opacity-40 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               {t("scanFindItem", "Find Item")}
             </button>

@@ -300,7 +300,7 @@ export default function PublicPassbookPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] flex items-center justify-center">
         <Loader />
       </div>
     );
@@ -308,7 +308,7 @@ export default function PublicPassbookPage() {
 
   if (error || !data) {
     return (
-      <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] flex items-center justify-center p-4">
         <Card className="max-w-md w-full p-6 text-center space-y-3">
           <h1 className="text-base font-bold text-slate-900 dark:text-white">{pc.unavailTitle}</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -317,7 +317,7 @@ export default function PublicPassbookPage() {
           <button
             type="button"
             onClick={loadPassbook}
-            className="px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer"
           >
             {pc.tryAgain}
           </button>
@@ -330,11 +330,11 @@ export default function PublicPassbookPage() {
   const pct = customer.creditLimit > 0 ? Math.min(100, Math.round((customer.totalOwed / customer.creditLimit) * 100)) : 0;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] py-8 px-4">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] py-8 px-4">
       <div className="max-w-xl mx-auto space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1D4ED8] flex items-center justify-center border border-blue-200 dark:border-blue-900/40">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/30 text-[#1579E6] flex items-center justify-center border border-blue-200 dark:border-blue-900/40">
               <Store size={20} />
             </div>
             <div>

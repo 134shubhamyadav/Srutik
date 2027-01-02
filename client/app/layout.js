@@ -4,7 +4,7 @@ import AppShell from "@/components/layout/AppShell";
 import { AuthProvider } from "@/context/AuthContext";
 
 export const viewport = {
-  themeColor: "#1D4ED8",
+  themeColor: "#1579E6",
   width: "device-width",
   initialScale: 1,
   minimumScale: 1,

@@ -338,7 +338,7 @@ export default function AssistantReceiptCard({
           ) : isCancelled ? (
             <Ban size={15} className="text-red-600 dark:text-red-400 shrink-0" />
           ) : (
-            <Receipt size={15} className="text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+            <Receipt size={15} className="text-[#1579E6] dark:text-blue-400 shrink-0" />
           )}
           <span
             className={`text-[11px] font-bold tracking-normal truncate ${
@@ -346,7 +346,7 @@ export default function AssistantReceiptCard({
                 ? "text-red-700 dark:text-red-300"
                 : isSaved
                 ? "text-emerald-700 dark:text-emerald-300"
-                : "text-[#1D4ED8] dark:text-blue-400"
+                : "text-[#1579E6] dark:text-blue-400"
             }`}
           >
             {isPreview
@@ -360,7 +360,7 @@ export default function AssistantReceiptCard({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {indexLabel && (
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-[#1D4ED8] tabular-nums">
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-[#1579E6] tabular-nums">
               {indexLabel}
             </span>
           )}
@@ -393,8 +393,8 @@ export default function AssistantReceiptCard({
                 placeholder={t("customerName", "Customer name")}
                 className={`mt-1 w-full max-w-[220px] px-2.5 py-1 rounded-lg text-sm font-bold border bg-slate-50 focus:outline-none focus:bg-white ${
                   missingCustomerName
-                    ? "border-amber-400 focus:border-[#1D4ED8] text-slate-900"
-                    : "border-slate-200 focus:border-[#1D4ED8] text-slate-900"
+                    ? "border-amber-400 focus:border-[#1579E6] text-slate-900"
+                    : "border-slate-200 focus:border-[#1579E6] text-slate-900"
                 }`}
               />
             ) : (
@@ -444,8 +444,8 @@ export default function AssistantReceiptCard({
                   onClick={() => onUpdateDraft?.({ type: tKey })}
                   className={`py-1.5 px-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
                     active
-                      ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#1D4ED8]"
+                      ? "bg-[#1579E6] text-white border-[#1579E6]"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#1579E6]"
                   }`}
                 >
                   {typeShortMap[tKey] || TYPE_META[tKey].short}
@@ -479,14 +479,14 @@ export default function AssistantReceiptCard({
             </div>
             {isPreview && type === "credit" && (
               <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-                <Calendar size={12} className="text-[#1D4ED8]" />
+                <Calendar size={12} className="text-[#1579E6]" />
                 <span>{t("dueDateLabel", "Due")}:</span>
                 <input
                   type="date"
                   aria-label={t("dueDateLabel", "Due Date")}
                   value={dueDate || ""}
                   onChange={(e) => onUpdateDraft?.({ dueDate: e.target.value || null })}
-                  className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-800 tabular-nums focus:outline-none focus:border-[#1D4ED8]"
+                  className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-800 tabular-nums focus:outline-none focus:border-[#1579E6]"
                 />
               </label>
             )}
@@ -529,7 +529,7 @@ export default function AssistantReceiptCard({
               <button
                 type="button"
                 onClick={onEditFullForm}
-                className="w-full sm:w-auto h-9 px-3 rounded-xl text-[11px] font-semibold text-[#1D4ED8] hover:underline flex items-center justify-center gap-1 cursor-pointer"
+                className="w-full sm:w-auto h-9 px-3 rounded-xl text-[11px] font-semibold text-[#1579E6] hover:underline flex items-center justify-center gap-1 cursor-pointer"
               >
                 {t("assistantEditDetails", "Edit details")} <ArrowRight size={12} />
               </button>

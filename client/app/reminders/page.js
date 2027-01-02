@@ -726,7 +726,7 @@ function ReminderCard({ r, i, onEdit, onRefresh, onDelete, copy }) {
               </button>
               <button 
                 onClick={() => onEdit(r)} 
-                className="flex-[2] py-2 text-[11px] font-bold text-[#1D4ED8] bg-blue-50 hover:bg-blue-100 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors outline-none"
+                className="flex-[2] py-2 text-[11px] font-bold text-[#1579E6] bg-blue-50 hover:bg-blue-100 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors outline-none"
               >
                 <Edit3 size={11} /> {r.editSendLabel || copy.editSend}
               </button>
@@ -998,7 +998,7 @@ export default function RemindersPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
       <FloatingBlobs />
       <div className="relative z-10 px-4 lg:px-8 pt-8 lg:pt-10 pb-4 max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-4">
@@ -1012,7 +1012,7 @@ export default function RemindersPage() {
               setCreateError("");
               setIsCreateOpen(true);
             }}
-            className="flex items-center gap-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer border-0 outline-none"
+            className="flex items-center gap-1.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer border-0 outline-none"
           >
             <Plus size={14} /> {rc.newReminder}
           </motion.button>
@@ -1085,7 +1085,7 @@ export default function RemindersPage() {
                       className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
                         queueTone === tn.id
                           ? "bg-slate-900 text-white border-transparent"
-                          : "bg-[#F6F8FB] text-slate-600 border-slate-200"
+                          : "bg-[#F4F9FD] text-slate-600 border-slate-200"
                       }`}
                     >
                       {tn.id === "polite" ? t("tonePolite", "Polite") : tn.id === "firm" ? t("toneFirm", "Firm") : t("toneFriendly", tn.label)}
@@ -1097,7 +1097,7 @@ export default function RemindersPage() {
                   rows={4}
                   value={queueDraft}
                   onChange={(e) => setQueueDraft(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 resize-none focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 resize-none focus:outline-none focus:border-[#1579E6]"
                 />
 
                 <div className="flex gap-2">
@@ -1191,7 +1191,7 @@ export default function RemindersPage() {
                     id="rem-customer"
                     onChange={(e) => handleSelectCustomer(e.target.value)}
                     value={selectedCust?._id || ""}
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] cursor-pointer"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6] cursor-pointer"
                   >
                     <option value="" disabled className="bg-white dark:bg-slate-900 text-slate-400">{rc.selectCustomerOpt}</option>
                     {customers.map(c => (
@@ -1226,7 +1226,7 @@ export default function RemindersPage() {
                         value={custBalance}
                         onChange={(e) => handleCustomBalanceChange(e.target.value)}
                         placeholder={rc.enterAmount}
-                        className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8]"
+                        className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6]"
                       />
                     </div>
 
@@ -1240,8 +1240,8 @@ export default function RemindersPage() {
                             onClick={() => handleToneChange(tn.id)}
                             className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                               createTone === tn.id
-                                ? "bg-[#1D4ED8] text-white border-transparent shadow-sm"
-                                : "bg-[#F6F8FB] text-slate-600 border-slate-200"
+                                ? "bg-[#1579E6] text-white border-transparent shadow-sm"
+                                : "bg-[#F4F9FD] text-slate-600 border-slate-200"
                             }`}
                           >
                             {tn.id === "polite" ? t("tonePolite", "Polite") : tn.id === "firm" ? t("toneFirm", "Firm") : t("toneFriendly", tn.label)}
@@ -1258,7 +1258,7 @@ export default function RemindersPage() {
                         rows={6}
                         value={createMsg}
                         onChange={(e) => setCreateMsg(e.target.value)}
-                        className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors resize-none leading-relaxed font-sans"
+                        className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-colors resize-none leading-relaxed font-sans"
                       />
                     </div>
                   </>
@@ -1325,7 +1325,7 @@ export default function RemindersPage() {
               <div className="space-y-4 mb-6">
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-normal block mb-1">{rc.customerLabel}</span>
-                  <p className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-1.5 bg-[#F6F8FB] dark:bg-slate-800 px-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-1.5 bg-[#F4F9FD] dark:bg-slate-800 px-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
                     <User size={14} className="text-slate-400" /> {editingReminder.customer} ({rc.pendingWord}: ₹{editingReminder.amount.toLocaleString()})
                   </p>
                 </div>
@@ -1343,7 +1343,7 @@ export default function RemindersPage() {
                     rows={6}
                     value={editMsg}
                     onChange={(e) => setEditMsg(e.target.value)}
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl text-slate-800 dark:text-white text-xs font-semibold outline-none focus:border-[#1D4ED8] transition-colors resize-none leading-relaxed font-sans"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl text-slate-800 dark:text-white text-xs font-semibold outline-none focus:border-[#1579E6] transition-colors resize-none leading-relaxed font-sans"
                   />
                 </div>
               </div>

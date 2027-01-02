@@ -666,7 +666,7 @@ export default function GallaClosePage() {
 
   return (
     <OwnerLockGate title={c.lockTitle} subtitle={c.lockSub}>
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 px-4 sm:px-6 pt-8">
       <div className="max-w-4xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -693,7 +693,7 @@ export default function GallaClosePage() {
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#1579E6]"
             />
             <button
               onClick={handleOpenDigest}
@@ -726,7 +726,7 @@ export default function GallaClosePage() {
               </p>
             </Card>
             <Card className="p-4">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-normal text-[#1D4ED8]">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-normal text-[#1579E6]">
                 <Smartphone size={13} /> {c.upiReceived}
               </div>
               <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
@@ -765,7 +765,7 @@ export default function GallaClosePage() {
             <Card className="p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Calculator size={16} className="text-[#1D4ED8]" /> {c.cashMatch}
+                  <Calculator size={16} className="text-[#1579E6]" /> {c.cashMatch}
                 </h2>
                 <button
                   onClick={resetCounts}
@@ -783,7 +783,7 @@ export default function GallaClosePage() {
                   type="number"
                   value={openingFloat}
                   onChange={(e) => setOpeningFloat(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
               </div>
 
@@ -812,7 +812,7 @@ export default function GallaClosePage() {
                 </div>
                 <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-sm">
                   <span className="font-bold text-slate-900 dark:text-white">{t("gallaExpected", "Expected Drawer Cash")}</span>
-                  <span className="font-bold tabular-nums text-[#1D4ED8]">
+                  <span className="font-bold tabular-nums text-[#1579E6]">
                     ₹{expectedClosing.toLocaleString("en-IN")}
                   </span>
                 </div>
@@ -847,11 +847,11 @@ export default function GallaClosePage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={c.closingNotePh}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
                 />
                 <button
                   onClick={handleSaveSnapshot}
-                  className="w-full py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {savedNotice ? <CheckCircle2 size={15} /> : <Save size={15} />}
                   {savedNotice ? `${t("dailyCashDrawer", "Daily Cash")}: ${t("entrySaved", "Saved!")}` : `${t("save", "Save")} ${t("dailyCashDrawer", "Daily Cash")}`}
@@ -1019,7 +1019,7 @@ export default function GallaClosePage() {
                 <X size={16} />
               </button>
             </div>
-            <pre className="p-3.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-sans leading-relaxed max-h-72 overflow-y-auto">
+            <pre className="p-3.5 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-sans leading-relaxed max-h-72 overflow-y-auto">
               {eodDigest.message || eodDigest.digestText}
             </pre>
             <div className="flex gap-2">

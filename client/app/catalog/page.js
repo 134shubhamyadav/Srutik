@@ -1177,7 +1177,7 @@ export default function CatalogAndPlansPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] pb-36 lg:pb-20 pt-6 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F4F9FD] pb-36 lg:pb-20 pt-6 px-4 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-5">
         <PageHeader
           title={c.title}
@@ -1194,7 +1194,7 @@ export default function CatalogAndPlansPage() {
               )}
               <button
                 onClick={() => (tab === "catalog" ? openCreateItem() : setShowAddSub(true))}
-                className="px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-4 py-2.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Plus size={15} /> {tab === "catalog" ? c.addItem : c.newDailyCard}
               </button>
@@ -1253,7 +1253,7 @@ export default function CatalogAndPlansPage() {
             <button
               onClick={() => setTab("catalog")}
               className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
-                tab === "catalog" ? "bg-[#1D4ED8] text-white" : "text-slate-600"
+                tab === "catalog" ? "bg-[#1579E6] text-white" : "text-slate-600"
               }`}
             >
               <Package size={14} /> {c.itemsAndStock} ({items.length})
@@ -1261,7 +1261,7 @@ export default function CatalogAndPlansPage() {
             <button
               onClick={() => setTab("subscriptions")}
               className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors ${
-                tab === "subscriptions" ? "bg-[#1D4ED8] text-white" : "text-slate-600"
+                tab === "subscriptions" ? "bg-[#1579E6] text-white" : "text-slate-600"
               }`}
             >
               <CalendarCheck2 size={14} /> {c.dailyMilkWater} ({subs.length})
@@ -1276,7 +1276,7 @@ export default function CatalogAndPlansPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={c.searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
               />
             </div>
           )}
@@ -1328,7 +1328,7 @@ export default function CatalogAndPlansPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <p className="text-base font-bold text-[#1D4ED8] tabular-nums">
+                        <p className="text-base font-bold text-[#1579E6] tabular-nums">
                           ₹{Number(item.rate).toLocaleString("en-IN")}
                         </p>
                         <button
@@ -1373,7 +1373,7 @@ export default function CatalogAndPlansPage() {
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => adjustStock(item._id, -1)}
-                        className="w-8 h-8 rounded-lg bg-[#F6F8FB] text-slate-700 font-bold text-sm cursor-pointer border border-slate-200"
+                        className="w-8 h-8 rounded-lg bg-[#F4F9FD] text-slate-700 font-bold text-sm cursor-pointer border border-slate-200"
                       >
                         -
                       </button>
@@ -1382,7 +1382,7 @@ export default function CatalogAndPlansPage() {
                       </span>
                       <button
                         onClick={() => adjustStock(item._id, 1)}
-                        className="w-8 h-8 rounded-lg bg-[#F6F8FB] text-slate-700 font-bold text-sm cursor-pointer border border-slate-200"
+                        className="w-8 h-8 rounded-lg bg-[#F4F9FD] text-slate-700 font-bold text-sm cursor-pointer border border-slate-200"
                       >
                         +
                       </button>
@@ -1428,7 +1428,7 @@ export default function CatalogAndPlansPage() {
                       className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                         todayDelivered
                           ? "bg-emerald-600 text-white"
-                          : "bg-[#F6F8FB] text-slate-700 border border-slate-200"
+                          : "bg-[#F4F9FD] text-slate-700 border border-slate-200"
                       }`}
                     >
                       {todayDelivered ? c.givenToday : c.markGivenToday}
@@ -1436,7 +1436,7 @@ export default function CatalogAndPlansPage() {
                     <button
                       onClick={() => handleBillSub(sub._id)}
                       disabled={deliveredCount === 0}
-                      className="py-2.5 px-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                      className="py-2.5 px-3.5 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
                     >
                       <Receipt size={14} /> {c.addToKhata.replace("{amt}", unbilledAmt.toLocaleString("en-IN"))}
                     </button>
@@ -1453,7 +1453,7 @@ export default function CatalogAndPlansPage() {
         <div className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
           <button
             onClick={() => setCartOpen(true)}
-            className="w-full px-5 py-3.5 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-xl flex items-center justify-between cursor-pointer"
+            className="w-full px-5 py-3.5 rounded-2xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white shadow-xl flex items-center justify-between cursor-pointer"
           >
             <span className="flex items-center gap-2 text-xs font-bold">
               <ShoppingCart size={16} /> {cartCount} {cartCount > 1 ? c.itemsInBill : c.itemInBill}
@@ -1477,7 +1477,7 @@ export default function CatalogAndPlansPage() {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShoppingCart size={16} className="text-[#1D4ED8]" /> {c.quickCounterBill}
+                <ShoppingCart size={16} className="text-[#1579E6]" /> {c.quickCounterBill}
               </h3>
               <button onClick={() => setCartOpen(false)} className="p-1 text-slate-400 cursor-pointer">
                 <X size={16} />
@@ -1486,7 +1486,7 @@ export default function CatalogAndPlansPage() {
 
             <div className="space-y-2.5">
               {cart.map(({ item, qty }) => (
-                <div key={item._id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F6F8FB] border border-slate-100">
+                <div key={item._id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F4F9FD] border border-slate-100">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-900 truncate">{item.name}</p>
                     <p className="text-[11px] text-slate-500 tabular-nums">
@@ -1518,7 +1518,7 @@ export default function CatalogAndPlansPage() {
                 type="checkbox"
                 checked={deductStock}
                 onChange={(e) => setDeductStock(e.target.checked)}
-                className="rounded border-slate-300 text-[#1D4ED8]"
+                className="rounded border-slate-300 text-[#1579E6]"
               />
               {c.autoDeduct}
             </label>
@@ -1545,7 +1545,7 @@ export default function CatalogAndPlansPage() {
               </button>
               <button
                 onClick={() => handleCheckoutCart("credit")}
-                className="py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer"
+                className="py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer"
               >
                 {c.addAsCredit}
               </button>
@@ -1578,7 +1578,7 @@ export default function CatalogAndPlansPage() {
               placeholder={c.itemNamePh}
               value={itemForm.name}
               onChange={(e) => setItemForm((s) => ({ ...s, name: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
             />
 
             <div className="grid grid-cols-3 gap-2">
@@ -1589,21 +1589,21 @@ export default function CatalogAndPlansPage() {
                 placeholder={c.ratePh}
                 value={itemForm.rate}
                 onChange={(e) => setItemForm((s) => ({ ...s, rate: e.target.value }))}
-                className="px-3 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+                className="px-3 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
               />
               <input
                 type="text"
                 placeholder={c.unitPh}
                 value={itemForm.unit}
                 onChange={(e) => setItemForm((s) => ({ ...s, unit: e.target.value }))}
-                className="px-3 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+                className="px-3 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
               />
               <input
                 type="number"
                 placeholder={c.stockPh}
                 value={itemForm.stockQty}
                 onChange={(e) => setItemForm((s) => ({ ...s, stockQty: e.target.value }))}
-                className="px-3 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+                className="px-3 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
               />
             </div>
 
@@ -1613,7 +1613,7 @@ export default function CatalogAndPlansPage() {
                 placeholder={c.barcodePh}
                 value={itemForm.barcode}
                 onChange={(e) => setItemForm((s) => ({ ...s, barcode: e.target.value }))}
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs font-mono text-slate-900"
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs font-mono text-slate-900"
               />
               <button
                 type="button"
@@ -1631,7 +1631,7 @@ export default function CatalogAndPlansPage() {
                   type="date"
                   value={itemForm.expiryDate}
                   onChange={(e) => setItemForm((s) => ({ ...s, expiryDate: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-900"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-900"
                 />
               </div>
               <div>
@@ -1639,7 +1639,7 @@ export default function CatalogAndPlansPage() {
                 <select
                   value={itemForm.expiryAlertDays}
                   onChange={(e) => setItemForm((s) => ({ ...s, expiryAlertDays: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-900"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-900"
                 >
                   <option value={15}>{c.daysBefore.replace("{n}", 15)}</option>
                   <option value={30}>{c.daysBefore.replace("{n}", 30)}</option>
@@ -1654,18 +1654,18 @@ export default function CatalogAndPlansPage() {
                 placeholder={c.batchPh}
                 value={itemForm.batchNo}
                 onChange={(e) => setItemForm((s) => ({ ...s, batchNo: e.target.value }))}
-                className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-900"
+                className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-900"
               />
               <input
                 type="text"
                 placeholder={c.categoryPh}
                 value={itemForm.category}
                 onChange={(e) => setItemForm((s) => ({ ...s, category: e.target.value }))}
-                className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-900"
+                className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-900"
               />
             </div>
 
-            <button type="submit" className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer">
+            <button type="submit" className="w-full py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer">
               {editingId ? c.updateItem : c.saveItem}
             </button>
           </form>
@@ -1692,7 +1692,7 @@ export default function CatalogAndPlansPage() {
             <select
               value={newSub.customerId}
               onChange={(e) => setNewSub((s) => ({ ...s, customerId: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
             >
               {customers.map((cu) => (
                 <option key={cu._id} value={cu._id}>
@@ -1706,7 +1706,7 @@ export default function CatalogAndPlansPage() {
               placeholder={c.subItemPh}
               value={newSub.itemName}
               onChange={(e) => setNewSub((s) => ({ ...s, itemName: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
             />
             <input
               type="number"
@@ -1714,9 +1714,9 @@ export default function CatalogAndPlansPage() {
               placeholder={c.dailyRatePh}
               value={newSub.dailyRate}
               onChange={(e) => setNewSub((s) => ({ ...s, dailyRate: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F8FB] border border-slate-200 text-sm text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F9FD] border border-slate-200 text-sm text-slate-900"
             />
-            <button type="submit" className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer">
+            <button type="submit" className="w-full py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold cursor-pointer">
               {c.startCardBtn}
             </button>
           </form>

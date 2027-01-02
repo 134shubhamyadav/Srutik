@@ -5,15 +5,15 @@ import { useT } from "@/lib/i18n";
 // Tactile Shopkeeper Button Component
 export function Button({ children, variant = "primary", className = "", onClick, disabled, size = "md", type = "button" }) {
   const variants = {
-    primary: "bg-[#1D4ED8] hover:bg-[#1E40AF] text-white border border-[#1E40AF]",
-    secondary: "bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 hover:border-slate-300",
-    ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+    primary: "bg-[#1579E6] hover:bg-[#0D3E7C] text-white border border-[#0D3E7C]/80",
+    secondary: "bg-white border border-[#D9E9F7] text-[#0A1F44] hover:bg-[#EAF6FF] hover:border-[#B9DEFF]",
+    ghost: "text-[#4D627A] hover:bg-[#EAF6FF] hover:text-[#0A1F44]",
     danger: "bg-red-600 hover:bg-red-700 text-white border border-red-700",
-    accent: "bg-[#1D4ED8] hover:bg-[#1E40AF] text-white border border-[#1E40AF]",
-    success: "bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-800",
+    accent: "bg-[#1579E6] hover:bg-[#0D3E7C] text-white border border-[#0D3E7C]/80",
+    success: "bg-[#2E5D2C] hover:bg-[#1B3B1A] text-white border border-[#1B3B1A]/80",
   };
   const sizes = {
-    sm: "px-3.5 py-2 text-xs font-semibold rounded-xl min-h-[36px] whitespace-nowrap shrink-0",
+    sm: "px-3.5 py-2 text-xs font-semibold rounded-xl min-h-[40px] whitespace-nowrap shrink-0",
     md: "px-4.5 py-2.5 text-sm font-semibold rounded-xl min-h-[44px] whitespace-nowrap shrink-0",
     lg: "px-6 py-3.5 text-sm font-semibold rounded-2xl min-h-[48px] whitespace-nowrap shrink-0",
   };
@@ -23,7 +23,7 @@ export function Button({ children, variant = "primary", className = "", onClick,
       whileTap={disabled ? undefined : { scale: 0.98 }}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/30 select-none ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${disabled ? "opacity-40 cursor-not-allowed" : ""} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#1579E6]/35 select-none ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${disabled ? "opacity-40 cursor-not-allowed" : ""} ${className}`}
     >
       {children}
     </motion.button>
@@ -39,8 +39,8 @@ export function Card({ children, className = "", onClick, glass = false }) {
       className={`rounded-2xl transition-colors duration-150 ${
         glass
           ? "glass"
-          : "bg-white border border-slate-200/90"
-      } ${onClick ? "cursor-pointer hover:border-slate-300" : ""} ${className}`}
+          : "bg-white border border-[#D9E9F7]"
+      } ${onClick ? "cursor-pointer hover:border-[#B9DEFF]" : ""} ${className}`}
     >
       {children}
     </motion.div>
@@ -50,12 +50,12 @@ export function Card({ children, className = "", onClick, glass = false }) {
 // Baseline-Aligned Stats Card
 export function StatsCard({ label, value, sub, icon, color = "blue", trend }) {
   const colors = {
-    blue: "text-[#1D4ED8] bg-blue-50 border-blue-100",
-    orange: "text-slate-600 bg-slate-100 border-slate-200",
-    slate: "text-slate-600 bg-slate-100 border-slate-200",
-    green: "text-emerald-700 bg-emerald-50 border-emerald-100",
-    red: "text-red-600 bg-red-50 border-red-100",
-    violet: "text-[#1D4ED8] bg-blue-50 border-blue-100",
+    blue: "text-[#1579E6] bg-[#EAF6FF] border-[#B9DEFF]",
+    orange: "text-[#4D627A] bg-[#EAF6FF]/60 border-[#D9E9F7]",
+    slate: "text-[#4D627A] bg-[#F4F9FD] border-[#D9E9F7]",
+    green: "text-[#2E5D2C] bg-[#F3FBE6] border-[#C7E9A5]",
+    red: "text-red-700 bg-red-50 border-red-200",
+    violet: "text-[#0D3E7C] bg-[#EAF6FF] border-[#B9DEFF]",
   };
   return (
     <motion.div
@@ -104,7 +104,7 @@ export function RiskBadge({ level, label }) {
       label: t("riskWatch", "Watch"),
     },
     low: {
-      cls: "text-emerald-700 bg-emerald-50 border-emerald-200",
+      cls: "text-[#2E5D2C] bg-[#F3FBE6] border-[#C7E9A5]",
       label: t("riskRegular", "Regular"),
     },
   };
@@ -117,7 +117,7 @@ export function RiskBadge({ level, label }) {
 }
 
 // Rounded-Square Avatar
-export function Avatar({ initials, color = "from-[#1D4ED8] to-[#1E40AF]", size = "md" }) {
+export function Avatar({ initials, color = "from-[#1579E6] to-[#0D3E7C]", size = "md" }) {
   const sizes = {
     sm: "w-8 h-8 text-xs rounded-lg",
     md: "w-10 h-10 text-sm rounded-xl",
@@ -143,7 +143,7 @@ export function SectionHeader({ title, action, actionLabel }) {
       {action && (
         <button
           onClick={action}
-          className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+          className="text-xs font-semibold text-[#1579E6] hover:underline cursor-pointer whitespace-nowrap shrink-0 transition-colors"
         >
           {actionLabel || t("viewAll", "See all")}
         </button>
@@ -187,7 +187,7 @@ export function PageHeader({ title, subtitle, back, action }) {
 export function Loader() {
   return (
     <div className="flex items-center justify-center py-10">
-      <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1D4ED8] rounded-full animate-spin" />
+      <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1579E6] rounded-full animate-spin" />
     </div>
   );
 }
@@ -198,7 +198,7 @@ export function Toggle({ enabled, onChange }) {
     <button
       onClick={() => onChange(!enabled)}
       className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-        enabled ? "bg-[#1D4ED8]" : "bg-slate-300"
+        enabled ? "bg-[#1579E6]" : "bg-slate-300"
       }`}
     >
       <motion.div
@@ -230,7 +230,7 @@ export function Input({ label, placeholder, value, onChange, type = "text", icon
           value={value}
           onChange={onChange}
           placeholder={placeholder}
-          className={`w-full bg-slate-50 focus:bg-white border border-slate-200 rounded-xl py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition-all ${
+          className={`w-full bg-slate-50 focus:bg-white border border-slate-200 rounded-xl py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] focus:ring-2 focus:ring-[#1579E6]/10 transition-all ${
             icon ? "pl-11 pr-4" : "px-4"
           }`}
         />

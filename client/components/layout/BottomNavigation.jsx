@@ -165,7 +165,7 @@ export default function BottomNavigation() {
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800/80 flex-col p-5 z-40">
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-[#0A1F44] border-r border-[#D9E9F7] dark:border-[#0D3E7C]/60 flex-col p-5 z-40">
         <button
           onClick={() => router.push("/dashboard")}
           className="flex items-center gap-3 mb-6 text-left cursor-pointer whitespace-nowrap"
@@ -191,7 +191,7 @@ export default function BottomNavigation() {
 
         <button
           onClick={() => setCmdOpen(true)}
-          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 hover:border-slate-300 transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-[#F4F9FD] border border-[#D9E9F7] text-xs text-[#4D627A] hover:border-[#B9DEFF] transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2 whitespace-nowrap truncate">
             <Search size={14} className="shrink-0" /> {t("findCustomerOrPage", "Find customer or page")}
@@ -210,8 +210,8 @@ export default function BottomNavigation() {
                 onClick={() => router.push(item.path)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? "bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-[#EAF6FF] text-[#1579E6] dark:bg-[#0D3E7C]/60 dark:text-[#5BAFF9]"
+                    : "text-[#4D627A] dark:text-slate-300 hover:bg-[#EAF6FF]/60 dark:hover:bg-[#0D3E7C]/30 hover:text-[#0A1F44] dark:hover:text-white"
                 }`}
               >
                 <Icon size={18} />
@@ -249,7 +249,7 @@ export default function BottomNavigation() {
             onClick={() =>
               window.dispatchEvent(new CustomEvent("srutik:open-assistant", { detail: { autoListen: true } }))
             }
-            className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-sm font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
           >
             <Mic size={19} strokeWidth={2.2} /> {t("navVoice", "Ask Srutik AI")}
           </button>
@@ -258,7 +258,7 @@ export default function BottomNavigation() {
 
       {/* Mobile Floating Bottom Navigation */}
       <div className="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl rounded-[24px] shadow-lg border border-slate-200 dark:border-slate-800 px-2 py-1.5 relative flex items-center justify-between gap-0.5">
+        <div className="bg-white/95 dark:bg-[#0A1F44]/95 backdrop-blur-xl rounded-[24px] shadow-[0_10px_32px_rgba(10,31,68,0.10)] border border-[#D9E9F7] dark:border-[#0D3E7C]/60 px-2 py-1.5 relative flex items-center justify-between gap-0.5">
           {mobileTabs.map((tab) => {
             const targets = tab.matchPaths || [tab.path];
             const isActive = targets.some((p) => pathname.startsWith(p));
@@ -287,7 +287,7 @@ export default function BottomNavigation() {
                 {isActive && (
                   <motion.div
                     layoutId="active-nav-pill"
-                    className="absolute inset-0 bg-blue-50 dark:bg-blue-950/40 rounded-xl"
+                    className="absolute inset-0 bg-[#EAF6FF] dark:bg-[#0D3E7C]/60 rounded-xl"
                     transition={{ type: "spring", stiffness: 300, damping: 25 }}
                   />
                 )}
@@ -295,13 +295,13 @@ export default function BottomNavigation() {
                   size={18}
                   className={`relative z-10 mb-0.5 shrink-0 transition-all duration-200 ${
                     isActive
-                      ? "text-[#1D4ED8] dark:text-blue-400"
-                      : "text-slate-400 dark:text-slate-500"
+                      ? "text-[#1579E6] dark:text-[#5BAFF9]"
+                      : "text-[#4D627A] dark:text-slate-400"
                   }`}
                 />
                 <span
                   className={`relative z-10 max-w-full truncate text-[10px] leading-tight font-bold tracking-tight transition-colors ${
-                    isActive ? "text-[#1D4ED8] dark:text-blue-400" : "text-slate-500 dark:text-slate-400"
+                    isActive ? "text-[#1579E6] dark:text-[#5BAFF9]" : "text-[#4D627A] dark:text-slate-400"
                   }`}
                 >
                   {t(tab.key, tab.fallback)}

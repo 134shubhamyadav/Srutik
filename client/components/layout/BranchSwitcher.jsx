@@ -40,9 +40,9 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
       >
         <span className="flex items-center gap-2 min-w-0">
           {activeBranchId === "all" && isMulti ? (
-            <Layers size={14} className="text-[#1D4ED8] shrink-0" />
+            <Layers size={14} className="text-[#1579E6] shrink-0" />
           ) : (
-            <Store size={14} className="text-[#1D4ED8] shrink-0" />
+            <Store size={14} className="text-[#1579E6] shrink-0" />
           )}
           <span className="font-bold text-slate-800 truncate">{label}</span>
         </span>
@@ -59,7 +59,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
                 setOpen(false);
               }}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs cursor-pointer transition-colors ${
-                activeBranchId === "all" ? "bg-blue-50 text-[#1D4ED8]" : "hover:bg-slate-50 text-slate-700"
+                activeBranchId === "all" ? "bg-blue-50 text-[#1579E6]" : "hover:bg-slate-50 text-slate-700"
               }`}
             >
               <div className="min-w-0">
@@ -88,7 +88,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
                   setOpen(false);
                 }}
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs cursor-pointer transition-colors ${
-                  selected ? "bg-blue-50 text-[#1D4ED8]" : "hover:bg-slate-50 text-slate-700"
+                  selected ? "bg-blue-50 text-[#1579E6]" : "hover:bg-slate-50 text-slate-700"
                 }`}
               >
                 <div className="min-w-0">
@@ -110,7 +110,7 @@ export default function BranchSwitcher({ compact = false, className = "" }) {
                 setOpen(false);
                 router.push("/settings#branches");
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-[#1D4ED8] cursor-pointer"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-[#1579E6] cursor-pointer"
             >
               <Plus size={13} /> {t("manageBranches", "Manage Shops & Branches")}
             </button>

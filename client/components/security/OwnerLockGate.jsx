@@ -67,7 +67,7 @@ export default function OwnerLockGate({ title, subtitle, children }) {
   if (!shouldLock) return children;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen bg-[#F4F9FD] flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm bg-white border border-slate-200 rounded-3xl shadow-sm p-6 space-y-5">
         <div className="flex items-center justify-between">
           <button
@@ -78,13 +78,13 @@ export default function OwnerLockGate({ title, subtitle, children }) {
           >
             <ArrowLeft size={16} />
           </button>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1D4ED8] bg-blue-50 px-2.5 py-1 rounded-full">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1579E6] bg-blue-50 px-2.5 py-1 rounded-full">
             <ShieldCheck size={13} /> {t("ownerModeBadge", "Owner Desk")}
           </span>
         </div>
 
         <div className="text-center space-y-1.5">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1D4ED8]/10 text-[#1D4ED8] flex items-center justify-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1579E6]/10 text-[#1579E6] flex items-center justify-center">
             <Lock size={26} />
           </div>
           <h1 className="text-lg font-bold text-slate-900 font-display">{resolvedTitle}</h1>
@@ -96,7 +96,7 @@ export default function OwnerLockGate({ title, subtitle, children }) {
             <span
               key={idx}
               className={`w-3.5 h-3.5 rounded-full transition-colors ${
-                idx < pin.length ? "bg-[#1D4ED8]" : idx < 4 ? "bg-slate-200" : "bg-slate-100"
+                idx < pin.length ? "bg-[#1579E6]" : idx < 4 ? "bg-slate-200" : "bg-slate-100"
               }`}
             />
           ))}
@@ -125,7 +125,7 @@ export default function OwnerLockGate({ title, subtitle, children }) {
             disabled={busy || !ownerLock?.biometricEnabled}
             onClick={handleBiometric}
             aria-label="Unlock with biometrics"
-            className="h-12 rounded-xl bg-blue-50 hover:bg-blue-100 disabled:opacity-35 border border-blue-200 text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+            className="h-12 rounded-xl bg-blue-50 hover:bg-blue-100 disabled:opacity-35 border border-blue-200 text-[#1579E6] flex items-center justify-center cursor-pointer"
           >
             <Fingerprint size={20} />
           </button>
@@ -152,7 +152,7 @@ export default function OwnerLockGate({ title, subtitle, children }) {
           type="button"
           disabled={busy || pin.length < 4}
           onClick={() => submitPin(pin)}
-          className="w-full py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+          className="w-full py-3 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
         >
           {busy ? t("checkingLabel", "Checking…") : t("unlockOwnerDesk", "Unlock Owner Desk")}
         </button>

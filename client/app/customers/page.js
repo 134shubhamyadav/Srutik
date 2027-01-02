@@ -21,7 +21,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel, t }) {
       transition={{ delay: i * 0.04 }}
       whileTap={{ scale: 0.99 }}
       onClick={onClick}
-      className="flex items-center gap-3.5 bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-[#1D4ED8]/40 transition-colors"
+      className="flex items-center gap-3.5 bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-[#1579E6]/40 transition-colors"
     >
       <div className="relative">
         <Avatar initials={c.avatar} color={c.color} size="md" />
@@ -33,7 +33,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel, t }) {
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 mb-1">
-          {c.pinned && <Star size={12} className="text-[#1D4ED8] fill-[#1D4ED8] shrink-0" />}
+          {c.pinned && <Star size={12} className="text-[#1579E6] fill-[#1579E6] shrink-0" />}
           <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate leading-tight">{c.name}</p>
           <RiskBadge level={c.risk} />
         </div>
@@ -63,7 +63,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel, t }) {
             return (
               <>
                 <span className="text-slate-300 dark:text-slate-700">•</span>
-                <span className={`inline-flex items-center gap-0.5 font-bold ${isDue ? "text-rose-600" : "text-[#1D4ED8]"}`}>
+                <span className={`inline-flex items-center gap-0.5 font-bold ${isDue ? "text-rose-600" : "text-[#1579E6]"}`}>
                   <CalendarClock size={10} /> {label}
                 </span>
               </>
@@ -87,7 +87,7 @@ function CustomerCard({ c, i, onClick, toCollectLabel, t }) {
           </>
         ) : c.advanceBalance > 0 ? (
           <>
-            <p className="text-sm font-bold tabular-nums text-[#1D4ED8] dark:text-blue-400">
+            <p className="text-sm font-bold tabular-nums text-[#1579E6] dark:text-blue-400">
               ₹{c.advanceBalance.toLocaleString("en-IN")}
             </p>
             <p className="text-[10px] text-blue-600 dark:text-blue-400 font-bold tracking-normal mt-0.5">{t("advanceLabel", "Advance")}</p>
@@ -131,9 +131,9 @@ export default function CustomersPage() {
           const mapped = response.data.items.map((c, i) => {
             const initials = c.name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2);
             const avatars = [
-              "from-[#1D4ED8] to-blue-700",
+              "from-[#1579E6] to-blue-700",
               "from-slate-700 to-slate-800",
-              "from-[#1D4ED8] to-blue-700",
+              "from-[#1579E6] to-blue-700",
               "from-emerald-500 to-emerald-600",
               "from-rose-500 to-rose-600",
             ];
@@ -221,7 +221,7 @@ export default function CustomersPage() {
   const totalPending = customers.reduce((s, c) => s + c.pending, 0);
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
       <FloatingBlobs />
       <div className="max-w-5xl mx-auto">
         {/* Header */}
@@ -238,15 +238,15 @@ export default function CustomersPage() {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => router.push("/suppliers")}
-                className="px-3.5 min-h-[44px] py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:border-[#1D4ED8]/50"
+                className="px-3.5 min-h-[44px] py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:border-[#1579E6]/50"
               >
-                <Truck size={14} className="text-[#1D4ED8]" /> {t("navSuppliers", "Suppliers")}
+                <Truck size={14} className="text-[#1579E6]" /> {t("navSuppliers", "Suppliers")}
               </button>
               <motion.button
                 whileTap={{ scale: 0.93 }}
                 onClick={() => router.push("/confirm?manual=true")}
                 aria-label={t("addCustomerEntryAria", "Add customer entry")}
-                className="w-11 h-11 bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl flex items-center justify-center cursor-pointer shadow-sm outline-none"
+                className="w-11 h-11 bg-[#1579E6] hover:bg-[#0D3E7C] rounded-xl flex items-center justify-center cursor-pointer shadow-sm outline-none"
               >
                 <Plus size={18} className="text-white" />
               </motion.button>
@@ -260,7 +260,7 @@ export default function CustomersPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={`${t("search", "Search")}...`}
-              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-3 pl-10 pr-4 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] transition-all"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-3 pl-10 pr-4 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1579E6] transition-all"
             />
           </div>
 
@@ -268,9 +268,9 @@ export default function CustomersPage() {
           <div className="space-y-2" role="group" aria-label={t("accountFiltersAria", "Filter customer accounts")}>
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {[
-                { val: "all", label: t("filterAll", "All"), count: accountCounts.all, activeCls: "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm" },
+                { val: "all", label: t("filterAll", "All"), count: accountCounts.all, activeCls: "bg-[#1579E6] text-white border-[#1579E6] shadow-sm" },
                 { val: "given", label: t("filterGiven", "Given"), count: accountCounts.given, activeCls: "bg-red-600 text-white border-red-600 shadow-sm" },
-                { val: "got", label: t("filterGot", "Got"), count: accountCounts.got, activeCls: "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm" },
+                { val: "got", label: t("filterGot", "Got"), count: accountCounts.got, activeCls: "bg-[#1579E6] text-white border-[#1579E6] shadow-sm" },
                 { val: "settled", label: t("filterSettled", "Settled"), count: accountCounts.settled, activeCls: "bg-emerald-600 text-white border-emerald-600 shadow-sm" },
               ].map(({ val, label, count, activeCls }) => {
                 const isActive = filter === val;
@@ -331,7 +331,7 @@ export default function CustomersPage() {
           {isOwner && duplicatePairs.length > 0 && (
             <div className="mt-3 p-3.5 rounded-2xl bg-blue-50/90 border border-blue-200 space-y-2.5">
               <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-xl bg-[#1579E6] text-white flex items-center justify-center shrink-0">
                   <GitMerge size={15} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -359,7 +359,7 @@ export default function CustomersPage() {
                         type="button"
                         disabled={Boolean(mergingKey)}
                         onClick={() => handleMergePair(pair)}
-                        className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#1579E6] hover:bg-[#0D3E7C] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         {isBusy ? <Loader2 size={12} className="animate-spin" /> : <GitMerge size={12} />}
                         {t("mergeBtn", "Merge")}
@@ -403,7 +403,7 @@ export default function CustomersPage() {
                   onClick={() => setFilter(isSelected ? "all" : val)}
                   className={`min-h-[44px] text-left rounded-2xl p-3.5 border flex flex-col justify-between gap-1.5 transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-blue-50/50 dark:bg-blue-950/30 border-[#1D4ED8]/60"
+                      ? "bg-blue-50/50 dark:bg-blue-950/30 border-[#1579E6]/60"
                       : "bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 hover:border-slate-300"
                   }`}
                 >
@@ -462,7 +462,7 @@ export default function CustomersPage() {
                     setFilter("all");
                     setQuery("");
                   }}
-                  className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1D4ED8] dark:text-blue-400 hover:border-[#1D4ED8]/50 cursor-pointer"
+                  className="mt-4 min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#1579E6] dark:text-blue-400 hover:border-[#1579E6]/50 cursor-pointer"
                 >
                   {t("showAllCustomers", "Show all customers")}
                 </button>

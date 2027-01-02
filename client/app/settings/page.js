@@ -754,7 +754,7 @@ function SettingSection({ title, children }) {
   );
 }
 
-function SettingRow({ icon: Icon, label, value, action, toggle, onToggle, last, color = "bg-blue-50 text-[#1D4ED8] " }) {
+function SettingRow({ icon: Icon, label, value, action, toggle, onToggle, last, color = "bg-blue-50 text-[#1579E6] " }) {
   return (
     <motion.div whileTap={action ? { backgroundColor: "rgba(0,0,0,0.02)" } : undefined}
       onClick={action}
@@ -1140,7 +1140,7 @@ export default function SettingsPage() {
   const activeLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode) || SUPPORTED_LANGUAGES[0];
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
       <FloatingBlobs />
       <div className="relative z-10 max-w-3xl mx-auto px-4 pt-8 pb-4">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-1 font-display">{t("settingsTitle", "Settings")}</h1>
@@ -1150,7 +1150,7 @@ export default function SettingsPage() {
         <motion.div 
           initial={{ opacity: 0, y: 15 }} 
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-[#1D4ED8] to-blue-800 rounded-2xl p-5 mb-6 relative overflow-hidden shadow-md"
+          className="bg-gradient-to-br from-[#1579E6] to-blue-800 rounded-2xl p-5 mb-6 relative overflow-hidden shadow-md"
         >
           <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -translate-y-8 translate-x-8" />
           <div className="relative z-10 flex items-center justify-between gap-3">
@@ -1198,8 +1198,8 @@ export default function SettingsPage() {
                     key={st._id}
                     className={`flex items-center justify-between p-2.5 rounded-xl border ${
                       selected
-                        ? "bg-blue-50 dark:bg-blue-950/30 border-[#1D4ED8]"
-                        : "bg-[#F6F8FB] dark:bg-slate-900 border-slate-200 dark:border-slate-700"
+                        ? "bg-blue-50 dark:bg-blue-950/30 border-[#1579E6]"
+                        : "bg-[#F4F9FD] dark:bg-slate-900 border-slate-200 dark:border-slate-700"
                     }`}
                   >
                     <button
@@ -1214,7 +1214,7 @@ export default function SettingsPage() {
                       }}
                       className="flex items-center gap-2 text-left flex-1 cursor-pointer"
                     >
-                      <UserCheck size={15} className={selected ? "text-[#1D4ED8]" : "text-slate-400"} />
+                      <UserCheck size={15} className={selected ? "text-[#1579E6]" : "text-slate-400"} />
                       <div>
                         <p className="text-xs font-bold text-slate-900 dark:text-white">{st.name}</p>
                         <p className="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400">{st.role === "munim" ? S.roleMunim : S.roleOwner}</p>
@@ -1241,7 +1241,7 @@ export default function SettingsPage() {
                   value={newStaffName}
                   onChange={(e) => setNewStaffName(e.target.value)}
                   placeholder={t("addStaffPlaceholder", "Add staff member name")}
-                  className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
                 <input
                   type="password"
@@ -1250,13 +1250,13 @@ export default function SettingsPage() {
                   value={newStaffPin}
                   onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, ""))}
                   placeholder={t("pin4to8Placeholder", "PIN (4-8 digits)")}
-                  className="w-[120px] px-3 py-2 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-[120px] px-3 py-2 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1579E6]"
                 />
                 <select
                   aria-label={t("staffRoleLabel", "Staff Role")}
                   value={newStaffRole}
                   onChange={(e) => setNewStaffRole(e.target.value)}
-                  className="px-3 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#F6F8FB] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  className="px-3 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#F4F9FD] dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200"
                 >
                   <option value="munim">{t("munimRoleOpt", "Staff")}</option>
                   <option value="owner">{t("coOwnerRoleOpt", "Co-Owner")}</option>
@@ -1264,7 +1264,7 @@ export default function SettingsPage() {
                 <button
                   type="submit"
                   disabled={staffBusy || !newStaffName.trim()}
-                  className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   <UserPlus size={13} /> {t("save", "Add")}
                 </button>
@@ -1278,7 +1278,7 @@ export default function SettingsPage() {
 
         {/* Shop info */}
         <SettingSection title={t("profileSection", "Shop Profile")}>
-          <SettingRow icon={Store} label={t("shopNameLabel", "Shop Name")} value={profile.shopName || t("notSetLabel", "Not set")} action={openEditProfile} color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400" />
+          <SettingRow icon={Store} label={t("shopNameLabel", "Shop Name")} value={profile.shopName || t("notSetLabel", "Not set")} action={openEditProfile} color="bg-blue-50 text-[#1579E6] dark:bg-blue-950/40 dark:text-blue-400" />
           <SettingRow
             icon={Layers}
             label={catCopy.categoryLabel}
@@ -1312,8 +1312,8 @@ export default function SettingsPage() {
                   onClick={() => handleLanguageChange(l.code)}
                   className={`py-2.5 px-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-between gap-1 ${
                     langCode === l.code
-                      ? "bg-[#1D4ED8] text-white shadow-sm"
-                      : "bg-[#F6F8FB] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+                      ? "bg-[#1579E6] text-white shadow-sm"
+                      : "bg-[#F4F9FD] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
                   }`}
                 >
                   <span>{l.label}</span>
@@ -1334,14 +1334,14 @@ export default function SettingsPage() {
             value={t("sunlightModeDesc", "Easier to read in bright outdoor light")}
             toggle={sunlightMode} 
             onToggle={handleSunlightToggle}
-            color="bg-blue-50 text-[#1D4ED8]" 
+            color="bg-blue-50 text-[#1579E6]" 
             last 
           />
         </SettingSection>
 
         {/* Notifications */}
         <SettingSection title={t("alertsSection", "Alerts & Reminders")}>
-          <SettingRow icon={Bell} label={t("paymentAlerts", "Payment Alerts")} value={t("paymentAlertsDesc", "Due & collection alerts")} toggle={notifications} onToggle={setNotifications} color="bg-blue-50 text-[#1D4ED8]" />
+          <SettingRow icon={Bell} label={t("paymentAlerts", "Payment Alerts")} value={t("paymentAlertsDesc", "Due & collection alerts")} toggle={notifications} onToggle={setNotifications} color="bg-blue-50 text-[#1579E6]" />
           <SettingRow icon={Zap} label={t("whatsappReady", "WhatsApp Reminder Ready")} value={t("whatsappReadyDesc", "Quick message templates")} toggle={autoReminder} onToggle={setAutoReminder} color="bg-emerald-50 text-emerald-700" last />
         </SettingSection>
 
@@ -1352,7 +1352,7 @@ export default function SettingsPage() {
             if (typeof window !== 'undefined') {
               localStorage.setItem('srutik_voice_confirm', val.toString());
             }
-          }} color="bg-blue-50 text-[#1D4ED8]" />
+          }} color="bg-blue-50 text-[#1579E6]" />
           <SettingRow icon={Volume2} label={t("voiceOn", "Speak Replies Aloud")} value={t("assistantSubtitle", "Natural Indian voice readback")} toggle={ttsEnabled} onToggle={(val) => {
             setTtsEnabled(val);
             if (typeof window !== 'undefined') {
@@ -1369,14 +1369,14 @@ export default function SettingsPage() {
             label={t("aiTitle", "Srutik AI")}
             value={S.aiAssistantSub}
             action={() => router.push("/ai")}
-            color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400"
+            color="bg-blue-50 text-[#1579E6] dark:bg-blue-950/40 dark:text-blue-400"
           />
           <SettingRow
             icon={Truck}
             label={t("navSuppliers", "Suppliers")}
             value={S.suppliersSub}
             action={() => router.push("/suppliers")}
-            color="bg-blue-50 text-[#1D4ED8]"
+            color="bg-blue-50 text-[#1579E6]"
           />
           <SettingRow
             icon={Package}
@@ -1390,14 +1390,14 @@ export default function SettingsPage() {
             label={t("dailyCashDrawer", "Today's Cash")}
             value={S.gallaSub}
             action={() => router.push("/galla")}
-            color="bg-blue-50 text-[#1D4ED8]"
+            color="bg-blue-50 text-[#1579E6]"
           />
           <SettingRow
             icon={History}
             label={S.historyTitle}
             value={S.historySub}
             action={() => router.push("/history")}
-            color="bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/40 dark:text-blue-400"
+            color="bg-blue-50 text-[#1579E6] dark:bg-blue-950/40 dark:text-blue-400"
             last
           />
         </SettingSection>
@@ -1435,14 +1435,14 @@ export default function SettingsPage() {
                     type="button"
                     onClick={() => switchBranch("all")}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left cursor-pointer ${
-                      activeBranchId === "all" ? "bg-blue-50 border-blue-200" : "bg-[#F6F8FB] border-slate-200"
+                      activeBranchId === "all" ? "bg-blue-50 border-blue-200" : "bg-[#F4F9FD] border-slate-200"
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <Layers size={14} className="text-[#1D4ED8]" />
+                      <Layers size={14} className="text-[#1579E6]" />
                       <span className="text-xs font-bold text-slate-800">{S.allShopsCombined}</span>
                     </div>
-                    {activeBranchId === "all" && <CheckCircle2 size={14} className="text-[#1D4ED8]" />}
+                    {activeBranchId === "all" && <CheckCircle2 size={14} className="text-[#1579E6]" />}
                   </button>
                 )}
 
@@ -1452,7 +1452,7 @@ export default function SettingsPage() {
                     <div
                       key={b._id}
                       className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border ${
-                        isActive ? "bg-blue-50 border-blue-200" : "bg-[#F6F8FB] border-slate-200"
+                        isActive ? "bg-blue-50 border-blue-200" : "bg-[#F4F9FD] border-slate-200"
                       }`}
                     >
                       <button
@@ -1461,11 +1461,11 @@ export default function SettingsPage() {
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
                         <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
-                          <Store size={13} className="text-[#1D4ED8] shrink-0" /> {b.name}
+                          <Store size={13} className="text-[#1579E6] shrink-0" /> {b.name}
                           {b.isDefault && <span className="text-[10px] font-semibold text-slate-400">{S.mainTag}</span>}
                         </p>
                         {formatShopCategoryLabel(b.businessCategory, b.businessSubcategory, b.businessType, langCode) && (
-                          <p className="text-[10px] font-semibold text-[#1D4ED8] mt-0.5 truncate">
+                          <p className="text-[10px] font-semibold text-[#1579E6] mt-0.5 truncate">
                             {formatShopCategoryLabel(b.businessCategory, b.businessSubcategory, b.businessType, langCode)}
                           </p>
                         )}
@@ -1498,14 +1498,14 @@ export default function SettingsPage() {
                       value={branchName}
                       onChange={(e) => setBranchName(e.target.value)}
                       placeholder={S.newBranchNamePh}
-                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                      className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
                     />
                     <input
                       type="text"
                       value={branchAddress}
                       onChange={(e) => setBranchAddress(e.target.value)}
                       placeholder={S.branchAddressPh}
-                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                      className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
                     />
                   </div>
                   <ShopCategoryPicker
@@ -1526,12 +1526,12 @@ export default function SettingsPage() {
                       value={branchUpi}
                       onChange={(e) => setBranchUpi(e.target.value)}
                       placeholder={S.branchUpiPh}
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
                     />
                     <button
                       type="submit"
                       disabled={branchBusy || !branchName.trim()}
-                      className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <Plus size={14} /> {t("addBranchBtn", "Add Branch")}
                     </button>
@@ -1585,7 +1585,7 @@ export default function SettingsPage() {
                       value={currentOwnerPin}
                       onChange={(e) => setCurrentOwnerPin(e.target.value.replace(/\D/g, ""))}
                       placeholder={S.currentPinPh}
-                      className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                      className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
                     />
                   )}
                   <input
@@ -1595,12 +1595,12 @@ export default function SettingsPage() {
                     value={newOwnerPin}
                     onChange={(e) => setNewOwnerPin(e.target.value.replace(/\D/g, ""))}
                     placeholder={ownerLock?.hasPin ? S.newPinPh : S.setPinPh}
-                    className="px-3 py-2 rounded-xl bg-[#F6F8FB] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1D4ED8]"
+                    className="px-3 py-2 rounded-xl bg-[#F4F9FD] border border-slate-200 text-xs text-slate-800 outline-none focus:border-[#1579E6]"
                   />
                   <button
                     type="submit"
                     disabled={lockBusy || newOwnerPin.trim().length < 4}
-                    className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                   >
                     {ownerLock?.enabled ? S.updatePinBtn : S.enablePinBtn}
                   </button>
@@ -1613,7 +1613,7 @@ export default function SettingsPage() {
                         type="button"
                         disabled={lockBusy || (!biometricAvailable && !ownerLock?.biometricEnabled)}
                         onClick={handleToggleBiometric}
-                        className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-[#1D4ED8] disabled:opacity-40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-[#1579E6] disabled:opacity-40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Fingerprint size={14} />
                         {ownerLock?.biometricEnabled
@@ -1717,7 +1717,7 @@ export default function SettingsPage() {
                     value={editShopName}
                     onChange={(e) => setEditShopName(e.target.value)}
                     placeholder={S.enterShopNamePh}
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
                 <ShopCategoryPicker
@@ -1737,7 +1737,7 @@ export default function SettingsPage() {
                     value={editOwnerName}
                     onChange={(e) => setEditOwnerName(e.target.value)}
                     placeholder={S.enterOwnerNamePh}
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
                 <div>
@@ -1749,7 +1749,7 @@ export default function SettingsPage() {
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                     placeholder={S.enterPhonePh}
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
                 <div>
@@ -1759,12 +1759,12 @@ export default function SettingsPage() {
                     value={editUpiId}
                     onChange={(e) => setEditUpiId(e.target.value)}
                     placeholder="merchant@upi"
-                    className="w-full px-4 py-3 bg-[#F6F8FB] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1D4ED8] transition-colors"
+                    className="w-full px-4 py-3 bg-[#F4F9FD] dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-800 dark:text-white text-sm font-semibold outline-none focus:border-[#1579E6] transition-colors"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 tracking-normal block mb-1.5">{S.shopPhotoLabel}</label>
-                  <div className="flex items-center gap-4 bg-[#F6F8FB] dark:bg-slate-700 p-3 rounded-xl border border-slate-200 dark:border-slate-600">
+                  <div className="flex items-center gap-4 bg-[#F4F9FD] dark:bg-slate-700 p-3 rounded-xl border border-slate-200 dark:border-slate-600">
                     <div className="w-14 h-14 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center overflow-hidden border border-slate-200 dark:border-slate-600 flex-shrink-0">
                       {editProfilePhoto ? (
                         <img src={editProfilePhoto} alt={S.shopPhotoLabel} className="w-full h-full object-cover" />
@@ -1844,7 +1844,7 @@ export default function SettingsPage() {
                 </button>
                 <button
                   onClick={handleSaveProfile}
-                  className="flex-1 py-3.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center justify-center border-0 outline-none"
+                  className="flex-1 py-3.5 bg-[#1579E6] hover:bg-[#0D3E7C] text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center justify-center border-0 outline-none"
                 >
                   {t("saveDetailsCheck", "Save Details ✓")}
                 </button>
