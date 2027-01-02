@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Mic, X, Send, Sparkles, ArrowRight, Volume2, VolumeX, Square, CheckCircle2, XCircle, Loader2, Layers } from "lucide-react";
 import { apiClient } from "@/lib/apiClient";
 import { enqueueOfflineEntry } from "@/lib/offlineQueue";
+import { findCustomerInText } from "@/lib/nameMatcher";
 import {
   getSpeechLocale,
   speakInIndianLanguage,
@@ -91,6 +92,8 @@ export default function SrutikAssistant({
   const [receiptSaving, setReceiptSaving] = useState(false);
   const [receiptCancelling, setReceiptCancelling] = useState(false);
   const [receiptError, setReceiptError] = useState("");
+  const [supplierChoices, setSupplierChoices] = useState([]);
+  const [supplierSaveState, setSupplierSaveState] = useState({ busyId: null, savedText: "", error: "" });
   const [spokenBanner, setSpokenBanner] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(true);
   const recRef = useRef(null);
@@ -989,6 +992,10 @@ export default function SrutikAssistant({
         return;
       }
 
+      // Reset supplier picker state on each new query
+      setSupplierChoices([]);
+      setSupplierSaveState({ busyId: null, savedText: "", error: "" });
+
       // Only invoke askSrutikAI (passing pre-parsed voice data) when utterance is a query, supplier intent, unclear, or missing amount
       const aiRes = await apiClient.askSrutikAI(q, useLang, parsed).catch(() => null);
       const isOffTopic = Boolean(aiRes?.data?.offTopic);
@@ -997,6 +1004,27 @@ export default function SrutikAssistant({
       setReceipt(null);
       setMultiReceipts([]);
       setMultiSummary("");
+
+      // Dynamically fetch real suppliers & cross-script match spoken name (e.g. "त्रिशू होलसेलर" -> "Trishu")
+      if (parsed?.isSupplierIntent && parsed?.amount > 0 && !isOffTopic) {
+        try {
+          const supRes = await apiClient.getSuppliers();
+          if (supRes?.success && Array.isArray(supRes.data)) {
+            const matched =
+              findCustomerInText(supRes.data, q) ||
+              (parsed.supplierName ? findCustomerInText(supRes.data, parsed.supplierName) : null);
+            const ordered = matched
+              ? [
+                  { ...matched, _autoMatched: true },
+                  ...supRes.data.filter((s) => s._id !== matched._id),
+                ]
+              : supRes.data;
+            setSupplierChoices(ordered);
+          }
+        } catch {
+          setSupplierChoices([]);
+        }
+      }
       if (aiRes?.success && aiRes.data) {
         setReply(aiRes.data);
         if (isOffTopic || looksLikeQuery) {
@@ -1267,15 +1295,105 @@ export default function SrutikAssistant({
                     {!receipt && multiReceipts.length === 0 && (
                       <div className="flex flex-wrap gap-2 pt-1">
                         {!reply.offTopic && voiceParsed?.isSupplierIntent && voiceParsed?.amount > 0 && (
-                          <button
-                            onClick={() => {
-                              closeAssistant();
-                              router.push("/suppliers");
-                            }}
-                            className="px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            {t("assistantOpenSuppliers", "Open Suppliers")} (₹{Number(voiceParsed.amount).toLocaleString("en-IN")}) <ArrowRight size={13} />
-                          </button>
+                          <div className="w-full p-3.5 rounded-2xl bg-[#F3FBE6] border border-[#C7E9A5] space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-[#1B3B1A]">
+                                {activeLang === "hi" ? "किस व्यापारी का हिसाब है?" : "Which supplier is this for?"}
+                              </p>
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#C7E9A5] text-[#2E5D2C] whitespace-nowrap">
+                                {voiceParsed.supplierAction === "purchase"
+                                  ? activeLang === "hi" ? "माल बिल" : "Stock Bill"
+                                  : activeLang === "hi" ? "भुगतान" : "Payment"}{" "}
+                                · ₹{Number(voiceParsed.amount).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+
+                            {supplierSaveState.savedText ? (
+                              <div className="p-2.5 rounded-xl bg-white border border-[#C7E9A5] text-xs font-bold text-[#2E5D2C]">
+                                {supplierSaveState.savedText}
+                              </div>
+                            ) : (
+                              <>
+                                {supplierSaveState.error && (
+                                  <p className="text-xs font-semibold text-rose-600">{supplierSaveState.error}</p>
+                                )}
+                                {supplierChoices.length > 0 ? (
+                                  <div className="flex flex-wrap gap-2">
+                                    {supplierChoices.map((sup) => (
+                                      <button
+                                        key={sup._id}
+                                        type="button"
+                                        disabled={Boolean(supplierSaveState.busyId)}
+                                        onClick={async () => {
+                                          setSupplierSaveState({ busyId: sup._id, savedText: "", error: "" });
+                                          try {
+                                            const actionType = voiceParsed.supplierAction === "purchase" ? "purchase" : "payment";
+                                            const saveRes = await apiClient.addSupplierEntry(sup._id, {
+                                              type: actionType,
+                                              amount: Number(voiceParsed.amount),
+                                              paymentMode: actionType === "payment" ? voiceParsed.paymentMode || "cash" : undefined,
+                                              note: voiceParsed.note || voiceParsed.raw || "",
+                                            });
+                                            if (saveRes?.success) {
+                                              const savedMsg =
+                                                activeLang === "hi"
+                                                  ? `✓ ${sup.name} के खाते में ₹${Number(voiceParsed.amount).toLocaleString("en-IN")} सेव हो गया`
+                                                  : `✓ Saved ₹${Number(voiceParsed.amount).toLocaleString("en-IN")} in ${sup.name}'s supplier ledger`;
+                                              setSupplierSaveState({ busyId: null, savedText: savedMsg, error: "" });
+                                              say(savedMsg, activeLang);
+                                            } else {
+                                              setSupplierSaveState({
+                                                busyId: null,
+                                                savedText: "",
+                                                error: saveRes?.message || (activeLang === "hi" ? "सेव नहीं हो पाया" : "Could not save entry"),
+                                              });
+                                            }
+                                          } catch (err) {
+                                            setSupplierSaveState({
+                                              busyId: null,
+                                              savedText: "",
+                                              error: err?.message || (activeLang === "hi" ? "सेव नहीं हो पाया" : "Could not save entry"),
+                                            });
+                                          }
+                                        }}
+                                        className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-[#0A1F44] text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors ${
+                                          sup._autoMatched
+                                            ? "bg-[#EAF6FF] border-[#1579E6] ring-2 ring-[#1579E6]/20"
+                                            : "bg-white hover:bg-[#EAF6FF] border-[#C7E9A5] hover:border-[#1579E6]"
+                                        }`}
+                                      >
+                                        {sup._autoMatched && (
+                                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1579E6] text-white">
+                                            {activeLang === "hi" ? "✓ मिला" : "✓ Match"}
+                                          </span>
+                                        )}
+                                        <span>{sup.name}</span>
+                                        <span className="text-[11px] font-semibold text-[#4D627A] tabular-nums">
+                                          · ₹{Number(sup.totalPayable || 0).toLocaleString("en-IN")}
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-xs text-[#2E5D2C]">
+                                    {activeLang === "hi"
+                                      ? "अभी कोई व्यापारी जुड़ा नहीं है। नीचे से नया व्यापारी जोड़ें।"
+                                      : "No suppliers added yet. Open Suppliers to add one."}
+                                  </p>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    closeAssistant();
+                                    router.push("/suppliers");
+                                  }}
+                                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  {t("assistantOpenSuppliers", "Open Suppliers")} <ArrowRight size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
                         {Array.isArray(reply.actions) &&
                           reply.actions.map((act) => (
