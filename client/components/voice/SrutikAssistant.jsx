@@ -1009,16 +1009,21 @@ export default function SrutikAssistant({
       if (parsed?.isSupplierIntent && parsed?.amount > 0 && !isOffTopic) {
         try {
           const supRes = await apiClient.getSuppliers();
-          if (supRes?.success && Array.isArray(supRes.data)) {
+          const supList = Array.isArray(supRes?.data?.items)
+            ? supRes.data.items
+            : Array.isArray(supRes?.data)
+            ? supRes.data
+            : [];
+          if (supRes?.success && supList.length > 0) {
             const matched =
-              findCustomerInText(supRes.data, q) ||
-              (parsed.supplierName ? findCustomerInText(supRes.data, parsed.supplierName) : null);
+              findCustomerInText(supList, q) ||
+              (parsed.supplierName ? findCustomerInText(supList, parsed.supplierName) : null);
             const ordered = matched
               ? [
                   { ...matched, _autoMatched: true },
-                  ...supRes.data.filter((s) => s._id !== matched._id),
+                  ...supList.filter((s) => s._id !== matched._id),
                 ]
-              : supRes.data;
+              : supList;
             setSupplierChoices(ordered);
           }
         } catch {
