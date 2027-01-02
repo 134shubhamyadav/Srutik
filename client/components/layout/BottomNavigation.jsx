@@ -165,7 +165,7 @@ export default function BottomNavigation() {
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-[#0A1F44] border-r border-[#D9E9F7] dark:border-[#0D3E7C]/60 flex-col p-5 z-40">
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 bg-[#0A1F44] border-r border-[#0D3E7C]/60 flex-col p-5 z-40 text-white">
         <button
           onClick={() => router.push("/dashboard")}
           className="flex items-center gap-3 mb-6 text-left cursor-pointer whitespace-nowrap"
@@ -173,13 +173,13 @@ export default function BottomNavigation() {
           <img
             src="/logo.webp"
             alt="Srutik"
-            className="w-9 h-9 rounded-xl object-contain bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1"
+            className="w-9 h-9 rounded-xl object-contain bg-white p-1 shadow-sm"
           />
           <div>
-            <span className="text-lg font-bold font-display tracking-tight text-slate-900 block leading-none">
+            <span className="text-lg font-bold font-display tracking-tight text-white block leading-none">
               {t("appName", "Srutik")}
             </span>
-            <span className="text-[11px] font-medium text-slate-500">
+            <span className="text-[11px] font-medium text-[#B9DEFF]/80">
               {t("digitalKhataTag", "Digital Shop Ledger")}
             </span>
           </div>
@@ -191,12 +191,12 @@ export default function BottomNavigation() {
 
         <button
           onClick={() => setCmdOpen(true)}
-          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-[#F4F9FD] border border-[#D9E9F7] text-xs text-[#4D627A] hover:border-[#B9DEFF] transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 mb-5 rounded-xl bg-white/10 border border-white/15 text-xs text-[#EAF6FF] hover:bg-white/15 transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2 whitespace-nowrap truncate">
-            <Search size={14} className="shrink-0" /> {t("findCustomerOrPage", "Find customer or page")}
+            <Search size={14} className="shrink-0 text-[#5BAFF9]" /> {t("findCustomerOrPage", "Find customer or page")}
           </span>
-          <span className="text-[10px] font-semibold text-slate-400 shrink-0">⌘K</span>
+          <span className="text-[10px] font-semibold text-[#B9DEFF]/70 shrink-0">⌘K</span>
         </button>
 
         <nav className="flex-1 space-y-1 overflow-y-auto pr-1">
@@ -210,18 +210,18 @@ export default function BottomNavigation() {
                 onClick={() => router.push(item.path)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? "bg-[#EAF6FF] text-[#1579E6] dark:bg-[#0D3E7C]/60 dark:text-[#5BAFF9]"
-                    : "text-[#4D627A] dark:text-slate-300 hover:bg-[#EAF6FF]/60 dark:hover:bg-[#0D3E7C]/30 hover:text-[#0A1F44] dark:hover:text-white"
+                    ? "bg-[#1579E6] text-white shadow-sm"
+                    : "text-[#B9DEFF]/90 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                <Icon size={18} />
+                <Icon size={18} className={isActive ? "text-[#C7E9A5]" : ""} />
                 {t(item.key, item.fallback)}
               </button>
             );
           })}
         </nav>
 
-        <div className="space-y-3 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
+        <div className="space-y-3 pt-4 border-t border-white/10">
           {(!isOnline || queuedCount > 0) && (
             <button
               onClick={async () => {
@@ -249,7 +249,7 @@ export default function BottomNavigation() {
             onClick={() =>
               window.dispatchEvent(new CustomEvent("srutik:open-assistant", { detail: { autoListen: true } }))
             }
-            className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#1579E6] hover:bg-[#0D3E7C] text-white text-sm font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#5B8F43] hover:bg-[#2E5D2C] text-white text-sm font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap"
           >
             <Mic size={19} strokeWidth={2.2} /> {t("navVoice", "Ask Srutik AI")}
           </button>

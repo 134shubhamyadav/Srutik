@@ -1140,7 +1140,7 @@ export default function SettingsPage() {
   const activeLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode) || SUPPORTED_LANGUAGES[0];
 
   return (
-    <div className="min-h-screen bg-[#F4F9FD] dark:bg-[#0D1117] pb-28 lg:pb-12 relative transition-colors duration-200">
+    <div className="min-h-screen bg-[#EAF4FC] dark:bg-[#0A1F44] pb-28 lg:pb-12 relative transition-colors duration-200">
       <FloatingBlobs />
       <div className="relative z-10 max-w-3xl mx-auto px-4 pt-8 pb-4">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-1 font-display">{t("settingsTitle", "Settings")}</h1>
@@ -1150,7 +1150,7 @@ export default function SettingsPage() {
         <motion.div 
           initial={{ opacity: 0, y: 15 }} 
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-[#1579E6] to-blue-800 rounded-2xl p-5 mb-6 relative overflow-hidden shadow-md"
+          className="bg-gradient-to-br from-[#0A1F44] via-[#0D3E7C] to-[#1579E6] rounded-2xl p-5 mb-6 relative overflow-hidden shadow-[0_14px_34px_rgba(10,31,68,0.2)] border border-[#0D3E7C]"
         >
           <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -translate-y-8 translate-x-8" />
           <div className="relative z-10 flex items-center justify-between gap-3">
@@ -1170,7 +1170,7 @@ export default function SettingsPage() {
             
             <button
               onClick={openEditProfile}
-              className="px-3.5 py-2 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
+              className="px-4 py-2.5 min-h-[44px] bg-[#5B8F43] hover:bg-[#2E5D2C] border border-[#8FCF6A]/40 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 shadow-sm"
             >
               {t("edit", "Edit")}
             </button>

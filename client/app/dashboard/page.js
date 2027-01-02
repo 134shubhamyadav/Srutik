@@ -1917,17 +1917,19 @@ export default function Dashboard() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-2 bg-white border border-slate-200/90 rounded-2xl p-5 flex flex-col justify-between"
+            className="lg:col-span-2 bg-gradient-to-br from-[#0A1F44] via-[#0D3E7C] to-[#1579E6] border border-[#0D3E7C] rounded-2xl p-5 flex flex-col justify-between shadow-[0_14px_36px_rgba(10,31,68,0.18)] text-white"
           >
             <div>
               {/* Clean single-line header row */}
               <div className="flex items-center justify-between gap-3 mb-3">
-                <span className="text-[13px] font-medium text-slate-500 truncate">
+                <span className="text-[13px] font-medium text-[#B9DEFF] truncate">
                   {rawLang === "en" ? "To collect" : t.lenaHai}
                 </span>
                 <span
-                  className={`text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 ${
-                    followUpCount > 0 ? "text-red-600" : "text-slate-500"
+                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full tabular-nums whitespace-nowrap shrink-0 ${
+                    followUpCount > 0
+                      ? "bg-red-500/20 text-red-100 border border-red-300/30"
+                      : "bg-[#8FCF6A]/20 text-[#C7E9A5] border border-[#8FCF6A]/30"
                   }`}
                 >
                   {followUpCount} {rawLang === "en" ? (followUpCount === 1 ? "follow-up" : "follow-ups") : t.needFollowUp}
@@ -1936,14 +1938,14 @@ export default function Dashboard() {
 
               {/* Primary Balance + Expected inflow cleanly aligned */}
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                <h2 className="text-4xl font-bold text-slate-900 font-display tracking-tight leading-none tabular-nums">
+                <h2 className="text-4xl font-bold text-white font-display tracking-tight leading-none tabular-nums">
                   ₹{totalPending.toLocaleString("en-IN")}
                 </h2>
                 {shopOverview?.cashflow7d && (
                   <button
                     type="button"
                     onClick={() => router.push("/insights")}
-                    className="self-start sm:self-auto text-[13px] font-semibold text-[#1579E6] hover:underline tabular-nums whitespace-nowrap cursor-pointer"
+                    className="self-start sm:self-auto text-[13px] font-semibold text-[#C7E9A5] hover:underline tabular-nums whitespace-nowrap cursor-pointer"
                   >
                     {t.expectedWeek}: ₹{Number(shopOverview.cashflow7d.predictedInflowTotal || 0).toLocaleString("en-IN")} →
                   </button>
@@ -1952,24 +1954,24 @@ export default function Dashboard() {
             </div>
 
             {/* Baseline-locked 3-column metrics strip */}
-            <div className="grid grid-cols-3 divide-x divide-slate-100 mt-6 pt-4 border-t border-slate-100">
+            <div className="grid grid-cols-3 divide-x divide-white/15 mt-6 pt-4 border-t border-white/15">
               <div className="pr-3 flex flex-col justify-between gap-1.5 min-w-0">
-                <p className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">{t.collected}</p>
-                <p className="text-base sm:text-lg font-semibold text-emerald-700 leading-none tabular-nums">
+                <p className="text-xs font-medium text-[#B9DEFF] whitespace-nowrap truncate">{t.collected}</p>
+                <p className="text-base sm:text-lg font-bold text-[#C7E9A5] leading-none tabular-nums">
                   ₹{totalCollected.toLocaleString("en-IN")}
                 </p>
               </div>
               <div className="px-3 flex flex-col justify-between gap-1.5 min-w-0">
-                <p className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">
+                <p className="text-xs font-medium text-[#B9DEFF] whitespace-nowrap truncate">
                   {rawLang === "en" ? "Rate" : t.vasooliRate}
                 </p>
-                <p className="text-base sm:text-lg font-semibold text-emerald-700 leading-none tabular-nums">
+                <p className="text-base sm:text-lg font-bold text-[#C7E9A5] leading-none tabular-nums">
                   {collectionRate}%
                 </p>
               </div>
               <div className="pl-3 flex flex-col justify-between gap-1.5 min-w-0">
-                <p className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">{t.customers}</p>
-                <p className="text-base sm:text-lg font-semibold text-slate-900 leading-none tabular-nums">
+                <p className="text-xs font-medium text-[#B9DEFF] whitespace-nowrap truncate">{t.customers}</p>
+                <p className="text-base sm:text-lg font-bold text-white leading-none tabular-nums">
                   {totalCustomersCount}
                 </p>
               </div>
@@ -1977,15 +1979,15 @@ export default function Dashboard() {
           </motion.div>
 
           {/* Suppliers Payable + Evening Report */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div className="bg-[#F3FBE6] border border-[#C7E9A5] rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-[0_8px_24px_rgba(46,93,44,0.08)]">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[13px] font-medium text-slate-500 truncate">
+                <p className="text-[13px] font-semibold text-[#2E5D2C] truncate">
                   {rawLang === "en" ? "To pay suppliers" : t.denaHai}
                 </p>
                 <p
                   className={`text-3xl font-bold font-display leading-none tracking-tight tabular-nums mt-2.5 ${
-                    supplierPayable > 0 ? "text-red-600" : "text-slate-900"
+                    supplierPayable > 0 ? "text-red-700" : "text-[#1B3B1A]"
                   }`}
                 >
                   ₹{supplierPayable.toLocaleString("en-IN")}
