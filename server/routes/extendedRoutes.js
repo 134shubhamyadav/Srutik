@@ -906,7 +906,7 @@ router.get("/reports/eod-digest", requireRole("owner"), requireOwnerUnlocked, as
   const targetDate = req.query.date || toISTDateKey();
   const { start, end } = getISTDayBounds(targetDate);
   const [owner, customers, suppliers, dayEntries] = await Promise.all([
-    User.findById(req.user.id).select("shopName phone").lean(),
+    User.findById(req.user.id).select("shopName phone language").lean(),
     Customer.find({ userId: req.user.id, isActive: true }).lean(),
     Supplier.find({ userId: req.user.id, isActive: true }).lean(),
     Entry.find({ userId: req.user.id, deletedAt: null, createdAt: { $gte: start, $lte: end } }).lean(),

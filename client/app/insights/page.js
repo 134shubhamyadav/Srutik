@@ -1202,7 +1202,7 @@ export default function ShopReportPage() {
                                   ? `${s.expectedRecoveryDays} ${ic.daysUnit}`
                                   : "—"}
                               </td>
-                              <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-300">{s.bestReminderWindow && s.bestReminderWindow !== "—" ? s.bestReminderWindow : t("insufficientDataHint", "2+ payments needed")}</td>
+                              <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-300">{s.bestReminderWindow && s.bestReminderWindow !== "—" ? s.bestReminderWindow : lang === "hi" ? "2+ भुगतान चाहिए" : "2+ payments needed"}</td>
                             </tr>
                           ))}
                         </tbody>
